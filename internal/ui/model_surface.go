@@ -51,13 +51,7 @@ func (m *Model) pasteFocused(sess store.Session, text string) tea.Cmd {
 	return m.nextEffectCmd()
 }
 
-// A message that changed the stack has a frame to paint whatever else it
-// left alone, and whichever surface asked to keep the old one. Both ways of
-// changing it count the turn, which Update compares.
-func (m *Model) push(s uisurface.Surface) {
-	m.surfaces = append(m.surfaces, s)
-	m.layout.stackTurns++
-}
+func (m *Model) push(s uisurface.Surface) { m.surfaces = append(m.surfaces, s) }
 
 func (m *Model) Pop() {
 	n := len(m.surfaces)
@@ -67,7 +61,6 @@ func (m *Model) Pop() {
 	top := m.surfaces[n-1]
 	m.surfaces[n-1] = nil
 	m.surfaces = m.surfaces[:n-1]
-	m.layout.stackTurns++
 	top.Leave(m)
 }
 

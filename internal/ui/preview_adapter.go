@@ -37,6 +37,12 @@ func (r caretRoot) BlinkCaret() {
 	}
 }
 
+// hostCursorMarksCaret reports whether the terminal's own cursor shows where
+// typing lands, which leaves the caret cell unpainted.
+func (m *Model) hostCursorMarksCaret() bool {
+	return m.agentOwnsKeyboard() && m.focus.imeCursor != nil
+}
+
 // cursorBlink re-arms the caret timer.
 func (m *Model) cursorBlink() tea.Cmd { return uicapture.CaretTick() }
 

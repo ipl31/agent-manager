@@ -140,10 +140,7 @@ func (m *Model) handleEffectCompleted(msg uieffects.Completed) (tea.Model, tea.C
 	// listing nor ask for a poll; a typed prompt records LastPrompt and does.
 	if request, ok := job.Request.(focusruntime.InputRequest); ok && request.Value.Kind != focusruntime.Prompt {
 		result, _ := msg.Result.(focusruntime.Result)
-		// A write that landed paints nothing: the pane's echo of it comes as
-		// a frame of its own. One that failed says so on the status line.
 		m.applyInputEffect(result, msg.Err)
-		m.layout.keepIfStill = !m.effects.Quitting
 		return m, m.nextEffectCmd()
 	}
 	switch job.Request.(type) {
