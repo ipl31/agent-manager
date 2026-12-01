@@ -1,0 +1,85 @@
+// Added to package main by tools/latency/build-traced.sh through go build
+// -overlay; no ordinary build reads this file. SIGUSR1 starts a profile into
+// $AM_LATENCY_PROFILE_DIR and SIGUSR2 stops it, so a harness can take one
+// profile per measured window. $AM_LATENCY_PROFILE_MODE=trace records an
+// execution trace instead of a CPU profile. A file is named for the process
+// that wrote it and is never written over, so runs that share a directory
+// keep each other's profiles. Beside a profile <stem>.out the hook leaves
+// two empty files for the harness to wait on: <stem>.started once the
+// profiler is on, which is later than the profile's own appearance, and
+// <stem>.done once the profile is whole and closed.
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"runtime/pprof"
+	"runtime/trace"
+	"syscall"
+)
+
+func init() {
+	dir := os.Getenv("AM_LATENCY_PROFILE_DIR")
+	if dir == "" {
+		return
+	}
+	mode := os.Getenv("AM_LATENCY_PROFILE_MODE")
+	if mode == "" {
+		mode = "cpu"
+	}
+	signals := make(chan os.Signal, 8)
+	signal.Notify(signals, syscall.SIGUSR1, syscall.SIGUSR2)
+	go func() {
+		var file *os.File
+		var stem string
+		count := 0
+		for sig := range signals {
+			switch {
+			case sig == syscall.SIGUSR1 && file == nil:
+				count++
+				var err error
+				// O_EXCL: a process id comes round again, and a profile from an
+				// earlier run must end this one before it is written over.
+				stem = fmt.Sprintf("%s/%s-%d-%02d", dir, mode, os.Getpid(), count)
+				file, err = os.OpenFile(stem+".out", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+				if err == nil && mode == "trace" {
+					err = trace.Start(latencyProfileFile{file})
+				} else if err == nil {
+					err = pprof.StartCPUProfile(latencyProfileFile{file})
+				}
+				latencyProfileMust(err)
+				latencyProfileMust(os.WriteFile(stem+".started", nil, 0o644))
+			case sig == syscall.SIGUSR2 && file != nil:
+				if mode == "trace" {
+					trace.Stop()
+				} else {
+					pprof.StopCPUProfile()
+				}
+				latencyProfileMust(file.Close())
+				latencyProfileMust(os.WriteFile(stem+".done", nil, 0o644))
+				file = nil
+			}
+		}
+	}()
+}
+
+// latencyProfileFile ends the run on a write that fails, a full disk for
+// one, which the profilers themselves drop without a word.
+type latencyProfileFile struct{ *os.File }
+
+func (f latencyProfileFile) Write(p []byte) (int, error) {
+	n, err := f.File.Write(p)
+	latencyProfileMust(err)
+	return n, err
+}
+
+// latencyProfileMust ends the run on a profile that could not be written:
+// a measurement that goes on without the profile it was asked for reads, at
+// the end, like one that had nothing to show.
+func latencyProfileMust(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "AM_LATENCY_PROFILE_DIR:", err)
+		os.Exit(2)
+	}
+}

@@ -1,0 +1,79 @@
+// Added to package ui by tools/latency/build-traced.sh through go build
+// -overlay; no ordinary build reads this file. The script renames the real
+// Update and prepareFrame to updateInner and prepareFrameInner in the copy it
+// compiles, and these wrap them: one line per Update goes to
+// $AM_LATENCY_TRACE holding monotonic ns, message type, update ns, frames
+// built, frame ns, whether the frame string changed, and the process id, by
+// which a reader tells one manager's lines from another's in a shared file.
+package ui
+
+import (
+	"fmt"
+	"os"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"golang.org/x/sys/unix"
+)
+
+var (
+	latencyTrace   = openLatencyTrace()
+	latencyPID     = os.Getpid()
+	latencyFrames  int
+	latencyFrameNS int64
+)
+
+// latencyMonotonic reads CLOCK_MONOTONIC, the clock latency.py stamps its
+// windows and keys with, so a line falls in the window it happened in. The
+// call's only errors are a clock the kernel does not have and a bad
+// pointer, and this is neither.
+func latencyMonotonic() int64 {
+	var ts unix.Timespec
+	_ = unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts)
+	return ts.Nano()
+}
+
+// openLatencyTrace opens the trace to append to: the harness also runs this
+// binary for one-shot commands, and none of them may empty it. A trace that
+// was asked for and cannot be opened ends the run, since one that went on
+// would look, at the end, like a manager that never updated.
+func openLatencyTrace() *os.File {
+	path := os.Getenv("AM_LATENCY_TRACE")
+	if path == "" {
+		return nil
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "AM_LATENCY_TRACE:", err)
+		os.Exit(2)
+	}
+	return file
+}
+
+func (m *Model) prepareFrame() {
+	if latencyTrace == nil {
+		m.prepareFrameInner()
+		return
+	}
+	start := time.Now()
+	m.prepareFrameInner()
+	latencyFrameNS += time.Since(start).Nanoseconds()
+	latencyFrames++
+}
+
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if latencyTrace == nil {
+		return m.updateInner(msg)
+	}
+	latencyFrames, latencyFrameNS = 0, 0
+	before := m.layout.frame
+	start := latencyMonotonic()
+	model, cmd := m.updateInner(msg)
+	took := latencyMonotonic() - start
+	changed := m.layout.frame != before
+	if _, err := fmt.Fprintf(latencyTrace, "%d %T %d %d %d %t %d\n", start, msg, took, latencyFrames, latencyFrameNS, changed, latencyPID); err != nil {
+		fmt.Fprintln(os.Stderr, "AM_LATENCY_TRACE:", err)
+		os.Exit(2)
+	}
+	return model, cmd
+}
