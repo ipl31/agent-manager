@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -44,5 +45,21 @@ func TestSettingSpecCheckTakesACommaListOfTheChoices(t *testing.T) {
 	err := spec.Check("codex,grok")
 	if err == nil || !strings.Contains(err.Error(), `"grok"`) {
 		t.Fatalf("Check(codex,grok) = %v, want it to refuse grok", err)
+	}
+}
+
+func TestSettingSpecCheckDefersToValidate(t *testing.T) {
+	refused := errors.New("not a table")
+	spec := SettingSpec{Key: "shaped", Values: []string{"a"}, Validate: func(value string) error {
+		if value != "{}" {
+			return refused
+		}
+		return nil
+	}}
+	if err := spec.Check("{}"); err != nil {
+		t.Fatalf("Check({}) = %v", err)
+	}
+	if err := spec.Check("a"); !errors.Is(err, refused) {
+		t.Fatalf("Check(a) = %v, want Validate's error", err)
 	}
 }

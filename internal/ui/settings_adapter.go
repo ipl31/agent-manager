@@ -30,7 +30,7 @@ func SettingSpecs() ([]store.SettingSpec, error) {
 	specs := uisettings.Specs(cfg.AgentToolNames())
 	out := make([]store.SettingSpec, len(specs))
 	for i, spec := range specs {
-		out[i] = store.SettingSpec(spec)
+		out[i] = store.SettingSpec{Key: spec.Key, Values: spec.Values, Default: spec.Default, List: spec.List, Row: spec.Row}
 	}
 	return out, nil
 }
