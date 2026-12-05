@@ -7,17 +7,16 @@ package startup
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/YoanWai/agent-manager/internal/ui/theme"
 	"github.com/charmbracelet/lipgloss"
 )
 
-// The wordmark is the product name set in tracked-out capitals over the
-// mark's own gradient, lit by a highlight that sweeps across it on launch
-// and again once in a while. One row: a header, not a splash screen.
 const (
-	Word = "agent manager"
-	Rows = 1
+	Word      = "agent manager"
+	Rows      = 1
+	LargeRows = 5
 
 	// Frames is how long a sweep runs. Between sweeps the wordmark holds
 	// still: a permanently animating header would repaint the frame forever,
@@ -33,6 +32,44 @@ const (
 	gradientFrom = "#12766a"
 	gradientTo   = "#6da4c8"
 )
+
+const largeTop = "▄▀▄ ▄▀▀ █▀▀ █▄ █ ▀█▀    █▄ ▄█ ▄▀▄ █▄ █ ▄▀▄ ▄▀▀ █▀▀ █▀▄"
+
+// LargeFits leaves room beside the wordmark for the fleet readings and
+// keeps at least thirty rows below the padded header for the workspace.
+func LargeFits(width, height, gutter int) bool {
+	return width >= utf8.RuneCountInString(largeTop)+2*gutter+76 && height >= LargeRows+30
+}
+
+// Large draws the wordmark in three rows of block cells with a blank row
+// above and below. It uses the same sweep as the compact wordmark.
+func Large(phase, gutter int, t theme.Theme) []string {
+	head := float64(phase) / float64(Frames) * float64(Width()) * 1.25
+	width := utf8.RuneCountInString(largeTop)
+	colors := make([]lipgloss.Style, width)
+	for col := range colors {
+		position := float64(col) * float64(Width()-1) / float64(width-1)
+		colors[col] = lipgloss.NewStyle().Foreground(lipgloss.Color(Tint(position, head, t)))
+	}
+	rows := make([]string, LargeRows)
+	for i, row := range [...]string{
+		largeTop,
+		"█▀█ █ █ █▀  █ ▀█  █     █ ▀ █ █▀█ █ ▀█ █▀█ █ █ █▀  █▀▄",
+		"▀ ▀  ▀▀ ▀▀▀ ▀  ▀  ▀     ▀   ▀ ▀ ▀ ▀  ▀ ▀ ▀  ▀▀ ▀▀▀ ▀ ▀",
+	} {
+		var b strings.Builder
+		b.WriteString(strings.Repeat(" ", gutter))
+		for col, cell := range []rune(row) {
+			if cell == ' ' {
+				b.WriteByte(' ')
+				continue
+			}
+			b.WriteString(colors[col].Render(string(cell)))
+		}
+		rows[i+1] = b.String()
+	}
+	return rows
+}
 
 func Width() int { return len(Word)*2 - 1 }
 

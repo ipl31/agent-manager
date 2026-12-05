@@ -560,26 +560,28 @@ func TestFocusKeepsPaneHeight(t *testing.T) {
 	for _, width := range []int{100, 240} {
 		m.layout.width = width
 		m.applyCmd(t, m.refreshCmd())
-		listed := m.previewPaneHeight()
+		listedBox := m.previewPaneHeight()
+		// A wider header can shrink the box while the normal-screen pane keeps its scrollback.
+		listedPane := windowHeight(t, sess.ID)
 
 		updated, _ := m.focusSelected()
 		m = updated.(*Model)
 		m.drainEffects(t)
-		if got := m.previewPaneHeight(); got != listed {
-			t.Fatalf("width %d: focused box = %d rows, want %d", width, got, listed)
+		if got := m.previewPaneHeight(); got != listedBox {
+			t.Fatalf("width %d: focused box = %d rows, want %d", width, got, listedBox)
 		}
 		m.applyCmd(t, m.refreshCmd())
-		if got := windowHeight(t, sess.ID); got != listed {
-			t.Fatalf("width %d: focused pane = %d rows, want %d", width, got, listed)
+		if got := windowHeight(t, sess.ID); got != listedPane {
+			t.Fatalf("width %d: focused pane = %d rows, want %d", width, got, listedPane)
 		}
 		// An agent claiming the mouse adds a key to the focused tier.
 		updateFocusPane(m, sess.ID, func(update *uifocus.PaneUpdate) { update.Mouse = true })
-		if got := m.previewPaneHeight(); got != listed {
-			t.Fatalf("width %d: focused box with mouse = %d rows, want %d", width, got, listed)
+		if got := m.previewPaneHeight(); got != listedBox {
+			t.Fatalf("width %d: focused box with mouse = %d rows, want %d", width, got, listedBox)
 		}
 		m.applyCmd(t, m.refreshCmd())
-		if got := windowHeight(t, sess.ID); got != listed {
-			t.Fatalf("width %d: focused pane with mouse = %d rows, want %d", width, got, listed)
+		if got := windowHeight(t, sess.ID); got != listedPane {
+			t.Fatalf("width %d: focused pane with mouse = %d rows, want %d", width, got, listedPane)
 		}
 		updateFocusPane(m, sess.ID, func(update *uifocus.PaneUpdate) { update.Mouse = false })
 		m.applyCmd(t, m.leaveFocus())

@@ -42,6 +42,9 @@ func (m *Model) headerRows() int {
 	if m.prefs.hideHeader {
 		return 0
 	}
+	if uistartup.LargeFits(m.layout.width, m.layout.height, uiframe.RailGutter) {
+		return uistartup.LargeRows
+	}
 	return uistartup.Rows
 }
 

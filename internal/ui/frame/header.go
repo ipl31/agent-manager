@@ -35,6 +35,14 @@ type Header struct {
 	Gutter int
 }
 
+// Rows aligns the version and readings with the middle of the wordmark.
+func (h Header) Rows(wordmark []string) []string {
+	middle := len(wordmark) / 2
+	h.Left = wordmark[middle]
+	wordmark[middle] = h.Row()
+	return wordmark
+}
+
 // Row is the band as one painted line. The readings run richest first, so
 // the band drops the version, then the fleet cost, then the rollup, then
 // the scope, and keeps the scope alone before it gives up the room.

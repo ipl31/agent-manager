@@ -101,11 +101,11 @@ type (
 
 // viewHeaderRows is the full-width band over both columns.
 func (m *Model) viewHeaderRows() []string {
-	if m.headerRows() == 0 {
+	rows := m.headerRows()
+	if rows == 0 {
 		return nil
 	}
 	header := uiframe.Header{
-		Left:    m.viewBanner()[0],
 		Version: uitheme.SubtleStyle().Render(" " + displayVersion(m.release.Version)),
 		Scope:   m.headerScope(),
 		Agents:  m.headerAgents(),
@@ -117,7 +117,10 @@ func (m *Model) viewHeaderRows() []string {
 	if tag := m.updateTag(); tag != "" {
 		header.Tag = uitheme.SubtleStyle().Render("  ") + tag
 	}
-	return []string{header.Row()}
+	if rows == uistartup.LargeRows {
+		return header.Rows(uistartup.Large(m.startup.BannerPhase, uiframe.RailGutter, uitheme.Current()))
+	}
+	return header.Rows(m.viewBanner())
 }
 
 // displayVersion tags a release build's bare version the way release tags

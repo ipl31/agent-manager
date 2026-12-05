@@ -96,7 +96,7 @@ func TestZZShot(t *testing.T) {
 // layout down a row and tears the panels. A frame with more rows than the
 // terminal loses its footer to the clamp. Both have to hold at every size
 // the layout still makes sense at, including the width where the header
-// swaps between the wordmark and its one-line form.
+// swaps between the large wordmark and its one-line form.
 func TestFrameFitsTerminal(t *testing.T) {
 	for _, width := range []int{80, 100, 120, 160, 200} {
 		for _, height := range []int{24, 34, 50} {
@@ -115,6 +115,38 @@ func TestFrameFitsTerminal(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestHeaderWordmarkAdaptsToTerminalSize(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		width, height, rows int
+		mark                string
+	}{
+		{"wide and tall", 160, 40, 5, "█▀█ █ █ █▀"},
+		{"narrow", 80, 40, 1, "A G E N T"},
+		{"short", 160, 24, 1, "A G E N T"},
+		{"very narrow", 60, 40, 1, "agent manager"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := shotModel()
+			m.layout.width, m.layout.height = tc.width, tc.height
+			m.release = uirelease.State{Version: "0.8.1", Latest: "v0.9.0"}
+			rows := m.viewHeaderRows()
+			if len(rows) != tc.rows || m.headerRows() != tc.rows {
+				t.Fatalf("header paints %d rows and reserves %d, want %d", len(rows), m.headerRows(), tc.rows)
+			}
+			middle := ansi.Strip(rows[len(rows)/2])
+			for _, want := range []string{tc.mark, "v0.9.0 available", "6 agents"} {
+				if !strings.Contains(middle, want) {
+					t.Errorf("header missing %q: %q", want, middle)
+				}
+			}
+			if tc.rows > 1 && (rows[0] != "" || rows[len(rows)-1] != "") {
+				t.Errorf("large header missing vertical padding: %q", rows)
+			}
+		})
 	}
 }
 

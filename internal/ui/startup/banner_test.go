@@ -64,3 +64,21 @@ func TestLineTracksWhenItFits(t *testing.T) {
 		t.Fatal("a terminal with room beside the fleet readings lost the tracking")
 	}
 }
+
+func TestLargeWordmark(t *testing.T) {
+	const gutter = 2
+	rows := Large(Frames, gutter, testTheme())
+	if len(rows) != LargeRows || rows[0] != "" || rows[len(rows)-1] != "" {
+		t.Fatalf("large wordmark has no surrounding padding: %q", rows)
+	}
+	width := ansi.StringWidth(rows[1])
+	for _, row := range rows[1 : len(rows)-1] {
+		if ansi.StringWidth(row) != width || !strings.HasPrefix(ansi.Strip(row), "  ") {
+			t.Fatalf("wordmark row has a different width or gutter: %q", row)
+		}
+	}
+	minWidth, minHeight := width+gutter+76, LargeRows+30
+	if !LargeFits(minWidth, minHeight, gutter) || LargeFits(minWidth-1, minHeight, gutter) || LargeFits(minWidth, minHeight-1, gutter) {
+		t.Fatal("large wordmark does not respect the width and height budget")
+	}
+}
