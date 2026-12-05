@@ -209,6 +209,14 @@ func (d *Form) savedDetails(facts FormFacts, room int) (string, presentation.Lin
 }
 
 func FormField(st Styles, label, value string, focused bool) string {
+	return formField(st, label, value, focused, LabelColumn-3)
+}
+
+func CompactFormField(st Styles, label, value string, focused bool) string {
+	return formField(st, label, value, focused, ansi.StringWidth(label))
+}
+
+func formField(st Styles, label, value string, focused bool, labelWidth int) string {
 	marker := "  "
 	style := st.Label
 	if focused {
@@ -217,9 +225,9 @@ func FormField(st Styles, label, value string, focused bool) string {
 	}
 	lines := strings.Split(value, "\n")
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("%s%s %s\n", marker, style.Width(LabelColumn-3).Render(label), lines[0]))
+	b.WriteString(fmt.Sprintf("%s%s %s\n", marker, style.Width(labelWidth).Render(label), lines[0]))
 	for _, line := range lines[1:] {
-		b.WriteString(strings.Repeat(" ", LabelColumn) + line + "\n")
+		b.WriteString(strings.Repeat(" ", labelWidth+3) + line + "\n")
 	}
 	return b.String()
 }

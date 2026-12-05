@@ -109,3 +109,10 @@ func TestPlacementCentersOnTheFrame(t *testing.T) {
 		t.Fatalf("placement = top %d, left %d, right %d, want 4, 8, 12", top, left, right)
 	}
 }
+
+func TestBoxShowsAnEdgeInOneColumn(t *testing.T) {
+	lines, hits := Box(Context{Width: 1}, testChrome(), 64, "dialog", "draft", [][2]string{{"esc", "cancel"}}, plainFill)
+	if len(lines) != 1 || ansi.Strip(lines[0]) != "│" || len(hits) != 0 {
+		t.Fatalf("one-column card = %q with hits %+v, want one visible cell and no hint targets", lines, hits)
+	}
+}
