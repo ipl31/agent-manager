@@ -151,7 +151,7 @@ func TestKeyPickerSavesOnlyAChange(t *testing.T) {
 	if result := press(&s, ctx, "enter"); !result.Notice.Changed || result.Notice.Text != "" {
 		t.Fatalf("opening the picker = %+v, want a cleared bar", result.Notice)
 	}
-	if !s.KeyPicker || !s.Tables[0].Equal(ctx.Session) || !s.Tables[1].Equal(ctx.List) {
+	if !s.KeyPicker || !sameTable(s.Tables[0], ctx.Session) || !sameTable(s.Tables[1], ctx.List) {
 		t.Fatal("key picker did not open on the live tables")
 	}
 	frame := s.View(viewContext())
@@ -161,12 +161,13 @@ func TestKeyPickerSavesOnlyAChange(t *testing.T) {
 	if result := press(&s, ctx, "down", "d", "esc"); !result.SaveKeys {
 		t.Fatalf("esc = %+v, want the key save", result)
 	}
-	change := s.KeysToSave([]keybind.Table{ctx.Session, ctx.List})
-	if len(change) != 1 || change[0].Scope() != keybind.ScopeSession {
-		t.Fatalf("keys change = %#v; want only the session table", change)
+	change := s.KeysToSave()
+	if len(change) != 1 || change[0].Table.Scope() != keybind.ScopeSession || !slices.Equal(change[0].Actions, []string{s.PickedRow().Action.Name}) {
+		t.Fatalf("keys change = %#v; want only the session action turned off", change)
 	}
-	if len(s.KeysToSave([]keybind.Table{change[0], ctx.List})) != 0 {
-		t.Fatal("a table the lane already commits was offered again")
+	s.AdvanceKeyBase()
+	if len(s.KeysToSave()) != 0 {
+		t.Fatal("an action the lane already commits was offered again")
 	}
 }
 
@@ -234,17 +235,31 @@ func TestArrowStepRowStepsThroughAttach(t *testing.T) {
 	}
 }
 
-// The expected tables pair with the picker's by scope, whatever order they
+// The base tables pair with the picker's by scope, whatever order they
 // come in, and the changes commit in the order the picker shows them.
 func TestKeysToSavePairsTablesByScope(t *testing.T) {
 	ctx := testContext()
 	s := openState(ctx)
+	s.KeyBase = []keybind.Table{ctx.List, ctx.Session}
 	s.Tables = []keybind.Table{ctx.Session.With(keybind.Detach, keybind.Binding{}), ctx.List.With(keybind.Help, keybind.Binding{})}
-	change := s.KeysToSave([]keybind.Table{ctx.List, ctx.Session})
-	if len(change) != 2 || change[0].Scope() != keybind.ScopeSession || change[1].Scope() != keybind.ScopeList {
+	change := s.KeysToSave()
+	if len(change) != 2 || change[0].Table.Scope() != keybind.ScopeSession || change[1].Table.Scope() != keybind.ScopeList {
 		t.Fatalf("keys change = %v, want session then list", change)
 	}
-	if left := s.KeysToSave([]keybind.Table{s.Tables[1], s.Tables[0]}); len(left) != 0 {
-		t.Fatalf("tables already expected were offered again: %v", left)
+	s.KeyBase = []keybind.Table{s.Tables[1], s.Tables[0]}
+	if left := s.KeysToSave(); len(left) != 0 {
+		t.Fatalf("tables already on their base were offered again: %v", left)
 	}
+}
+
+func sameTable(a, b keybind.Table) bool {
+	if a.Scope() != b.Scope() {
+		return false
+	}
+	for _, action := range a.Actions() {
+		if a.Binding(action.Name).Label() != b.Binding(action.Name).Label() {
+			return false
+		}
+	}
+	return true
 }

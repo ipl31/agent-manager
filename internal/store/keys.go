@@ -40,36 +40,81 @@ func (s *Store) ListKeys() (keybind.Table, error) {
 	return keybind.ListTable(written)
 }
 
-// SetKeys stores the actions that differ from their shipped default, so an
-// action nobody moved follows the default a later release gives it. A name
-// it does not hold was stored by a release with more actions, and stays
-// for that release.
-func (s *Store) SetKeys(keys keybind.Table) error {
-	if err := keys.Validate(); err != nil {
-		return err
-	}
-	stored, err := s.storedKeys(keys.Scope())
+// SaveKeyActions writes the named actions of keys over the row the store
+// holds now, in one transaction, and returns the table the row loads as.
+// An action left out keeps what the row holds, so a picker that opened
+// before another writer changed the row puts back only what it moved. An
+// action on its shipped default is dropped from the row, so it follows the
+// default a later release gives it. A name the table does not hold was
+// stored by a release with more actions, and stays for that release.
+func (s *Store) SaveKeyActions(keys keybind.Table, names []string) (keybind.Table, error) {
+	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return keybind.Table{}, err
+	}
+	defer tx.Rollback()
+	var raw string
+	if err := tx.QueryRow(`SELECT COALESCE((SELECT value FROM settings WHERE key = ?), '')`, keysSetting(keys.Scope())).Scan(&raw); err != nil {
+		return keybind.Table{}, err
+	}
+	stored, err := decodeStoredKeys(keys.Scope(), raw)
+	if err != nil {
+		return keybind.Table{}, err
+	}
+	current, err := knownKeys(keys, stored)
+	if err != nil {
+		return keybind.Table{}, fmt.Errorf("stored %w", err)
+	}
+	if err := requestedOver(keys, names, current); err != nil {
+		return keybind.Table{}, err
 	}
 	defaults := keys.Defaults()
-	for _, action := range keys.Actions() {
-		binding := keys.Binding(action.Name)
-		if sameKeys(binding, defaults.Binding(action.Name)) {
-			delete(stored, action.Name)
+	for _, name := range names {
+		binding := keys.Binding(name)
+		if sameKeys(binding, defaults.Binding(name)) {
+			delete(stored, name)
 			continue
 		}
 		encoded, err := json.Marshal(keySpecs(binding))
 		if err != nil {
-			return err
+			return keybind.Table{}, err
 		}
-		stored[action.Name] = encoded
+		stored[name] = encoded
+	}
+	written, err := knownKeys(keys, stored)
+	if err != nil {
+		return keybind.Table{}, fmt.Errorf("stored %w", err)
+	}
+	merged, err := keys.Over(written)
+	if err != nil {
+		return keybind.Table{}, err
 	}
 	encoded, err := json.Marshal(stored)
 	if err != nil {
-		return err
+		return keybind.Table{}, err
 	}
-	return s.SetSetting(keysSetting(keys.Scope()), string(encoded))
+	if _, err := tx.Exec(
+		`INSERT INTO settings (key, value) VALUES (?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, keysSetting(keys.Scope()), string(encoded)); err != nil {
+		return keybind.Table{}, err
+	}
+	return merged, tx.Commit()
+}
+
+// requestedOver refuses the named actions on the keys they asked for when
+// the row as it is now gives one of those keys to another action. It runs
+// before an action on its default is dropped from the row: once dropped,
+// that default would give way to the other action's key, and the action
+// the user just put back would be left with none.
+func requestedOver(keys keybind.Table, names []string, current map[string]keybind.Binding) error {
+	proposed, err := keys.Over(current)
+	if err != nil {
+		return fmt.Errorf("stored %w", err)
+	}
+	for _, name := range names {
+		proposed = proposed.With(name, keys.Binding(name))
+	}
+	return proposed.Validate()
 }
 
 // writtenKeys is what the store names for the table's actions. An action
@@ -114,13 +159,23 @@ func knownKeys(table keybind.Table, stored map[string]json.RawMessage) (map[stri
 }
 
 func (s *Store) storedKeys(scope string) (map[string]json.RawMessage, error) {
-	stored := map[string]json.RawMessage{}
 	raw, err := s.Setting(keysSetting(scope))
-	if err != nil || raw == "" {
-		return stored, err
+	if err != nil {
+		return nil, err
+	}
+	return decodeStoredKeys(scope, raw)
+}
+
+func decodeStoredKeys(scope, raw string) (map[string]json.RawMessage, error) {
+	stored := map[string]json.RawMessage{}
+	if raw == "" {
+		return stored, nil
 	}
 	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
 		return nil, fmt.Errorf("stored %s keys: %w", scope, err)
+	}
+	if stored == nil {
+		stored = map[string]json.RawMessage{}
 	}
 	return stored, nil
 }

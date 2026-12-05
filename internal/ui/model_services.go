@@ -12,10 +12,11 @@ import (
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/tmux"
+	uipersist "github.com/YoanWai/agent-manager/internal/ui/settings/persist"
 )
 
 type services struct {
-	saveKeys  func(keybind.Table) error
+	saveKeys  uipersist.KeySaver
 	lifecycle *sessioncmd.Lifecycle
 	cfg       config.Config
 	store     *store.Store

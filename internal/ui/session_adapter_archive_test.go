@@ -165,7 +165,7 @@ func TestArchivedDeadHintUsesRestoreBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := m.services.listKeys.With(keybind.Restore, bindingOf(t, "U"))
-	if err := m.services.store.SetKeys(keys); err != nil {
+	if err := saveTable(m.services.store, keys); err != nil {
 		t.Fatal(err)
 	}
 	if err := uilifecycle.DeadSessionError(m.services.store, sess.ID); err == nil || err.Error() != "session is archived - press U to restore" {
@@ -302,7 +302,7 @@ func TestDeadRecoveryHintFollowsSavedBindings(t *testing.T) {
 			createSession(t, m, "dead", t.TempDir(), "")
 			sess := m.workspace.sessions[0]
 			keys := m.services.listKeys.With(keybind.Revive, bindingOf(t, test.revive...)).With(keybind.Restart, bindingOf(t, test.restart...))
-			if err := m.services.store.SetKeys(keys); err != nil {
+			if err := saveTable(m.services.store, keys); err != nil {
 				t.Fatal(err)
 			}
 			if err := uilifecycle.DeadSessionError(m.services.store, sess.ID); err == nil || err.Error() != test.want {
