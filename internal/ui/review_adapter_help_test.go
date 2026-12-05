@@ -6,7 +6,6 @@ import (
 
 	"github.com/YoanWai/agent-manager/internal/keybind"
 	uihelp "github.com/YoanWai/agent-manager/internal/ui/help"
-	uireview "github.com/YoanWai/agent-manager/internal/ui/review"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -89,11 +88,12 @@ func TestRemappedReviewLayoutUsesTheSameKeyboardAndMouseAction(t *testing.T) {
 
 func TestCompactReviewPagesReachDisabledActions(t *testing.T) {
 	m := reviewModel(t)
-	m.layout.width, m.layout.height = 40, 12
+	m.layout.width, m.layout.height = 40, 8
 	keys := m.review.KeyBindings().
 		With(keybind.Help, keybind.Binding{}).
 		With(keybind.ReviewOpenFile, keybind.Binding{}).
-		With(keybind.ReviewClose, keybind.Binding{})
+		With(keybind.ReviewClose, keybind.Binding{}).
+		With(keybind.ReviewMoreActions, bindingOf(t, "f9"))
 	m.review.SetKeyBindings(keys)
 	unseen := map[string]bool{keybind.Help: true, keybind.ReviewOpenFile: true, keybind.ReviewClose: true}
 	openedHelp := false
@@ -108,7 +108,7 @@ func TestCompactReviewPagesReachDisabledActions(t *testing.T) {
 			if hit.Action == keybind.Help {
 				help = hit
 			}
-			if hit.Action == uireview.MoreActions {
+			if hit.Action == keybind.ReviewMoreActions {
 				pager = hit
 			}
 		}
@@ -129,9 +129,22 @@ func TestCompactReviewPagesReachDisabledActions(t *testing.T) {
 		}
 		if page == 0 {
 			start := m.layout.reviewFooterStart
+			if !strings.Contains(ansi.Strip(frame), "f9 more actions") {
+				t.Fatal("footer did not name the remapped key")
+			}
 			m.handleDiffKey(tea.KeyMsg{Type: tea.KeyRight, Alt: true})
+			if m.layout.reviewFooterStart != start {
+				t.Fatal("old pager key still advances the footer")
+			}
+			m.handleDiffKey(namedKey(tea.KeyF9))
 			if m.layout.reviewFooterStart == start {
-				t.Fatal("Alt+Right did not advance the footer")
+				t.Fatal("remapped pager key did not advance the footer")
+			}
+			m.review.SetKeyBindings(keys.With(keybind.ReviewMoreActions, keybind.Binding{}))
+			disabled := m.layout.reviewFooterStart
+			m.handleDiffKey(namedKey(tea.KeyF9))
+			if m.layout.reviewFooterStart != disabled {
+				t.Fatal("disabled pager key still advances the footer")
 			}
 		} else {
 			m = leftClick(m, pager.X0, pager.Y)

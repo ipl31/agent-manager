@@ -118,11 +118,15 @@ func ctrlKey(spec, rest string) (Key, error) {
 	return Key{tea: "ctrl+" + rest, tmux: "C-" + rest}, nil
 }
 
-// altKey takes a letter or a digit. Punctuation is out because tmux reads
-// several of those marks as its own syntax when it parses the binding.
+// Alt+letter and Alt+digit can also be bound in a session. Alt+arrow
+// keys are available to the manager UI.
 func altKey(spec, rest string) (Key, error) {
+	switch arrow := strings.ToLower(rest); arrow {
+	case "up", "down", "left", "right":
+		return Key{tea: "alt+" + arrow}, nil
+	}
 	if len(rest) != 1 || !isLetterOrDigit(rest[0]) {
-		return Key{}, fmt.Errorf("%q: alt+ takes one letter or digit", spec)
+		return Key{}, fmt.Errorf("%q: alt+ takes one letter, digit or arrow", spec)
 	}
 	return Key{tea: "alt+" + rest, tmux: "M-" + rest}, nil
 }
@@ -309,6 +313,7 @@ const (
 	ReviewCodeOnly     = "code_only"
 	ReviewOpenFile     = "open_file"
 	ReviewClose        = "close"
+	ReviewMoreActions  = "more_actions"
 )
 
 const NewConnection = "new_connection"
@@ -402,6 +407,7 @@ var reviewActions = []Action{
 	{ReviewCodeOnly, "code files only (hides images, assets, lock files)", keys("f")},
 	{ReviewOpenFile, "open the current file in your editor", keys("o", "f3")},
 	{Help, "this key map", keys("?")},
+	{ReviewMoreActions, "show the next page of footer actions when the footer is full", keys("alt+right")},
 	{ReviewClose, "close the review", keys("q")},
 }
 

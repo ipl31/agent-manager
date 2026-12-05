@@ -309,7 +309,7 @@ func TestReviewKeysPersistAndReset(t *testing.T) {
 	}
 	defaults := keybind.DefaultReview()
 	check(st, defaults)
-	raw := `{"layout":["shift+x","F8"],"code_only":"none","help":"f2"}`
+	raw := `{"layout":["shift+x","F8"],"code_only":"none","help":"f2","more_actions":"f9"}`
 	if err := CheckReviewKeys(raw); err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +318,8 @@ func TestReviewKeysPersistAndReset(t *testing.T) {
 	}
 	changed := defaults.With(keybind.ReviewLayout, bindingOf(t, "X", "f8")).
 		With(keybind.ReviewCodeOnly, keybind.Binding{}).
-		With(keybind.Help, bindingOf(t, "f2"))
+		With(keybind.Help, bindingOf(t, "f2")).
+		With(keybind.ReviewMoreActions, bindingOf(t, "f9"))
 	check(reopen(t, dir), changed)
 	if err := st.SetKeys(changed); err != nil {
 		t.Fatal(err)

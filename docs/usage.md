@@ -426,7 +426,7 @@ Review has a separate Help binding. On upgrade, it starts with the list Help key
 
 A new shell override such as `{"help":["b","H"]}` in `keybindings.review` can take `b` from the default branch binding. The shell rejects the conflict if both actions explicitly claim `b`. The Settings picker refuses any key already in use in that scope, so free the key there before assigning it to Help.
 
-If the footer runs out of room, click **more actions** or press Alt+Right to page through its controls.
+If the footer runs out of room, click **more actions** or use the Review binding for `more_actions` (Alt+Right by default) to page through its controls.
 
 ## Groups
 

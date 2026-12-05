@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/YoanWai/agent-manager/internal/diff"
+	"github.com/YoanWai/agent-manager/internal/keybind"
 	uiframe "github.com/YoanWai/agent-manager/internal/ui/frame"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	uireview "github.com/YoanWai/agent-manager/internal/ui/review"
@@ -54,15 +55,24 @@ func (m *Model) diffPaneWidths() (fileWidth, codeWidth int) {
 	return uireview.PaneWidths(m.layout.width)
 }
 
+func (m *Model) diffBodyLayout(footerHeight int) (bodyHeight int, closingRule bool) {
+	bodyHeight = m.layout.height - 4 - footerHeight
+	if bodyHeight >= 3 {
+		return bodyHeight, true
+	}
+	// Keep the status and both footer rows in view in a short pane.
+	return max(0, bodyHeight+1), false
+}
+
 // prepareReviewLayout performs the only Review layout mutations before View.
 func (m *Model) prepareReviewLayout() {
 	if m.base != baseReview || m.layout.width <= 0 || m.layout.height <= 0 {
 		return
 	}
 	footer := m.viewDiffFooter()
-	bodyHeight := max(3, m.layout.height-4-lipgloss.Height(footer))
+	bodyHeight, _ := m.diffBodyLayout(lipgloss.Height(footer))
 	_, codeWidth := m.diffPaneWidths()
-	width, height := codeWidth-2*contentGutter, bodyHeight-2
+	width, height := codeWidth-2*contentGutter, max(1, bodyHeight-2)
 	if width < 1 {
 		width = 1
 	}
@@ -83,7 +93,7 @@ func (m *Model) reviewSpinnerLine(label string) string {
 func (m *Model) viewDiffFull() string {
 	sess, _ := m.diffSession()
 	footer := m.diffFooter()
-	bodyHeight := max(3, m.layout.height-4-lipgloss.Height(footer.Text))
+	bodyHeight, closingRule := m.diffBodyLayout(lipgloss.Height(footer.Text))
 
 	// Two columns go to the seam and the fill's bleed edge between the
 	// two surfaces.
@@ -93,7 +103,7 @@ func (m *Model) viewDiffFull() string {
 	// two-surface split the session list uses, so review reads as the same
 	// application rather than a second one.
 	var fileLines []string
-	listHeight := bodyHeight - 2
+	listHeight := max(1, bodyHeight-2)
 	if rows := m.review.CommitRail(m.reviewRenderContext(), fileWidth-2*uiframe.RailGutter, listHeight/3); rows != "" {
 		at, total := m.review.CommitPosition()
 		fileLines = append([]string{"", strings.Repeat(" ", railInset) + uitheme.SubtleStyle().Render("commits") + "  " + uitheme.MutedStyle().Render(fmt.Sprintf("%d/%d", at, total))},
@@ -104,7 +114,7 @@ func (m *Model) viewDiffFull() string {
 	m.layout.reviewFilesTop = diffBodyTop + len(fileLines)
 	fileLines = append(fileLines, uitheme.IndentLines(uitheme.SplitLines(m.viewDiffFileList(fileWidth-2*uiframe.RailGutter, listHeight)), railInset)...)
 	codeLines := append([]string{"", "  " + uitheme.SubtleStyle().Render(presentation.EscapeControlsInline(m.review.CodeTitle()))},
-		uitheme.IndentLines(uitheme.SplitLines(m.viewDiffCode(codeWidth-2*contentGutter, bodyHeight-2)), contentGutter)...)
+		uitheme.IndentLines(uitheme.SplitLines(m.viewDiffCode(codeWidth-2*contentGutter, max(1, bodyHeight-2))), contentGutter)...)
 
 	// The column seam tees into the rules that open and close the body,
 	// same as the list view, so the two screens share one frame language.
@@ -124,7 +134,9 @@ func (m *Model) viewDiffFull() string {
 		m.bleedColumn(bodyHeight),
 		uitheme.PaintRows(codeLines, codeWidth, bodyHeight, uitheme.BackdropHex()),
 	)...)
-	frame = append(frame, m.boundedRuleRow(fileWidth+1, m.layout.width, "▄"))
+	if closingRule {
+		frame = append(frame, m.boundedRuleRow(fileWidth+1, m.layout.width, "▄"))
+	}
 	status := m.viewDiffStatus()
 	if m.errBar.text == "" {
 		m.placePainted(m.review.StatusKeys(), 0, len(frame))
@@ -250,14 +262,13 @@ func (m *Model) renderDiffFooter() (legend, int) {
 	page.Pairs, page.PairActions = page.Pairs[start:], page.PairActions[start:]
 	footer = uiframe.PaintUntitledLegend([]legendSection{page}, width, cap, uiframe.Worded, rows-1)
 	next := start + len(footer.Hits)
-	button := "more actions"
-	if next >= count {
-		button = "first actions"
+	wrap := next >= count
+	if wrap {
 		next = 0
 	}
 	nav := uiframe.PaintUntitledLegend([]legendSection{{
-		Pairs:       [][2]string{{uireview.MoreActionsKey, button}},
-		PairActions: []string{uireview.MoreActions},
+		Pairs:       [][2]string{m.review.Pager(mode, wrap)},
+		PairActions: []string{keybind.ReviewMoreActions},
 	}}, width, cap, uiframe.Worded, 1)
 	footer.Hits = append(footer.Hits, nav.Hits.Moved(0, lipgloss.Height(footer.Text))...)
 	footer.Text += "\n" + nav.Text

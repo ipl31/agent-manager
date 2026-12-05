@@ -20,6 +20,7 @@ func TestParseSpellsEachSideOfTheKey(t *testing.T) {
 		{"alt+g", "alt+g", "M-g"},
 		{"Alt+G", "alt+G", "M-G"},
 		{"alt+1", "alt+1", "M-1"},
+		{"Alt+Right", "alt+right", ""},
 		{"f3", "f3", "F3"},
 		{"F12", "f12", "F12"},
 		{"q", "q", ""},
@@ -62,9 +63,9 @@ func TestParseRefusesWhatCannotBeAKey(t *testing.T) {
 		{"ctrl+qq", "one letter"},
 		{"ctrl+1", "one letter"},
 		{"ctrl+shift+r", "one letter"},
-		{"alt+;", "letter or digit"},
-		{"alt+", "letter or digit"},
-		{"alt+enter", "letter or digit"},
+		{"alt+;", "letter, digit or arrow"},
+		{"alt+", "letter, digit or arrow"},
+		{"alt+enter", "letter, digit or arrow"},
 		{"shift+1", "arrow or tab"},
 		{"f0", "f1..f12"},
 		{"f13", "f1..f12"},
@@ -424,7 +425,7 @@ func TestDefaultReviewAnswersToExistingKeys(t *testing.T) {
 		ReviewHalfDown: "ctrl+d", ReviewHalfUp: "ctrl+u", ReviewPageUp: "pgup", ReviewPageDown: "pgdn",
 		ReviewTop: "g", ReviewBottom: "G", ReviewNextFile: "tab / J", ReviewPrevFile: "shift+tab / K",
 		ReviewNextChange: "n", ReviewPrevChange: "N", ReviewLayout: "u", ReviewCodeOnly: "f",
-		ReviewOpenFile: "o / f3", Help: "?", ReviewClose: "q",
+		ReviewOpenFile: "o / f3", Help: "?", ReviewClose: "q", ReviewMoreActions: "alt+right",
 	}
 	if len(want) != len(keys.Actions()) {
 		t.Fatalf("defaults count = %d, want %d", len(keys.Actions()), len(want))

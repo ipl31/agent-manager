@@ -25,6 +25,7 @@ func TestEveryReviewActionIsHandledAndAdvertised(t *testing.T) {
 			}
 		}
 	}
+	shown[keybind.ReviewMoreActions] = m.Pager(mode, false)[0]
 	help := maps.Collect(func(yield func(string, string) bool) {
 		for _, row := range m.HelpRows(mode) {
 			if !yield(row[1], row[0]) {
@@ -83,6 +84,41 @@ func TestReviewRemapDispatchAndHints(t *testing.T) {
 		}
 		if row[1] == "move a page down" && row[0] != "off" {
 			t.Errorf("displaced key help = %v", row)
+		}
+	}
+}
+
+func TestPagerHelpUsesItsActiveBinding(t *testing.T) {
+	m := New(false)
+	base := m.KeyBindings()
+	mode := presentation.DefaultGlyphMode
+	var remapped keybind.Binding
+	if err := remapped.UnmarshalTOML([]any{"f9", "p"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		binding      keybind.Binding
+		footer, help string
+	}{
+		{base.Binding(keybind.ReviewMoreActions), "alt+right", "alt+right"},
+		{remapped, "f9", "f9 / p"},
+		{keybind.Binding{}, "", "off"},
+	} {
+		m.SetKeyBindings(base.With(keybind.ReviewMoreActions, tt.binding))
+		if got := m.Pager(mode, false); got != [2]string{tt.footer, "more actions"} {
+			t.Fatalf("pager = %v, want %q", got, tt.footer)
+		}
+		found := false
+		for _, row := range m.HelpRows(mode) {
+			if strings.HasPrefix(row[1], "show the next page of footer actions") {
+				found = true
+				if row[0] != tt.help {
+					t.Errorf("help = %q, want %q", row[0], tt.help)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing pager in Help")
 		}
 	}
 }
