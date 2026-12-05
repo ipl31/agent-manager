@@ -70,12 +70,15 @@ type Chrome struct {
 // its foot paints, from the card's own first row and column.
 func Box(ctx Context, chrome Chrome, width int, title, body string, hint [][2]string, fill Fill) ([]string, KeyHits) {
 	width = min(width, ctx.Width)
-	if width < CardChromeX {
+	if width < 1 {
 		return nil, nil
+	}
+	edge := chrome.Border.Render("│")
+	if width == 1 {
+		return []string{fill(edge, width, chrome.Block)}, nil
 	}
 	inner := CardInnerWidth(width)
 	pad := strings.Repeat(" ", cardPadding(width))
-	edge := chrome.Border.Render("│")
 
 	row := func(line string) string {
 		return fill(edge+pad+presentation.PadRight(line, inner)+pad+edge, width, chrome.Block)
