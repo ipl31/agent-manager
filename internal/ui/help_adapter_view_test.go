@@ -558,6 +558,7 @@ func namedKey(t tea.KeyType) tea.KeyMsg { return tea.KeyMsg{Type: t} }
 
 func helpModel() *Model {
 	m := &Model{
+		review: uireview.New(false),
 		layout: layoutState{
 			width:  120,
 			height: 30,

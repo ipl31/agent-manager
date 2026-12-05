@@ -111,8 +111,10 @@ func TestHelpAliasesCannotOverrideLocalReviewKeys(t *testing.T) {
 				t.Fatal(err)
 			}
 			binding := keybind.Keys(key)
-			if got := review.EffectiveHelpBinding(binding); got.Label() != "" {
-				t.Fatalf("local key advertised for Help: %s", got.Label())
+			for _, row := range model.HelpRows(binding, presentation.DefaultGlyphMode) {
+				if row[1] == "this key map" {
+					t.Fatalf("local key advertised for Help: %s", row[0])
+				}
 			}
 			result := model.Key(test.msg, review.KeyContext{HelpKey: binding, CodeHeight: 10, PersistenceAvailable: true})
 			if !result.Consumed || result.Navigation == review.NavigationHelp {

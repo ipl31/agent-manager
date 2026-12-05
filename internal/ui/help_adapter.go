@@ -8,7 +8,6 @@ import (
 	uihelp "github.com/YoanWai/agent-manager/internal/ui/help"
 	uiquick "github.com/YoanWai/agent-manager/internal/ui/quick"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
-	uireview "github.com/YoanWai/agent-manager/internal/ui/review"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -43,7 +42,7 @@ func (h helpHost) QuickKeys() uihelp.QuickKeys {
 }
 
 func (h helpHost) ReviewRows() [][2]string {
-	return uireview.HelpRows(h.services.listKeys.Binding(keybind.Help), h.prefs.glyphMode)
+	return h.review.HelpRows(h.services.listKeys.Binding(keybind.Help), h.prefs.glyphMode)
 }
 
 func (h helpHost) CursorMarker() string { return uiframe.CursorMarker }

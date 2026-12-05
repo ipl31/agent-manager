@@ -412,28 +412,23 @@ func (m *Model) Legend(helpKey keybind.Binding, mode presentation.GlyphMode) []L
 			{"↵", "save"}, {"esc", "cancel"},
 		}}}
 	}
+	keys := m.bindings(helpKey)
 	review := LegendSection{Title: "Review"}
 	move := LegendSection{Title: "Move", Quiet: true}
-	for _, b := range keymap {
-		if b.Footer == nil {
-			continue
-		}
-		key := presentation.NavigationLabel(mode, b.legendKey())
-		if b.Action == keybind.Help {
-			if key = EffectiveHelpBinding(helpKey).Text("/", mode.Effective() == presentation.GlyphModeAdvanced); key == "" {
-				continue
-			}
-		}
-		text := b.Footer(m)
+	for _, e := range keymap {
+		text := e.Footer(m)
 		if text == "" {
 			continue
 		}
-		pair := [2]string{key, text}
-		if b.Move {
-			move.Pairs = append(move.Pairs, pair)
-		} else {
-			review.Pairs = append(review.Pairs, pair)
+		key := e.keyText(keys, "/", mode)
+		if key == "" {
+			continue
 		}
+		section := &review
+		if e.Move {
+			section = &move
+		}
+		section.Pairs = append(section.Pairs, [2]string{key, text})
 	}
 	move.Pairs = append(move.Pairs, quitPair)
 	return []LegendSection{review, move}
