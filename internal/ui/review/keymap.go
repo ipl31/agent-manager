@@ -10,59 +10,63 @@ import (
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 )
 
-// entry is one footer pair and one ? map row. It names a group of actions
-// together, the way the footer folds a pair of opposite moves into one,
-// and draws the keys each action is bound to.
+// entry is one footer pair. It names a group of actions together, the way
+// the footer folds a pair of opposite moves into one, and draws the keys
+// each action is bound to. The ? map lists each action on its own row.
 type entry struct {
 	Actions []string
 	// Footer is the pair's footer label, computed from the review's state.
 	// "" leaves it out of this frame's footer, for a key the scope in view
 	// does not answer.
 	Footer func(*Model) string
-	// Long is the ? map's description.
-	Long string
+	// Words name each action on its own, for the footer to unfold a group
+	// when one of its actions has no key.
+	Words []string
 	// Move puts the pair in the quiet Move tier instead of Review.
 	Move bool
-	// Shipped is how the entry reads while each of its actions holds its
-	// shipped keys, for a shorthand that joining the keys would not reach.
-	Shipped shorthand
+	// Shipped is how the footer draws the group's keys while each of its
+	// actions holds its shipped keys, for a shorthand that joining the keys
+	// would not reach.
+	Shipped []KeySpan
 }
 
-type shorthand struct {
-	Legend, Help, Long string
+// KeySpan is one piece of a footer pair's keys and the action a click on
+// that piece runs; "" for the marks between keys.
+type KeySpan struct {
+	Text   string
+	Action string
 }
 
 func label(text string) func(*Model) string { return func(*Model) string { return text } }
 
-// keymap is every footer pair and ? map row, in the order they show. The
-// keys come from the review table.
+// keymap is every footer pair, in the order the footer and the ? map show
+// them. The keys come from the review table.
 var keymap = []entry{
-	{Actions: []string{keybind.ReviewComment}, Footer: label("comment"), Long: "comment on the line"},
-	{Actions: []string{keybind.ReviewDiscard}, Footer: label("remove/handle"), Long: "remove a draft, or mark sent feedback handled / open"},
-	{Actions: []string{keybind.ReviewSend}, Footer: sendLabel, Long: "send drafts to the agent as the next review round"},
-	{Actions: []string{keybind.ReviewReviewed}, Footer: label("reviewed"), Long: "mark the file reviewed"},
-	{Actions: []string{keybind.ReviewMarkAll}, Footer: label("all reviewed"), Long: "mark every listed file reviewed, or clear them all"},
-	{Actions: []string{keybind.ReviewScope}, Footer: func(m *Model) string { return "scope: " + m.scope.String() },
-		Long: "cycle the scope (uncommitted / vs target / commit / staged)"},
-	{Actions: []string{keybind.ReviewRepo}, Footer: repoLabel, Long: "pick the repo when the session dir holds several"},
-	{Actions: []string{keybind.ReviewBranch}, Footer: label("branch"), Long: "switch to another worktree, listed by branch"},
-	{Actions: []string{keybind.ReviewTarget}, Footer: label("target"), Long: "pick the target branch, bounding the branch diff and commit list"},
-	{Actions: []string{keybind.ReviewCommitPicker}, Footer: commitScopeLabel("commit"), Long: "pick the commit the commit scope shows"},
-	{Actions: []string{keybind.ReviewOlderCommit, keybind.ReviewNewerCommit}, Footer: commitScopeLabel("older/newer"), Long: "older / newer commit"},
-	{Actions: []string{keybind.ReviewOldestCommit, keybind.ReviewNewestCommit}, Footer: commitScopeLabel("oldest/newest"), Long: "oldest / newest commit"},
-	{Actions: []string{keybind.ReviewLineUp, keybind.ReviewLineDown}, Move: true, Footer: label("scroll line"), Long: "move a line",
-		Shipped: shorthand{Legend: "↑↓/jk", Help: "↑↓ / jk"}},
-	{Actions: []string{keybind.ReviewHalfDown, keybind.ReviewHalfUp}, Move: true, Footer: label("half page"), Long: "half a page"},
-	{Actions: []string{keybind.ReviewPageUp, keybind.ReviewPageDown}, Move: true, Footer: label("page"), Long: "page"},
-	{Actions: []string{keybind.ReviewTop, keybind.ReviewBottom}, Move: true, Footer: label("top/bottom"), Long: "top / bottom of the file"},
-	{Actions: []string{keybind.ReviewNextFile, keybind.ReviewPrevFile}, Move: true, Footer: label("file"), Long: "next / previous file",
-		Shipped: shorthand{Legend: "tab/J K/shift+tab", Help: "tab / shift+tab", Long: "next / previous file (J / K too)"}},
-	{Actions: []string{keybind.ReviewNextChange, keybind.ReviewPrevChange}, Move: true, Footer: label("change"), Long: "next / previous change"},
-	{Actions: []string{keybind.ReviewLayout}, Move: true, Footer: label("layout"), Long: "unified / split layout"},
-	{Actions: []string{keybind.ReviewCodeOnly}, Move: true, Footer: filterLabel, Long: "code files only (hides images, assets, lock files)"},
-	{Actions: []string{keybind.ReviewOpenFile}, Move: true, Footer: label("open file"), Long: "open the current file in your editor"},
-	{Actions: []string{keybind.Help}, Move: true, Footer: label("keys"), Long: "this key map"},
-	{Actions: []string{keybind.ReviewClose}, Move: true, Footer: label("close"), Long: "close the review"},
+	{Actions: []string{keybind.ReviewComment}, Footer: label("comment")},
+	{Actions: []string{keybind.ReviewDiscard}, Footer: label("remove/handle")},
+	{Actions: []string{keybind.ReviewSend}, Footer: sendLabel},
+	{Actions: []string{keybind.ReviewReviewed}, Footer: label("reviewed")},
+	{Actions: []string{keybind.ReviewMarkAll}, Footer: label("all reviewed")},
+	{Actions: []string{keybind.ReviewScope}, Footer: func(m *Model) string { return "scope: " + m.scope.String() }},
+	{Actions: []string{keybind.ReviewRepo}, Footer: repoLabel},
+	{Actions: []string{keybind.ReviewBranch}, Footer: label("branch")},
+	{Actions: []string{keybind.ReviewTarget}, Footer: label("target")},
+	{Actions: []string{keybind.ReviewCommitPicker}, Footer: commitScopeLabel("commit")},
+	{Actions: []string{keybind.ReviewOlderCommit, keybind.ReviewNewerCommit}, Footer: commitScopeLabel("older/newer"), Words: []string{"older", "newer"}},
+	{Actions: []string{keybind.ReviewOldestCommit, keybind.ReviewNewestCommit}, Footer: commitScopeLabel("oldest/newest"), Words: []string{"oldest", "newest"}},
+	{Actions: []string{keybind.ReviewLineUp, keybind.ReviewLineDown}, Move: true, Footer: label("scroll line"), Words: []string{"line up", "line down"},
+		Shipped: []KeySpan{{"↑", keybind.ReviewLineUp}, {"↓", keybind.ReviewLineDown}, {"/", ""}, {"j", keybind.ReviewLineDown}, {"k", keybind.ReviewLineUp}}},
+	{Actions: []string{keybind.ReviewHalfDown, keybind.ReviewHalfUp}, Move: true, Footer: label("half page"), Words: []string{"half down", "half up"}},
+	{Actions: []string{keybind.ReviewPageUp, keybind.ReviewPageDown}, Move: true, Footer: label("page"), Words: []string{"page up", "page down"}},
+	{Actions: []string{keybind.ReviewTop, keybind.ReviewBottom}, Move: true, Footer: label("top/bottom"), Words: []string{"top", "bottom"}},
+	{Actions: []string{keybind.ReviewNextFile, keybind.ReviewPrevFile}, Move: true, Footer: label("file"), Words: []string{"next file", "prev file"},
+		Shipped: []KeySpan{{"tab", keybind.ReviewNextFile}, {"/", ""}, {"J", keybind.ReviewNextFile}, {" ", ""}, {"K", keybind.ReviewPrevFile}, {"/", ""}, {"shift+tab", keybind.ReviewPrevFile}}},
+	{Actions: []string{keybind.ReviewNextChange, keybind.ReviewPrevChange}, Move: true, Footer: label("change"), Words: []string{"next change", "prev change"}},
+	{Actions: []string{keybind.ReviewLayout}, Move: true, Footer: label("layout")},
+	{Actions: []string{keybind.ReviewCodeOnly}, Move: true, Footer: filterLabel},
+	{Actions: []string{keybind.ReviewOpenFile}, Move: true, Footer: label("open file")},
+	{Actions: []string{keybind.Help}, Move: true, Footer: label("keys")},
+	{Actions: []string{keybind.ReviewClose}, Move: true, Footer: label("close")},
 }
 
 // quitPair is the one footer pair Review names but does not handle: root
@@ -113,64 +117,146 @@ func (e entry) shipped(keys keybind.Table) bool {
 	return true
 }
 
-// keyText is the entry's keys as the footer (sep "/") or the ? map (sep
-// " / ") names them: the shipped shorthand while it holds, otherwise each
-// action's keys in turn. esc closes whatever the table says, so the close
-// entry names it first. Only the footer draws a key as its glyph; the map
-// spells the key's name, so a search for the name finds its row.
-func (e entry) keyText(keys keybind.Table, sep string, mode presentation.GlyphMode) string {
-	short := e.Shipped.Legend
-	if sep != "/" {
-		short = e.Shipped.Help
-	}
-	if short != "" && e.shipped(keys) {
-		return presentation.NavigationLabel(mode, short)
-	}
-	var names []string
-	if e.Actions[0] == keybind.ReviewClose {
-		names = append(names, "esc")
-	}
+// bound reports whether every one of the entry's actions has a key, so the
+// footer can fold the group into one pair.
+func (e entry) bound(keys keybind.Table) bool {
 	for _, action := range e.Actions {
-		drawn := sep == "/" && mode.Effective() == presentation.GlyphModeAdvanced
-		if text := keys.Binding(action).Text(sep, drawn); text != "" {
-			names = append(names, text)
+		if len(keys.Binding(action).Keys()) == 0 {
+			return false
 		}
 	}
-	return strings.Join(names, sep)
+	return true
 }
 
-// long is the entry's ? map description.
-func (e entry) long(keys keybind.Table) string {
-	if e.Shipped.Long != "" && e.shipped(keys) {
-		return e.Shipped.Long
+// pairs is the entry as footer pairs: the group folded into one while
+// every action has a key, otherwise one pair per action under its own
+// word, a keyless one painted as a word a click still runs.
+func (e entry) pairs(keys keybind.Table, text string, mode presentation.GlyphMode) []footerPair {
+	if len(e.Actions) == 1 || e.bound(keys) {
+		return []footerPair{{spans: e.spans(keys, e.Actions, mode), word: text, action: e.Actions[0]}}
 	}
-	return e.Long
+	pairs := make([]footerPair, 0, len(e.Actions))
+	for i, action := range e.Actions {
+		pairs = append(pairs, footerPair{spans: e.spans(keys, []string{action}, mode), word: e.Words[i], action: action})
+	}
+	return pairs
 }
 
-// bindings is the review table with Help on the configured help keys less
-// any the table gives another action.
-func (m *Model) bindings(helpKey keybind.Binding) keybind.Table {
-	var keys []keybind.Key
-	for _, key := range helpKey.Keys() {
-		if owner, taken := m.keys.ActionFor(key.Tea()); !taken || owner == keybind.Help {
-			keys = append(keys, key)
+// footerPair is one footer pair: its keys in pieces, each running its own
+// action, its word, and the action a click on the word runs.
+type footerPair struct {
+	spans  []KeySpan
+	word   string
+	action string
+}
+
+func (p footerPair) key() string {
+	var text strings.Builder
+	for _, span := range p.spans {
+		text.WriteString(span.Text)
+	}
+	return text.String()
+}
+
+// spans is the keys of actions as the footer joins them with "/": the
+// shipped shorthand while the whole group holds it, otherwise each key in
+// turn. esc closes whatever the table says, so the close entry names it
+// first.
+func (e entry) spans(keys keybind.Table, actions []string, mode presentation.GlyphMode) []KeySpan {
+	if len(actions) == len(e.Actions) && e.Shipped != nil && e.shipped(keys) {
+		return navigationSpans(e.Shipped, mode)
+	}
+	var spans []KeySpan
+	add := func(text, action string) {
+		if len(spans) > 0 {
+			spans = append(spans, KeySpan{Text: "/"})
+		}
+		spans = append(spans, KeySpan{Text: text, Action: action})
+	}
+	if actions[0] == keybind.ReviewClose {
+		add("esc", keybind.ReviewClose)
+	}
+	advanced := mode.Effective() == presentation.GlyphModeAdvanced
+	for _, action := range actions {
+		for _, key := range keys.Binding(action).Keys() {
+			add(keybind.Keys(key).Text("", advanced), action)
 		}
 	}
-	return m.keys.With(keybind.Help, keybind.Keys(keys...))
+	return spans
 }
 
-// HelpRows are the ? map's rows. The help row names the configured help
-// key, less any key Review already answers to, and leaves the map when
-// nothing is left.
-func (m *Model) HelpRows(helpKey keybind.Binding, mode presentation.GlyphMode) [][2]string {
-	keys := m.bindings(helpKey)
+// navigationSpans spells a shorthand's arrows the way the glyph mode does,
+// keeping the "/" that mode puts between two arrows that touch.
+func navigationSpans(spans []KeySpan, mode presentation.GlyphMode) []KeySpan {
+	out := make([]KeySpan, 0, len(spans))
+	for i, span := range spans {
+		text := presentation.NavigationLabel(mode, span.Text)
+		if i > 0 && text != span.Text && out[len(out)-1].Text != spans[i-1].Text {
+			out = append(out, KeySpan{Text: "/"})
+		}
+		out = append(out, KeySpan{Text: text, Action: span.Action})
+	}
+	return out
+}
+
+// noComments is the send key's answer with no draft to send, naming the
+// comment key while it has one.
+func (m *Model) noComments() string {
+	if keys := m.keys.Binding(keybind.ReviewComment).Keys(); len(keys) > 0 {
+		return "no comments to send - press " + keys[0].Tea() + " on a line first"
+	}
+	return "no comments to send - add a line comment first"
+}
+
+func (m *Model) KeyBindings() keybind.Table { return m.keys }
+
+// SetKeyBindings puts a saved review table to work from the next key.
+func (m *Model) SetKeyBindings(keys keybind.Table) { m.keys = keys }
+
+// controlHint names the action's first key before keyboard, or says mouse
+// when the action has no key.
+func (m *Model) controlHint(action string, mode presentation.GlyphMode, keyboard, mouse string) string {
+	keys := m.keys.Binding(action).Keys()
+	if len(keys) == 0 {
+		return mouse
+	}
+	return keybind.Keys(keys[0]).Text("", mode.Effective() == presentation.GlyphModeAdvanced) + keyboard
+}
+
+// HelpRows are the ? map's rows, one per action in the footer's order,
+// naming its current keys, or off for one the user turned off, with the
+// action a click on each row runs. The map spells each key by name in
+// either glyph mode, where the footer draws it, so a search for the name
+// finds its row and a literal ↵ never reads as enter.
+func (m *Model) HelpRows() ([][2]string, []string) {
+	does := make(map[string]string, len(m.keys.Actions()))
+	for _, action := range m.keys.Actions() {
+		does[action.Name] = action.Does
+	}
 	var rows [][2]string
+	var actions []string
 	for _, e := range keymap {
-		key := e.keyText(keys, " / ", mode)
-		if key == "" {
-			continue
+		for _, action := range e.Actions {
+			var names []string
+			if action == keybind.ReviewClose {
+				names = append(names, "esc")
+			}
+			if text := m.keys.Binding(action).Label(); text != "" {
+				names = append(names, text)
+			}
+			key := strings.Join(names, " / ")
+			if key == "" {
+				key = "off"
+			}
+			rows = append(rows, [2]string{key, does[action]})
+			actions = append(actions, action)
 		}
-		rows = append(rows, [2]string{key, e.long(keys)})
 	}
-	return rows
+	return rows, actions
+}
+
+// pillKey is the header pill's key: the action's keys joined with "/", or
+// none when it has none and the pill is a click alone.
+func (m *Model) pillKey(action string, mode presentation.GlyphMode) string {
+	return m.keys.Binding(action).Text("/", mode.Effective() == presentation.GlyphModeAdvanced)
 }

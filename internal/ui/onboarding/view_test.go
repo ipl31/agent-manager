@@ -16,7 +16,7 @@ func viewContext(width, height int) ViewContext {
 		GlyphMode: presentation.GlyphModeAdvanced,
 		Theme:     uitheme.Palettes[0],
 		Wordmark:  "agent-manager",
-		Keys:      Keys{Prompt: "space", Focus: "→", Back: "←", Review: "ctrl+r", Settings: "s", Messages: "M", Help: "?"},
+		Keys:      Keys{Prompt: "space", Focus: "→", Back: "←", Review: "ctrl+r", Settings: "s", Messages: "M", Help: "?", Comment: "c", Send: "C"},
 		Preview: func(p Preview) []string {
 			lines := make([]string, p.Height)
 			for i := range lines {
@@ -99,6 +99,24 @@ func TestGuideReadsTheKeyTables(t *testing.T) {
 	}
 	if strings.Contains(text, "answer the selected agent") {
 		t.Errorf("an unbound key kept its line:\n%s", text)
+	}
+}
+
+// The review step names Review's own comment and send keys, and the click
+// that stands in for one turned off.
+func TestGuideReadsTheReviewKeys(t *testing.T) {
+	m := New(agents, defaults(), false)
+	walkTo(t, &m, Review)
+	ctx := viewContext(120, 33)
+	ctx.Keys.Comment = "f7"
+	text := ansi.Strip(strings.Join(m.View(ctx).Lines, "\n"))
+	if !strings.Contains(text, "f7") || !strings.Contains(text, "comment on a line") {
+		t.Errorf("guide missing the remapped comment key:\n%s", text)
+	}
+	ctx.Keys.Send = ""
+	text = ansi.Strip(strings.Join(m.View(ctx).Lines, "\n"))
+	if !strings.Contains(text, "click") || !strings.Contains(text, "send in the footer") || strings.Contains(text, " C ") {
+		t.Errorf("guide with send off should name the click:\n%s", text)
 	}
 }
 

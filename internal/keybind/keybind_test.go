@@ -72,6 +72,8 @@ func TestParseRefusesWhatCannotBeAKey(t *testing.T) {
 		{"f+1", "f1..f12"},
 		{"foo", "f1..f12"},
 		{"enterr", "not a key"},
+		{"\x1b", "control character"},
+		{"\x7f", "control character"},
 	} {
 		_, err := Parse(tc.spec)
 		if err == nil {

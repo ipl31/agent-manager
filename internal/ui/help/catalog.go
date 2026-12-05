@@ -12,6 +12,13 @@ import (
 type helpSection struct {
 	title string
 	rows  [][2]string
+	// actions is the Review action a click on each row runs, in step with
+	// rows; nil where the rows only read.
+	actions []string
+	// formatted is a section already in the glyph mode, whose rows name a
+	// user's keys as the table spells them; formatting them again would
+	// read a literal ↵ key as enter.
+	formatted bool
 }
 
 type helpRows struct {
@@ -185,7 +192,7 @@ func helpSections(ctx Context) []helpSection {
 			{"click", "focused: open the link under it, else a tracking agent gets it"},
 			{"alt+drag", "focused: pass a whole drag to that agent UI"},
 		}, mode)},
-		reviewHelpSection(list, ctx.ReviewRows, mode),
+		reviewHelpSection(list, nil, ctx.ReviewRows, mode),
 		{title: titledWith("messages", list, mode, keybind.Messages), rows: [][2]string{
 			{"click the chip", "unread or messages in the key legend: opens the messages"},
 			{"click", "select a title, click it again to open its link"},
@@ -240,6 +247,9 @@ func helpSections(ctx Context) []helpSection {
 
 func formatSections(sections []helpSection, mode presentation.GlyphMode) []helpSection {
 	for i := range sections {
+		if sections[i].formatted {
+			continue
+		}
 		sections[i].title = presentation.KeyLabel(mode, sections[i].title)
 		for j := range sections[i].rows {
 			for col := range sections[i].rows[j] {
@@ -311,17 +321,31 @@ func titledWith(name string, list keybind.Table, mode presentation.GlyphMode, ac
 	return name + " (" + strings.Join(glyphs, ", ") + ")"
 }
 
-func reviewHelpSection(list keybind.Table, keys [][2]string, mode presentation.GlyphMode) helpSection {
+// reviewHelpSection is Review's section: its own notes in the glyph mode,
+// then keys, Review's rows as it spells them.
+func reviewHelpSection(list keybind.Table, notes, keys [][2]string, mode presentation.GlyphMode) helpSection {
 	rows := [][2]string{
 		{"", "Tell your agent what to review in Agent Manager; they set it up."},
 		{"click", "open a file, move to a code line, or run a header key"},
 	}
-	return helpSection{title: titledWith("review", list, mode, keybind.Review), rows: append(rows, keys...)}
+	section := formatSections([]helpSection{{title: titledWith("review", list, mode, keybind.Review), rows: append(rows, notes...)}}, mode)[0]
+	section.rows = append(section.rows, keys...)
+	section.formatted = true
+	return section
+}
+
+// reviewRowsSection is Review's own key map, whose rows a click runs, each
+// the action it names.
+func reviewRowsSection(list keybind.Table, keys [][2]string, actions []string, mode presentation.GlyphMode) helpSection {
+	section := reviewHelpSection(list, [][2]string{{"click a row", "run it, the same as its key"}}, keys, mode)
+	section.actions = make([]string, len(section.rows)-len(keys), len(section.rows))
+	section.actions = append(section.actions, actions...)
+	return section
 }
 
 func (s State) visibleSections(ctx Context) []helpSection {
 	if s.scope == Review {
-		return formatSections([]helpSection{reviewHelpSection(ctx.ListKeys, ctx.ReviewRows, ctx.Glyphs.Mode)}, ctx.Glyphs.Mode)
+		return []helpSection{reviewRowsSection(ctx.ListKeys, ctx.ReviewRows, ctx.ReviewActions, ctx.Glyphs.Mode)}
 	}
 	return helpSections(ctx)
 }
@@ -340,14 +364,18 @@ func matchHelp(sections []helpSection, query string) []helpSection {
 			continue
 		}
 		var rows [][2]string
-		for _, row := range section.rows {
+		var actions []string
+		for i, row := range section.rows {
 			if strings.Contains(strings.ToLower(row[0]), query) ||
 				strings.Contains(strings.ToLower(row[1]), query) {
 				rows = append(rows, row)
+				if section.actions != nil {
+					actions = append(actions, section.actions[i])
+				}
 			}
 		}
 		if len(rows) > 0 {
-			kept = append(kept, helpSection{title: section.title, rows: rows})
+			kept = append(kept, helpSection{title: section.title, rows: rows, actions: actions})
 		}
 	}
 	return kept

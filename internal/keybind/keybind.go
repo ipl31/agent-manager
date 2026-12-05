@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -71,6 +72,11 @@ func Parse(spec string) (Key, error) {
 	case lower == "esc" || lower == "ctrl+c":
 		return Key{}, fmt.Errorf("%q stays as it is: esc cancels, and ctrl+c quits outside a focused session", spec)
 	case utf8.RuneCountInString(name) == 1:
+		// A control character typed literally never arrives as itself: the
+		// terminal reports it under its name, such as esc or ctrl+<key>.
+		if r, _ := utf8.DecodeRuneInString(name); unicode.IsControl(r) {
+			return Key{}, fmt.Errorf("%q is a control character; write it by name, such as ctrl+<key>", spec)
+		}
 		return Key{tea: name}, nil
 	case strings.HasPrefix(lower, "ctrl+"):
 		return ctrlKey(spec, lower[len("ctrl+"):])
@@ -315,6 +321,9 @@ const (
 	ScopeSession = "session"
 	ScopeList    = "list"
 	ScopeReview  = "review"
+	// ReviewSetting is the settings key that stores the review table, which
+	// the shell sets as well as the picker.
+	ReviewSetting = "keybindings." + ScopeReview
 )
 
 var sessionActions = []Action{

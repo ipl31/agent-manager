@@ -28,6 +28,7 @@ type Styles struct {
 type ViewContext struct {
 	GlyphMode     presentation.GlyphMode
 	Session, List keybind.Table
+	Review        keybind.Table
 	// Envs are the environment profiles the shell defined, which the
 	// dialog lists and never edits.
 	Envs            []Env
@@ -158,7 +159,7 @@ func (s *State) View(ctx ViewContext) Frame {
 		case FieldEditor:
 			lines = append(lines, editorLine)
 		case FieldKeybindings:
-			lines = append(lines, actionRow(FieldKeybindings, "keybindings", keybindingsSummary(ctx.Session, ctx.List)))
+			lines = append(lines, actionRow(FieldKeybindings, "keybindings", keybindingsSummary(ctx.Session, ctx.List, ctx.Review)))
 		case FieldCLIs:
 			lines = append(lines, actionRow(FieldCLIs, label(FieldCLIs), "show or hide for new sessions"))
 		case FieldPrompts:

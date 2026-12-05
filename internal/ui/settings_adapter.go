@@ -34,7 +34,9 @@ func SettingSpecs() ([]store.SettingSpec, error) {
 	for i, spec := range specs {
 		out[i] = store.SettingSpec{Key: spec.Key, Values: spec.Values, Default: spec.Default, List: spec.List, Row: spec.Row}
 	}
-	return out, nil
+	// The review table is a JSON object the shell may set as well as the
+	// picker, so it is checked as a whole rather than against Values.
+	return append(out, store.SettingSpec{Key: keybind.ReviewSetting, Default: "{}", Row: "keybindings", Validate: store.CheckReviewKeys}), nil
 }
 
 func (m *Model) openSettings() tea.Cmd {
@@ -210,7 +212,7 @@ func (m *Model) settingsKeyTables() []keybind.Table {
 // runtimeKeyTables is the key tables at work, as they last committed, in
 // the order the picker shows them.
 func (m *Model) runtimeKeyTables() []keybind.Table {
-	return []keybind.Table{m.services.keys, m.services.listKeys}
+	return []keybind.Table{m.services.keys, m.services.listKeys, m.review.KeyBindings()}
 }
 
 // queuedKeys lists the key saves on the lane, running first, in the order
@@ -508,6 +510,7 @@ func (m *Model) paintSettings(d *uisettings.State) string {
 		GlyphMode:  m.prefs.glyphMode,
 		Session:    m.services.keys,
 		List:       m.services.listKeys,
+		Review:     m.review.KeyBindings(),
 		Envs:       m.settingsEnvs(),
 		Version:    m.release.Version,
 		Latest:     m.release.Latest,
@@ -553,6 +556,7 @@ func (h settingsHost) Context() uisettings.Context {
 		DefaultTool: h.m.settings.Cache.Value(uisettings.DefaultToolSetting),
 		Session:     tables[0],
 		List:        tables[1],
+		Review:      tables[2],
 		UpdateReady: h.m.release.Latest != "",
 	}
 }
@@ -670,6 +674,8 @@ func (h settingsSaveHost) SaveKeys(tables []keybind.Table) tea.Cmd {
 			m.services.keys = table
 			m.services.tmux.SetSessionKeys(table)
 			refresh = func() tea.Msg { return m.refreshExistingSessionUX() }
+		case keybind.ScopeReview:
+			m.review.SetKeyBindings(table)
 		}
 	}
 	return refresh

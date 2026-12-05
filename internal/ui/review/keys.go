@@ -35,7 +35,7 @@ func (m *Model) Key(msg tea.KeyMsg, ctx KeyContext) KeyResult {
 	if msg.String() == "esc" {
 		return m.run(keybind.ReviewClose, ctx)
 	}
-	name, ok := m.bindings(ctx.HelpKey).ActionFor(keybind.Normalize(msg.String()))
+	name, ok := m.keys.ActionFor(keybind.Normalize(msg.String()))
 	if !ok {
 		return KeyResult{}
 	}
@@ -128,7 +128,7 @@ func (m *Model) run(name string, ctx KeyContext) KeyResult {
 		result.Requests, result.Error = m.DiscardOrToggle(ctx.PersistenceAvailable)
 	case keybind.ReviewSend:
 		if m.DraftCount() == 0 {
-			result.Error = "no comments to send - press c on a line first"
+			result.Error = m.noComments()
 		} else {
 			m.sendConfirm = true
 		}

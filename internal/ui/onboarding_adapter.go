@@ -187,6 +187,8 @@ func (m *Model) setupKeys() uionboarding.Keys {
 		Settings:   first(list, keybind.Settings),
 		Messages:   first(list, keybind.Messages),
 		Help:       first(list, keybind.Help),
+		Comment:    first(m.review.KeyBindings(), keybind.ReviewComment),
+		Send:       first(m.review.KeyBindings(), keybind.ReviewSend),
 	}
 	if !m.prefs.arrowStep || m.prefs.arrowAttach || keys.Focus == "" || keys.Back == "" {
 		keys.Focus, keys.Back, keys.OtherFocus, keys.OtherBack = enter, detach, "", ""

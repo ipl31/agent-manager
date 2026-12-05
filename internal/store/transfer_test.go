@@ -4,12 +4,15 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/YoanWai/agent-manager/internal/keybind"
 )
 
 var transferSpecs = []SettingSpec{
 	{Key: "theme", Values: []string{"classic", "nord"}},
 	{Key: "editor"},
 	{Key: "notify_command"},
+	{Key: keybind.ReviewSetting, Validate: CheckReviewKeys},
 }
 
 var allConfiguration = ConfigurationSections{Settings: true, Presets: true, Groups: true, Connections: true}
@@ -18,7 +21,7 @@ func TestConfigurationRoundTripAndMerge(t *testing.T) {
 	source := reopen(t, t.TempDir())
 	original := Configuration{
 		Version:  1,
-		Settings: map[string]string{"theme": "nord", "editor": "code --wait", "notify_command": "notify --token secret", "keybindings.list": `{"new_session":["N"]}`, "keybindings.session": `{"detach":["ctrl+q"]}`},
+		Settings: map[string]string{"theme": "nord", "editor": "code --wait", "notify_command": "notify --token secret", "keybindings.list": `{"new_session":["N"]}`, "keybindings.session": `{"detach":["ctrl+q"]}`, keybind.ReviewSetting: `{"layout":"f8","comment":"none"}`},
 		Presets:  []SessionPreset{{Name: "review", Instructions: "Review the diff"}},
 		Groups: []ConfigurationGroup{
 			{Name: "z-last-alphabetically", Path: "/projects", Worktree: "on", Base: "main", Environment: "work"},
@@ -142,6 +145,7 @@ func TestConfigurationImportRejectsInvalidDataWithoutWriting(t *testing.T) {
 		{"runtime key", Configuration{Version: 1, Settings: map[string]string{"pane_size": "1x1"}}},
 		{"setting", Configuration{Version: 1, Settings: map[string]string{"theme": "unknown"}}},
 		{"keys", Configuration{Version: 1, Settings: map[string]string{"keybindings.session": `{"detach":[]}`}}},
+		{"review keys", Configuration{Version: 1, Settings: map[string]string{keybind.ReviewSetting: `{"layout":"esc"}`}}},
 		{"preset", Configuration{Version: 1, Presets: []SessionPreset{{Name: "bad", Instructions: ""}}}},
 		{"duplicate preset", Configuration{Version: 1, Presets: []SessionPreset{{Name: "one", Instructions: "a"}, {Name: "one", Instructions: "b"}}}},
 		{"group", Configuration{Version: 1, Groups: []ConfigurationGroup{{Name: ""}}}},

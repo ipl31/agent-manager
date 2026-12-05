@@ -16,7 +16,7 @@ import (
 type helpHost struct{ *Model }
 
 func (h helpHost) KeyTables() uihelp.Tables {
-	return uihelp.Tables{Session: h.services.keys, List: h.services.listKeys, ArrowStep: h.prefs.arrowStep, ArrowAttach: h.prefs.arrowAttach,
+	return uihelp.Tables{Session: h.services.keys, List: h.services.listKeys, ReviewHelp: h.review.KeyBindings().Binding(keybind.Help), ArrowStep: h.prefs.arrowStep, ArrowAttach: h.prefs.arrowAttach,
 		AttachedBack: h.prefs.arrowAttach && h.attachBindsPromptHead()}
 }
 
@@ -41,8 +41,13 @@ func (h helpHost) QuickKeys() uihelp.QuickKeys {
 	return uihelp.QuickKeys{Model: uiquick.ModelKey, Effort: uiquick.EffortKey, Profile: uiquick.ProfileKey, Env: uiquick.EnvKey}
 }
 
-func (h helpHost) ReviewRows() [][2]string {
-	return h.review.HelpRows(h.services.listKeys.Binding(keybind.Help), h.prefs.glyphMode)
+func (h helpHost) ReviewRows() ([][2]string, []string) {
+	return h.review.HelpRows()
+}
+
+func (h helpHost) RunReviewAction(action string) tea.Cmd {
+	_, cmd := h.handleReviewAction(action)
+	return cmd
 }
 
 func (h helpHost) CursorMarker() string { return uiframe.CursorMarker }

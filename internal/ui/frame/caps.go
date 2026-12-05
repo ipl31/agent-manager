@@ -23,7 +23,11 @@ type Cap struct {
 // key stays plain text; the legend's badge carries the visual weight, so a
 // row of bindings reads as prose under a header rather than as buttons.
 func (c Cap) keyCap(key, label string) string {
-	key = presentation.KeyLabel(c.Mode, key)
+	return c.spelledKeyCap(presentation.KeyLabel(c.Mode, key), label)
+}
+
+// spelledKeyCap is keyCap for a key already spelled for the glyph mode.
+func (c Cap) spelledKeyCap(key, label string) string {
 	return c.Key.Render(key) + " " + c.Label.Render(label)
 }
 
@@ -49,6 +53,9 @@ func (c Cap) alertCap(key, label string) string {
 // quietCap is keyCap for a secondary tier: the label drops to the dim tone so
 // the tier recedes behind the one above it.
 func (c Cap) quietCap(key, label string) string {
-	key = presentation.KeyLabel(c.Mode, key)
+	return c.spelledQuietCap(presentation.KeyLabel(c.Mode, key), label)
+}
+
+func (c Cap) spelledQuietCap(key, label string) string {
 	return c.Key.Render(key) + " " + c.Muted.Render(label)
 }

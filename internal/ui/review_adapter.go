@@ -7,7 +7,6 @@ import (
 
 	"github.com/YoanWai/agent-manager/internal/deps"
 	"github.com/YoanWai/agent-manager/internal/git"
-	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/lifecyclehook"
 	"github.com/YoanWai/agent-manager/internal/store"
 	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
@@ -302,7 +301,7 @@ func (m *Model) handleReviewAction(action string) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) runReviewInput(run func(uireview.KeyContext) uireview.KeyResult) (tea.Model, tea.Cmd) {
-	ctx := uireview.KeyContext{CodeHeight: m.diffCodeHeight(), PersistenceAvailable: m.services.store != nil, HelpKey: m.services.listKeys.Binding(keybind.Help)}
+	ctx := uireview.KeyContext{CodeHeight: m.diffCodeHeight(), PersistenceAvailable: m.services.store != nil}
 	if sess, ok := m.diffSession(); ok && m.isShell(sess.Tool) {
 		ctx.IsShell = true
 		ctx.SendError = uisession.ShellPromptHint(sess.Name)

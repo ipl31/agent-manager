@@ -10,10 +10,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Keys are the bindings the guide names, as the key tables hold them now.
+// Keys are the bindings the guide names, as the key tables hold them now,
+// already spelled for the glyph mode.
 // An empty one is an action turned off, and its line is left out.
 type Keys struct {
 	Prompt, Focus, Back, Review, Settings, Messages, Help string
+	// Comment and Send are diff review's own keys for those actions.
+	Comment, Send string
 	// The other ways in, named under a card's main flow: the New Session
 	// and New Group forms, and the focus and back keys besides the arrows.
 	NewSession, NewGroup, OtherFocus, OtherBack string
@@ -372,12 +375,20 @@ func guideRows(p palette, step Step, keys Keys, active int) []string {
 	var rows []row
 	switch step {
 	case QuickPrompt:
-		rows = []row{{key: keys.Prompt, does: "on a group"}, {key: "type", does: "the task", typed: true}, {key: "↵", does: "the agent starts there"}}
+		rows = []row{{key: keys.Prompt, does: "on a group"}, {key: "type", does: "the task", typed: true}, {key: presentation.KeyLabel(p.mode, "↵"), does: "the agent starts there"}}
 	case Sessions:
 		rows = []row{{key: keys.Prompt, does: "answer the selected agent"}, {key: keys.Focus, does: "focus it and type right in"},
 			{key: keys.Back, does: "come back to the list"}}
 	case Review:
-		rows = []row{{key: keys.Review, does: "open the agent's diff"}, {key: "c", does: "comment on a line"}, {key: "C", does: "send the comments to the agent"}}
+		comment := row{key: keys.Comment, does: "comment on a line"}
+		if keys.Comment == "" {
+			comment = row{key: "click", does: "a line, then comment in the footer", typed: true}
+		}
+		send := row{key: keys.Send, does: "send the comments to the agent"}
+		if keys.Send == "" {
+			send = row{key: "click", does: "send in the footer, to the agent", typed: true}
+		}
+		rows = []row{{key: keys.Review, does: "open the agent's diff"}, comment, send}
 	case Orchestrate:
 		rows = []row{{does: OrchestrateAsk, spoken: true}, {does: "it opens the agents, sorted into groups", outcome: true},
 			{does: "and keeps them in step to the finish", outcome: true}}
@@ -390,7 +401,9 @@ func guideRows(p palette, step Step, keys Keys, active int) []string {
 	caps := make([]string, len(rows))
 	capWidth := 0
 	for i, r := range rows {
-		label := presentation.KeyLabel(p.mode, r.key)
+		// Keys arrive spelled for the glyph mode from the user's tables; a
+		// second pass would read a literal ↵ key as enter.
+		label := r.key
 		switch {
 		case r.spoken:
 			caps[i] = p.accent.Render(presentation.GlyphsFor(p.mode).PromptGlyph)
@@ -439,7 +452,7 @@ func alsoLines(p palette, step Step, keys Keys) []string {
 	labels := make([]string, 0, len(pairs))
 	width := 0
 	for _, pair := range pairs {
-		label := presentation.KeyLabel(p.mode, pair[0])
+		label := pair[0]
 		labels = append(labels, label)
 		width = max(width, ansi.StringWidth(label))
 	}
