@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	"github.com/YoanWai/agent-manager/internal/ui/theme"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -67,7 +68,7 @@ func TestLineTracksWhenItFits(t *testing.T) {
 
 func TestLargeWordmark(t *testing.T) {
 	const gutter = 2
-	rows := Large(Frames, gutter, testTheme())
+	rows := Large(Frames, gutter, presentation.GlyphModeAdvanced, testTheme())
 	if len(rows) != LargeRows || rows[0] != "" || rows[len(rows)-1] != "" {
 		t.Fatalf("large wordmark has no surrounding padding: %q", rows)
 	}
@@ -75,6 +76,18 @@ func TestLargeWordmark(t *testing.T) {
 	for _, row := range rows[1 : len(rows)-1] {
 		if ansi.StringWidth(row) != width || !strings.HasPrefix(ansi.Strip(row), "  ") {
 			t.Fatalf("wordmark row has a different width or gutter: %q", row)
+		}
+	}
+	compatible := Large(Frames, gutter, presentation.GlyphModeBasic, testTheme())
+	for _, row := range compatible[1 : len(compatible)-1] {
+		plain := ansi.Strip(row)
+		if len(plain) != width || !strings.HasPrefix(plain, "  ") {
+			t.Fatalf("Compatible wordmark row has a different width or gutter: %q", row)
+		}
+		for _, cell := range plain {
+			if cell < ' ' || cell > '~' {
+				t.Fatalf("Compatible wordmark contains a non-ASCII cell: %q", cell)
+			}
 		}
 	}
 	minWidth, minHeight := width+gutter+76, LargeRows+30

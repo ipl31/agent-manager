@@ -118,7 +118,7 @@ func (m *Model) viewHeaderRows() []string {
 		header.Tag = uitheme.SubtleStyle().Render("  ") + tag
 	}
 	if rows == uistartup.LargeRows {
-		return header.Rows(uistartup.Large(m.startup.BannerPhase, uiframe.RailGutter, uitheme.Current()))
+		return header.Rows(uistartup.Large(m.startup.BannerPhase, uiframe.RailGutter, m.prefs.glyphMode, uitheme.Current()))
 	}
 	return header.Rows(m.viewBanner())
 }

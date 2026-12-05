@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	"github.com/YoanWai/agent-manager/internal/ui/theme"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -41,9 +42,9 @@ func LargeFits(width, height, gutter int) bool {
 	return width >= utf8.RuneCountInString(largeTop)+2*gutter+76 && height >= LargeRows+30
 }
 
-// Large draws the wordmark in three rows of block cells with a blank row
+// Large draws the wordmark in three rows of cells with a blank row
 // above and below. It uses the same sweep as the compact wordmark.
-func Large(phase, gutter int, t theme.Theme) []string {
+func Large(phase, gutter int, mode presentation.GlyphMode, t theme.Theme) []string {
 	head := float64(phase) / float64(Frames) * float64(Width()) * 1.25
 	width := utf8.RuneCountInString(largeTop)
 	colors := make([]lipgloss.Style, width)
@@ -51,12 +52,20 @@ func Large(phase, gutter int, t theme.Theme) []string {
 		position := float64(col) * float64(Width()-1) / float64(width-1)
 		colors[col] = lipgloss.NewStyle().Foreground(lipgloss.Color(Tint(position, head, t)))
 	}
-	rows := make([]string, LargeRows)
-	for i, row := range [...]string{
+	wordmark := [...]string{
 		largeTop,
 		"█▀█ █ █ █▀  █ ▀█  █     █ ▀ █ █▀█ █ ▀█ █▀█ █ █ █▀  █▀▄",
 		"▀ ▀  ▀▀ ▀▀▀ ▀  ▀  ▀     ▀   ▀ ▀ ▀ ▀  ▀ ▀ ▀  ▀▀ ▀▀▀ ▀ ▀",
-	} {
+	}
+	if mode.Effective() == presentation.GlyphModeBasic {
+		wordmark = [...]string{
+			" ^   __   __      ___         ^        ^   __   __ __ ",
+			"/=\\ | __ |_  |\\ |  |    |\\/| /=\\ |\\ | /=\\ | __ |_  |_)",
+			"| | |__| |__ | \\|  |    |  | | | | \\| | | |__| |__ | \\",
+		}
+	}
+	rows := make([]string, LargeRows)
+	for i, row := range wordmark {
 		var b strings.Builder
 		b.WriteString(strings.Repeat(" ", gutter))
 		for col, cell := range []rune(row) {

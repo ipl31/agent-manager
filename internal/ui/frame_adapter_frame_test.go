@@ -122,16 +122,19 @@ func TestHeaderWordmarkAdaptsToTerminalSize(t *testing.T) {
 	for _, tc := range []struct {
 		name                string
 		width, height, rows int
+		mode                presentation.GlyphMode
 		mark                string
 	}{
-		{"wide and tall", 160, 40, 5, "█▀█ █ █ █▀"},
-		{"narrow", 80, 40, 1, "A G E N T"},
-		{"short", 160, 24, 1, "A G E N T"},
-		{"very narrow", 60, 40, 1, "agent manager"},
+		{"wide and tall with Advanced symbols", 160, 40, 5, presentation.GlyphModeAdvanced, "█▀█ █ █ █▀"},
+		{"wide and tall with Compatible symbols", 160, 40, 5, presentation.GlyphModeBasic, "/=\\ | __ |_"},
+		{"narrow", 80, 40, 1, "", "A G E N T"},
+		{"short", 160, 24, 1, "", "A G E N T"},
+		{"very narrow", 60, 40, 1, "", "agent manager"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := shotModel()
 			m.layout.width, m.layout.height = tc.width, tc.height
+			m.prefs.glyphMode = tc.mode
 			m.release = uirelease.State{Version: "0.8.1", Latest: "v0.9.0"}
 			rows := m.viewHeaderRows()
 			if len(rows) != tc.rows || m.headerRows() != tc.rows {
@@ -145,6 +148,13 @@ func TestHeaderWordmarkAdaptsToTerminalSize(t *testing.T) {
 			}
 			if tc.rows > 1 && (rows[0] != "" || rows[len(rows)-1] != "") {
 				t.Errorf("large header missing vertical padding: %q", rows)
+			}
+			if tc.mode == presentation.GlyphModeBasic {
+				for _, row := range rows {
+					if strings.ContainsAny(row, "▀▄") {
+						t.Errorf("Compatible header contains half blocks: %q", ansi.Strip(row))
+					}
+				}
 			}
 		})
 	}
