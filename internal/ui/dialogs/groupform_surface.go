@@ -100,25 +100,8 @@ func NewGroupFormSurface(root GroupFormRoot, opts FormOptions) *GroupFormSurface
 	if s.remote.on() {
 		s.AimRemote(s.remote.Host)
 	}
-	s.syncLayout(root.CardWidth(opts.Cols))
+	s.SyncWidths(spawn.FormLayout(root.InnerWidth(root.CardWidth(opts.Cols))).InputWidth("name"))
 	return s
-}
-
-// FieldWidth is the columns a text field scrolls in on a card of cardWidth.
-func FieldWidth(cardWidth int) int {
-	return CardInnerWidth(cardWidth) - spawn.LabelColumn - 3
-}
-
-func (s *GroupFormSurface) syncLayout(width int) bool {
-	inner := s.root.InnerWidth(width)
-	// Keep room for the prompt, cursor and draft before padding the labels.
-	compact := inner < spawn.LabelColumn+8
-	labelColumn := spawn.LabelColumn
-	if compact {
-		labelColumn = len("name") + 3 // Both editable labels, name and path, are four cells.
-	}
-	s.SyncWidths(inner - labelColumn - 3)
-	return compact
 }
 
 func (s *GroupFormSurface) Parents() []spawn.GroupOption { return s.parents }
@@ -230,15 +213,13 @@ func (s *GroupFormSurface) apply() tea.Cmd {
 func (s *GroupFormSurface) View(h surface.Host, _ string) string {
 	cols, _ := h.Size()
 	width := s.root.CardWidth(cols)
-	field := spawn.FormField
-	if s.syncLayout(width) {
-		field = spawn.CompactFormField
-	}
+	layout := spawn.FormLayout(s.root.InnerWidth(width))
+	s.SyncWidths(layout.InputWidth("name"))
 	parent := s.ParentPath()
 	view := GroupFormView{
 		GlyphMode: s.styles.GlyphMode,
 		Field: func(label, value string, focused bool) string {
-			return field(s.styles, label, value, focused)
+			return layout.Field(s.styles, label, value, focused)
 		},
 		Input:     s.styles.Input,
 		Badge:     groupBadge(s.styles),
