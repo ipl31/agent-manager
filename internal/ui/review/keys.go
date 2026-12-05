@@ -7,18 +7,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// EffectiveHelpBinding is the configured help key less any key the keymap
-// already gives another action.
-func EffectiveHelpBinding(configured keybind.Binding) keybind.Binding {
-	var keys []keybind.Key
-	for _, key := range configured.Keys() {
-		if b, ok := bindingFor(keybind.Normalize(key.Tea())); !ok || b.Action == keybind.Help {
-			keys = append(keys, key)
-		}
-	}
-	return keybind.Keys(keys...)
-}
-
 // Key owns Review's complete key priority. Root interprets navigation and runs
 // the concrete I/O requests, but cannot bypass draft or confirmation modes.
 func (m *Model) Key(msg tea.KeyMsg, ctx KeyContext) KeyResult {
@@ -43,15 +31,15 @@ func (m *Model) Key(msg tea.KeyMsg, ctx KeyContext) KeyResult {
 		}
 		return KeyResult{Consumed: true}
 	}
-	key := keybind.Normalize(msg.String())
-	b, ok := bindingFor(msg.String())
-	if !ok || b.Action == keybind.Help {
-		if ctx.HelpKey.Has(key) {
-			return KeyResult{Consumed: true, Navigation: NavigationHelp}
-		}
+	// esc is no key a table can take, so it closes whatever the table says.
+	if msg.String() == "esc" {
+		return m.run(keybind.ReviewClose, ctx)
+	}
+	name, ok := m.bindings(ctx.HelpKey).ActionFor(keybind.Normalize(msg.String()))
+	if !ok {
 		return KeyResult{}
 	}
-	return m.run(b.Action, ctx)
+	return m.run(name, ctx)
 }
 
 // RunAction runs one of Review's actions by name, as a click on a control

@@ -314,6 +314,7 @@ const NewConnection = "new_connection"
 const (
 	ScopeSession = "session"
 	ScopeList    = "list"
+	ScopeReview  = "review"
 )
 
 var sessionActions = []Action{
@@ -367,6 +368,42 @@ var listActions = []Action{
 	{Quit, "quit (sessions keep running)", keys("q")},
 }
 
+// reviewActions are the keys of full-screen diff review, outside a comment
+// draft and the send prompt. esc is not among them: it always closes.
+var reviewActions = []Action{
+	{ReviewComment, "comment on the line", keys("c")},
+	{ReviewDiscard, "remove a draft, or mark sent feedback handled / open", keys("d")},
+	{ReviewSend, "send drafts to the agent as the next review round", keys("C")},
+	{ReviewReviewed, "mark the file reviewed", keys("space")},
+	{ReviewMarkAll, "mark every listed file reviewed, or clear them all", keys("A")},
+	{ReviewScope, "cycle the scope (uncommitted / vs target / commit / staged)", keys("s")},
+	{ReviewRepo, "pick the repo when the session dir holds several", keys("r")},
+	{ReviewBranch, "switch to another worktree, listed by branch", keys("b")},
+	{ReviewTarget, "pick the target branch, bounding the branch diff and commit list", keys("B")},
+	{ReviewCommitPicker, "pick the commit the commit scope shows", keys("L")},
+	{ReviewOlderCommit, "older commit", keys("[")},
+	{ReviewNewerCommit, "newer commit", keys("]")},
+	{ReviewOldestCommit, "oldest commit", keys("{")},
+	{ReviewNewestCommit, "newest commit", keys("}")},
+	{ReviewLineUp, "move a line up", keys("up", "k")},
+	{ReviewLineDown, "move a line down", keys("down", "j")},
+	{ReviewHalfDown, "move half a page down", keys("ctrl+d")},
+	{ReviewHalfUp, "move half a page up", keys("ctrl+u")},
+	{ReviewPageUp, "move a page up", keys("pgup")},
+	{ReviewPageDown, "move a page down", keys("pgdn")},
+	{ReviewTop, "top of the file", keys("g")},
+	{ReviewBottom, "bottom of the file", keys("G")},
+	{ReviewNextFile, "next file", keys("tab", "J")},
+	{ReviewPrevFile, "previous file", keys("shift+tab", "K")},
+	{ReviewNextChange, "next change", keys("n")},
+	{ReviewPrevChange, "previous change", keys("N")},
+	{ReviewLayout, "unified / split layout", keys("u")},
+	{ReviewCodeOnly, "code files only (hides images, assets, lock files)", keys("f")},
+	{ReviewOpenFile, "open the current file in your editor", keys("o", "f3")},
+	{Help, "this key map", keys("?")},
+	{ReviewClose, "close the review", keys("q")},
+}
+
 func keys(specs ...string) Binding {
 	parsed := make([]Key, 0, len(specs))
 	for _, spec := range specs {
@@ -395,6 +432,17 @@ func DefaultSession() Table {
 func DefaultList() Table {
 	table, _ := build(ScopeList, listActions, nil)
 	return table
+}
+
+func DefaultReview() Table {
+	table, _ := ReviewTable(nil)
+	return table
+}
+
+// ReviewTable is the diff review table over what was written for it, as
+// ListTable is the list's.
+func ReviewTable(written map[string]Binding) (Table, error) {
+	return build(ScopeReview, reviewActions, written)
 }
 
 // SessionTable is the session table over what was written for it: an

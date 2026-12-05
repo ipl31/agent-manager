@@ -414,6 +414,34 @@ func TestBindingTextPreservesLiteralDirections(t *testing.T) {
 	}
 }
 
+// Review's table ships the keys Review answered to before it had one.
+func TestDefaultReviewAnswersToExistingKeys(t *testing.T) {
+	keys := DefaultReview()
+	want := map[string]string{
+		ReviewComment: "c", ReviewDiscard: "d", ReviewSend: "C", ReviewReviewed: "space",
+		ReviewMarkAll: "A", ReviewScope: "s", ReviewRepo: "r", ReviewBranch: "b",
+		ReviewTarget: "B", ReviewCommitPicker: "L", ReviewOlderCommit: "[", ReviewNewerCommit: "]",
+		ReviewOldestCommit: "{", ReviewNewestCommit: "}", ReviewLineUp: "up / k", ReviewLineDown: "down / j",
+		ReviewHalfDown: "ctrl+d", ReviewHalfUp: "ctrl+u", ReviewPageUp: "pgup", ReviewPageDown: "pgdn",
+		ReviewTop: "g", ReviewBottom: "G", ReviewNextFile: "tab / J", ReviewPrevFile: "shift+tab / K",
+		ReviewNextChange: "n", ReviewPrevChange: "N", ReviewLayout: "u", ReviewCodeOnly: "f",
+		ReviewOpenFile: "o / f3", Help: "?", ReviewClose: "q",
+	}
+	if len(want) != len(keys.Actions()) {
+		t.Fatalf("defaults count = %d, want %d", len(keys.Actions()), len(want))
+	}
+	for action, names := range want {
+		if label := keys.Binding(action).Label(); label != names {
+			t.Errorf("%s = %q, want %q", action, label, names)
+		}
+	}
+	for tea, action := range map[string]string{" ": ReviewReviewed, "pgdown": ReviewPageDown, "shift+n": ReviewPrevChange} {
+		if got, _ := keys.ActionFor(Normalize(tea)); got != action {
+			t.Errorf("%q runs %q, want %s", tea, got, action)
+		}
+	}
+}
+
 func sameTable(a, b Table) bool {
 	if a.Scope() != b.Scope() {
 		return false

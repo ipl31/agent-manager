@@ -2,7 +2,6 @@ package review
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 
 	git "github.com/YoanWai/agent-manager/internal/git/value"
@@ -27,7 +26,8 @@ func TestLegendReadsTheKeymap(t *testing.T) {
 			{"esc/q", "close"}, {"ctrl+c", "quit"},
 		}},
 	}
-	if got := m.Legend(defaultHelpKey(), presentation.DefaultGlyphMode); !reflect.DeepEqual(got, want) {
+	got := m.Legend(defaultHelpKey(), presentation.DefaultGlyphMode)
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("legend =\n%v\nwant\n%v", got, want)
 	}
 }
@@ -43,42 +43,37 @@ func TestLegendNamesTheCommitKeysInTheCommitScope(t *testing.T) {
 	}
 }
 
-// Every key a footer pair names runs a binding, and every binding is named
-// by some pair or ? row, so the two cannot drift apart.
-func TestEveryNamedKeyIsHandled(t *testing.T) {
+// Every action in the table has an entry and a dispatcher.
+func TestEveryActionIsNamedAndHandled(t *testing.T) {
 	named := map[string]bool{}
-	// The commit keys show only in the commit scope, so both footers count.
-	for _, scope := range []git.Scope{git.ScopeUncommitted, git.ScopeCommit} {
-		m := New(false)
-		m.scope = scope
-		for _, section := range m.Legend(defaultHelpKey(), presentation.DefaultGlyphMode) {
-			for _, pair := range section.Pairs {
-				if pair == quitPair {
-					continue
-				}
-				for _, key := range legendKeys(pair[0]) {
-					named[key] = true
-					if _, ok := bindingFor(key); !ok {
-						t.Errorf("footer names %q (%s) but no binding runs it", key, pair[1])
-					}
-				}
-			}
+	for _, e := range keymap {
+		for _, action := range e.Actions {
+			named[action] = true
 		}
 	}
-	for _, b := range keymap {
-		if result := (&Model{}).run(b.Action, KeyContext{CodeHeight: 10}); b.Action == "" || !result.Consumed {
-			t.Errorf("binding %v names action %q, which run does not handle", b.Keys, b.Action)
+	for _, action := range keybind.DefaultReview().Actions() {
+		if !named[action.Name] {
+			t.Errorf("%s is in no footer pair", action.Name)
 		}
-		if !named[b.Keys[0]] {
-			t.Errorf("binding %v is in no footer pair", b.Keys)
+		if result := (&Model{}).run(action.Name, KeyContext{CodeHeight: 10}); !result.Consumed {
+			t.Errorf("run does not handle %s", action.Name)
 		}
 	}
 }
 
-// legendKeys reads a footer label back into the key names it stands for.
-func legendKeys(label string) []string {
-	label = strings.NewReplacer("↑↓", "up/down", "jk", "j/k", " ", "/").Replace(label)
-	return strings.Split(label, "/")
+// Every key a folded pair names still runs one of the pair's actions.
+func TestFoldedPairKeysRunTheirActions(t *testing.T) {
+	m := New(false)
+	keys := m.bindings(defaultHelpKey())
+	for _, e := range keymap {
+		for _, action := range e.Actions {
+			for _, key := range keys.Binding(action).Keys() {
+				if got, _ := keys.ActionFor(key.Tea()); got != action {
+					t.Errorf("%s runs %q, want %s", key, got, action)
+				}
+			}
+		}
+	}
 }
 
 // A key no binding claims is left to root, unconsumed.
@@ -119,7 +114,8 @@ func TestHelpRowsReadTheKeymap(t *testing.T) {
 		{"?", "this key map"},
 		{"esc / q", "close the review"},
 	}
-	if got := HelpRows(defaultHelpKey(), presentation.DefaultGlyphMode); !reflect.DeepEqual(got, want) {
+	m := New(false)
+	if got := m.HelpRows(defaultHelpKey(), presentation.DefaultGlyphMode); !reflect.DeepEqual(got, want) {
 		t.Fatalf("help rows =\n%v\nwant\n%v", got, want)
 	}
 }
@@ -142,7 +138,7 @@ func TestHelpRowNamesTheConfiguredKey(t *testing.T) {
 		{keybind.Binding{}, ""},
 	} {
 		got := ""
-		for _, row := range HelpRows(tc.binding, presentation.DefaultGlyphMode) {
+		for _, row := range m.HelpRows(tc.binding, presentation.DefaultGlyphMode) {
 			if row[1] == "this key map" {
 				got = row[0]
 			}
@@ -164,20 +160,53 @@ func TestHelpRowNamesTheConfiguredKey(t *testing.T) {
 	}
 }
 
-// A help key the user sets never takes a key the keymap gives another
-// action, so adding a binding to keymap is all it takes to protect it.
-func TestHelpKeyNeverTakesAKeymapKey(t *testing.T) {
-	for _, b := range keymap {
-		if b.Action == keybind.Help {
+// The footer draws a help key as its glyph in Advanced mode, as the ? map
+// never does: the map spells the name, so searching it for the key finds
+// the row.
+func TestHelpRowSpellsTheKeyTheFooterDraws(t *testing.T) {
+	key, err := keybind.Parse("backspace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(false)
+	for _, tc := range []struct {
+		mode         presentation.GlyphMode
+		footer, help string
+	}{
+		{presentation.GlyphModeAdvanced, "⌫", "backspace"},
+		{presentation.GlyphModeBasic, "backspace", "backspace"},
+	} {
+		help := ""
+		for _, row := range m.HelpRows(keybind.Keys(key), tc.mode) {
+			if row[1] == "this key map" {
+				help = row[0]
+			}
+		}
+		footer := ""
+		for _, section := range m.Legend(keybind.Keys(key), tc.mode) {
+			for _, pair := range section.Pairs {
+				if pair[1] == "keys" {
+					footer = pair[0]
+				}
+			}
+		}
+		if help != tc.help || footer != tc.footer {
+			t.Errorf("%s: help row %q, footer %q; want %q, %q", tc.mode, help, footer, tc.help, tc.footer)
+		}
+	}
+}
+
+// A help key the user sets never takes a key the table gives another
+// action, so adding an action to the table is all it takes to protect it.
+func TestHelpKeyNeverTakesATableKey(t *testing.T) {
+	m := New(false)
+	for _, action := range m.keys.Actions() {
+		if action.Name == keybind.Help {
 			continue
 		}
-		for _, name := range b.Keys {
-			key, err := keybind.Parse(name)
-			if err != nil {
-				continue
-			}
-			if got := EffectiveHelpBinding(keybind.Keys(key)).Label(); got != "" {
-				t.Errorf("help key %q kept although %q is %v", got, name, b.Action)
+		for _, key := range m.keys.Binding(action.Name).Keys() {
+			if got := m.bindings(keybind.Keys(key)).Binding(keybind.Help).Label(); got != "" {
+				t.Errorf("help key %q kept although %s holds it", got, action.Name)
 			}
 		}
 	}

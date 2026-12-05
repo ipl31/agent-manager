@@ -10,6 +10,7 @@ import (
 
 	diff "github.com/YoanWai/agent-manager/internal/diff/model"
 	git "github.com/YoanWai/agent-manager/internal/git/value"
+	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	"github.com/charmbracelet/bubbles/textarea"
 )
@@ -34,6 +35,7 @@ type annotation struct {
 // Model owns all Review state and acceptance policy. Its fields stay private so
 // root composition cannot bypass generation, target, or draft guards.
 type Model struct {
+	keys       keybind.Table
 	active     bool
 	scope      git.Scope
 	target     Target
@@ -113,6 +115,7 @@ type pendingMark struct {
 
 func New(defaultSideBySide bool) Model {
 	return Model{
+		keys:         keybind.DefaultReview(),
 		sideBySide:   defaultSideBySide,
 		scrollByFile: make(map[string]int),
 		reviewed:     make(map[string]map[string]uint64),
