@@ -48,6 +48,10 @@ type Section struct {
 	Pairs       [][2]string
 	Quiet       bool
 	ActionPairs []bool
+	// PairActions names the action a click on each pair runs instead of
+	// pressing its key; "" leaves that pair to its key. A pair with an
+	// action and no key paints its label alone.
+	PairActions []string
 }
 
 type PartKind int
@@ -60,14 +64,19 @@ const (
 
 // Part is one painted binding and the key label a click on it
 // presses; label is empty for a part that only reads, like a tier's hint.
+// Action, when set, is what a click runs instead.
 type Part struct {
-	Text  string
-	Label string
-	Bare  string
-	Kind  PartKind
+	Text   string
+	Label  string
+	Bare   string
+	Kind   PartKind
+	Action string
 }
 
 func (p Part) clickable() bool {
+	if p.Action != "" {
+		return true
+	}
 	_, ok := p.key()
 	return ok
 }
@@ -86,6 +95,9 @@ func (p Part) key() (tea.KeyMsg, bool) {
 }
 
 func (hits KeyHits) addPart(x0, x1, y int, part Part) KeyHits {
+	if part.Action != "" {
+		return append(hits, KeyHit{X0: x0, X1: x1, Y: y, Action: part.Action})
+	}
 	key, ok := part.key()
 	if !ok {
 		return hits
@@ -104,12 +116,12 @@ func (s Section) Parts(cap Cap) []Part {
 	var parts []Part
 	for _, lead := range s.Leads {
 		if lead[0] != "" {
-			parts = append(parts, Part{cap.leadCap(presentation.KeyLabel(cap.Mode, lead[0]), lead[1]), lead[0], cap.LeadKey.Render(presentation.KeyLabel(cap.Mode, bareKey(lead[0]))), Action})
+			parts = append(parts, Part{Text: cap.leadCap(presentation.KeyLabel(cap.Mode, lead[0]), lead[1]), Label: lead[0], Bare: cap.LeadKey.Render(presentation.KeyLabel(cap.Mode, bareKey(lead[0]))), Kind: Action})
 		}
 	}
 	for _, alert := range s.Alerts {
 		if alert[0] != "" {
-			parts = append(parts, Part{cap.alertCap(presentation.KeyLabel(cap.Mode, alert[0]), alert[1]), alert[0], cap.Alert.Render(presentation.KeyLabel(cap.Mode, bareKey(alert[0]))), Action})
+			parts = append(parts, Part{Text: cap.alertCap(presentation.KeyLabel(cap.Mode, alert[0]), alert[1]), Label: alert[0], Bare: cap.Alert.Render(presentation.KeyLabel(cap.Mode, bareKey(alert[0]))), Kind: Action})
 		}
 	}
 	if s.Hint != "" {
@@ -124,11 +136,18 @@ func (s Section) Parts(cap Cap) []Part {
 			}
 		}
 		bare := cap.Key.Render(presentation.KeyLabel(cap.Mode, bareKey(pair[0])))
-		if s.Quiet {
-			parts = append(parts, Part{cap.quietCap(presentation.KeyLabel(cap.Mode, pair[0]), pair[1]), pair[0], bare, kind})
-		} else {
-			parts = append(parts, Part{cap.keyCap(presentation.KeyLabel(cap.Mode, pair[0]), pair[1]), pair[0], bare, kind})
+		var action string
+		if s.PairActions != nil {
+			action = s.PairActions[i]
 		}
+		if action != "" && pair[0] == "" {
+			bare = cap.Label.Render(pair[1])
+		}
+		text := cap.keyCap(presentation.KeyLabel(cap.Mode, pair[0]), pair[1])
+		if s.Quiet {
+			text = cap.quietCap(presentation.KeyLabel(cap.Mode, pair[0]), pair[1])
+		}
+		parts = append(parts, Part{Text: text, Label: pair[0], Bare: bare, Kind: kind, Action: action})
 	}
 	return parts
 }
@@ -287,7 +306,7 @@ func untitledTiers(sections []Section, cap Cap, mode LegendMode) [][]Part {
 				continue
 			}
 			if mode == Bare {
-				part = Part{Text: part.Bare, Label: bareKey(part.Label), Kind: part.Kind}
+				part = Part{Text: part.Bare, Label: bareKey(part.Label), Kind: part.Kind, Action: part.Action}
 			}
 			tiers[i] = append(tiers[i], part)
 		}
@@ -439,6 +458,8 @@ func PaintInline(pairs [][2]string, width int, cap Cap) Legend {
 type KeyHit struct {
 	X0, X1, Y int
 	Key       tea.KeyMsg
+	// Action, when set, is the action the hit runs in place of Key.
+	Action string
 }
 
 type KeyHits []KeyHit
@@ -478,7 +499,8 @@ func (hits KeyHits) Above(height int) KeyHits {
 func (hits KeyHits) Moved(x, y int) KeyHits {
 	out := make(KeyHits, len(hits))
 	for i, hit := range hits {
-		out[i] = KeyHit{X0: hit.X0 + x, X1: hit.X1 + x, Y: hit.Y + y, Key: hit.Key}
+		hit.X0, hit.X1, hit.Y = hit.X0+x, hit.X1+x, hit.Y+y
+		out[i] = hit
 	}
 	return out
 }

@@ -171,16 +171,16 @@ func (m *Model) Header(ctx RenderContext, sessName string, width int) string {
 	}
 	left := "  " + lipgloss.NewStyle().Foreground(s.Accent).Bold(true).Render("review · "+presentation.EscapeControlsInline(sessName))
 	var keys []presentation.PaintedKey
-	pill := func(key, text string, fg lipgloss.Color) {
+	pill := func(key, action, text string, fg lipgloss.Color) {
 		left += "  "
 		x := ansi.StringWidth(left)
 		left += s.keyPill(key, text, fg)
-		keys = append(keys, presentation.PaintedKey{X0: x, X1: ansi.StringWidth(left), Label: key})
+		keys = append(keys, presentation.PaintedKey{X0: x, X1: ansi.StringWidth(left), Label: key, Action: action})
 	}
-	pill("s", state.Scope.String(), s.Accent2)
-	pill("u", layout, s.Accent)
+	pill("s", keybind.ReviewScope, state.Scope.String(), s.Accent2)
+	pill("u", keybind.ReviewLayout, layout, s.Accent)
 	if state.CodeOnly {
-		pill("f", "code only", s.Accent)
+		pill("f", keybind.ReviewCodeOnly, "code only", s.Accent)
 	}
 	if root := state.Set.Repo.Root; root != "" {
 		name := filepath.Base(state.RepoSelected)
@@ -191,7 +191,7 @@ func (m *Model) Header(ctx RenderContext, sessName string, width int) string {
 		if len(state.RepoRoots) > 1 {
 			name = fmt.Sprintf("%s · %d repos", name, len(state.RepoRoots))
 		}
-		pill("r", name, s.Accent)
+		pill("r", keybind.ReviewRepo, name, s.Accent)
 		branch := presentation.EscapeControlsInline(state.Set.Repo.Branch)
 		target := ""
 		switch state.Scope {
@@ -205,7 +205,7 @@ func (m *Model) Header(ctx RenderContext, sessName string, width int) string {
 			if state.Set.BaseOverride == "" {
 				summary += " " + s.Subtle.Render("(auto)")
 			}
-			pill("B", summary, s.Accent)
+			pill("B", keybind.ReviewTarget, summary, s.Accent)
 		} else if branch != "" {
 			left += "  " + s.Subtle.Render(branch)
 		}
@@ -215,7 +215,7 @@ func (m *Model) Header(ctx RenderContext, sessName string, width int) string {
 			if m.commitPin.SHA == "" {
 				label += " " + s.Subtle.Render("(HEAD)")
 			}
-			pill("L", label, s.Accent)
+			pill("L", keybind.ReviewCommitPicker, label, s.Accent)
 		}
 	}
 
@@ -419,7 +419,7 @@ func (m *Model) Legend(helpKey keybind.Binding, mode presentation.GlyphMode) []L
 			continue
 		}
 		key := presentation.NavigationLabel(mode, b.legendKey())
-		if b.Action == actHelp {
+		if b.Action == keybind.Help {
 			if key = EffectiveHelpBinding(helpKey).Text("/", mode.Effective() == presentation.GlyphModeAdvanced); key == "" {
 				continue
 			}

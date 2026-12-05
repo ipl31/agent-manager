@@ -275,6 +275,40 @@ const (
 	Help        = "help"
 )
 
+// Review's actions. Help is shared with the list.
+const (
+	ReviewComment      = "comment"
+	ReviewDiscard      = "discard"
+	ReviewSend         = "send"
+	ReviewReviewed     = "reviewed"
+	ReviewMarkAll      = "mark_all"
+	ReviewScope        = "scope"
+	ReviewRepo         = "repo"
+	ReviewBranch       = "branch"
+	ReviewTarget       = "target"
+	ReviewCommitPicker = "commit"
+	ReviewOlderCommit  = "older_commit"
+	ReviewNewerCommit  = "newer_commit"
+	ReviewOldestCommit = "oldest_commit"
+	ReviewNewestCommit = "newest_commit"
+	ReviewLineUp       = "line_up"
+	ReviewLineDown     = "line_down"
+	ReviewHalfDown     = "half_down"
+	ReviewHalfUp       = "half_up"
+	ReviewPageUp       = "page_up"
+	ReviewPageDown     = "page_down"
+	ReviewTop          = "top"
+	ReviewBottom       = "bottom"
+	ReviewNextFile     = "next_file"
+	ReviewPrevFile     = "prev_file"
+	ReviewNextChange   = "next_change"
+	ReviewPrevChange   = "prev_change"
+	ReviewLayout       = "layout"
+	ReviewCodeOnly     = "code_only"
+	ReviewOpenFile     = "open_file"
+	ReviewClose        = "close"
+)
+
 const NewConnection = "new_connection"
 
 const (
