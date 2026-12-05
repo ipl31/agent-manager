@@ -407,10 +407,12 @@ The footer offers `ctrl+r review mode` on every agent row, filled like quick pro
 | `c` / `d` | Write or drop a draft; mark feedback from a sent round handled or open |
 | `C` | Send the current drafts to the agent as one review prompt (`enter` or `y` confirms, `esc` cancels) |
 | `o` / `F3` | Open the current file in your editor |
-| Help binding (default `?`) | Review bindings only; `esc` returns to the review |
+| `?` | Review bindings only; `esc` returns to the review |
 | `esc` / `q` | Close the review |
 
 Each changeable value in the header wears its own key, so the scope, layout, repo, and target pills read as `s`, `u`, `r`, `B` legends at a glance.
+
+These are the default keys. Each one can move or be turned off in the diff review section of the Settings **keybindings** picker; see [In diff review](configuration.md#in-diff-review). `esc` always closes the review.
 
 ![review, side by side, with the changed lines tinted in full file context](screenshot-review.png)
 
@@ -420,7 +422,7 @@ Each point sent to the agent carries a stable comment id. After addressing it, a
 
 ![review mode: scrolling a changed file, switching to unified, jumping to the next file, then a line comment sent back to the agent](demo-diff.gif)
 
-In Review, local action keys take precedence over a conflicting Help binding. For example, if Help is bound to both `b` and `H`, `b` still opens the branch picker and `H` opens Help. The Review footer and key map show only the available Help keys.
+Review has its own Help binding, apart from the list's. After an upgrade it starts with the list's Help keys that worked in Review: a list Help of `b` and `H` carries over as `H`, since `b` opens the branch picker.
 
 ## Groups
 

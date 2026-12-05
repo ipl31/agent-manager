@@ -52,6 +52,26 @@ type Section struct {
 	// pressing its key; "" leaves that pair to its key. A pair with an
 	// action and no key paints its label alone.
 	PairActions []string
+	// PairSpans splits a pair's key label into the pieces it joins, each
+	// with the action a click on that piece runs, so a pair that folds two
+	// actions gives each its own target. The pieces' text is the label,
+	// already spelled for the glyph mode from the keys themselves, so it is
+	// painted as it is: translating it again would show a literal ↵ key as
+	// enter.
+	PairSpans [][]KeySpan
+}
+
+// KeySpan is one piece of a pair's key label and the action a click on it
+// runs; "" leaves the piece to the pair's own action.
+type KeySpan struct {
+	Text   string
+	Action string
+}
+
+// spanHit is a key span's columns inside its part.
+type spanHit struct {
+	x0, x1 int
+	action string
 }
 
 type PartKind int
@@ -71,6 +91,7 @@ type Part struct {
 	Bare   string
 	Kind   PartKind
 	Action string
+	spans  []spanHit
 }
 
 func (p Part) clickable() bool {
@@ -95,6 +116,11 @@ func (p Part) key() (tea.KeyMsg, bool) {
 }
 
 func (hits KeyHits) addPart(x0, x1, y int, part Part) KeyHits {
+	for _, span := range part.spans {
+		if from, to := x0+span.x0, min(x0+span.x1, x1); from < to {
+			hits = append(hits, KeyHit{X0: from, X1: to, Y: y, Action: span.action})
+		}
+	}
 	if part.Action != "" {
 		return append(hits, KeyHit{X0: x0, X1: x1, Y: y, Action: part.Action})
 	}
@@ -135,19 +161,38 @@ func (s Section) Parts(cap Cap) []Part {
 				kind = Action
 			}
 		}
-		bare := cap.Key.Render(presentation.KeyLabel(cap.Mode, bareKey(pair[0])))
+		keyCap, quietCap, bareLabel := cap.keyCap, cap.quietCap, presentation.KeyLabel(cap.Mode, bareKey(pair[0]))
+		if s.PairSpans != nil && s.PairSpans[i] != nil {
+			keyCap, quietCap, bareLabel = cap.spelledKeyCap, cap.spelledQuietCap, bareKey(pair[0])
+		}
+		bare := cap.Key.Render(bareLabel)
 		var action string
 		if s.PairActions != nil {
 			action = s.PairActions[i]
 		}
+		text := keyCap(pair[0], pair[1])
+		if s.Quiet {
+			text = quietCap(pair[0], pair[1])
+		}
 		if action != "" && pair[0] == "" {
 			bare = cap.Label.Render(pair[1])
+			text = bare
+			if s.Quiet {
+				text = cap.Muted.Render(pair[1])
+			}
 		}
-		text := cap.keyCap(presentation.KeyLabel(cap.Mode, pair[0]), pair[1])
-		if s.Quiet {
-			text = cap.quietCap(presentation.KeyLabel(cap.Mode, pair[0]), pair[1])
+		var spans []spanHit
+		if s.PairSpans != nil {
+			x := 0
+			for _, span := range s.PairSpans[i] {
+				width := ansi.StringWidth(span.Text)
+				if span.Action != "" {
+					spans = append(spans, spanHit{x0: x, x1: x + width, action: span.Action})
+				}
+				x += width
+			}
 		}
-		parts = append(parts, Part{Text: text, Label: pair[0], Bare: bare, Kind: kind, Action: action})
+		parts = append(parts, Part{Text: text, Label: pair[0], Bare: bare, Kind: kind, Action: action, spans: spans})
 	}
 	return parts
 }
@@ -306,7 +351,7 @@ func untitledTiers(sections []Section, cap Cap, mode LegendMode) [][]Part {
 				continue
 			}
 			if mode == Bare {
-				part = Part{Text: part.Bare, Label: bareKey(part.Label), Kind: part.Kind, Action: part.Action}
+				part = Part{Text: part.Bare, Label: bareKey(part.Label), Kind: part.Kind, Action: part.Action, spans: part.spans}
 			}
 			tiers[i] = append(tiers[i], part)
 		}

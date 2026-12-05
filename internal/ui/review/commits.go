@@ -8,6 +8,7 @@ import (
 
 	diff "github.com/YoanWai/agent-manager/internal/diff/model"
 	git "github.com/YoanWai/agent-manager/internal/git/value"
+	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -498,7 +499,7 @@ func fileNoun(count int) string {
 // commit picker, with the SHA of the one in view.
 func (m Model) CommitPickerRows(mode presentation.GlyphMode) (rows []PickerRow, current string, err string) {
 	if m.scope != git.ScopeCommit {
-		return nil, "", "s to the commit scope first"
+		return nil, "", m.controlHint(keybind.ReviewScope, mode, " to the commit scope first", "click scope until it shows commit")
 	}
 	if len(m.commits) == 0 {
 		return nil, "", "no commits to review"

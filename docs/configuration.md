@@ -165,11 +165,11 @@ A CLI that is not on the list above is a feature request; the `CLIs` row in Sett
 
 ## Key bindings
 
-The **keybindings** row in Settings opens one picker with two tables: the keys the manager keeps inside a session, and the keys of its own list. Each action takes one key or several, and an action can be turned off. One key serves one action within a table.
+The **keybindings** row in Settings opens one picker with three tables: the keys the manager keeps inside a session, the keys of its own list, and the keys of diff review. Each action takes one key or several, and an action can be turned off. One key serves one action within a table.
 
 ### The picker
 
-The session keys come first and the manager's below them. `↵` binds the key you press next, `a` adds a second key to an action, `d` turns the action off, and `r` names what would move and asks, then puts the shipped keys back on every action. A key its table cannot take is refused there with the reason. Leaving the picker stores each table you changed and puts the keys to work at once, so no restart is needed.
+The session keys come first, then the list's, then diff review's. `↵` binds the key you press next, `a` adds a second key to an action, `d` turns the action off, and `r` names what would move and asks, then puts the shipped keys back on every action. A key its table cannot take is refused there with the reason. Leaving the picker stores the keys you changed and puts them to work at once, so no restart is needed. It writes only those actions, over whatever the store holds by then, so a key set from a shell while the picker was open stays.
 
 Only a key you moved is stored. An action at its shipped default follows that default, so a release that changes one reaches you, and a key you move back to its default follows it again. When a release adds an action whose default key you already gave to another action, your choice stays and the new action starts without a key, ready for you to give it one.
 
@@ -188,6 +188,21 @@ A session key is `ctrl+<letter>` (the symbols `@ \ ] ^ _` too), `alt+<letter or 
 Every key the list answers to is an action in the picker: `up`, `down`, `open`, `attach`, `step_in`, `step_out`, `reorder_up`, `reorder_down`, `new_session`, `terminal`, `new_group`, `fork`, `prompt`, `copy_reply`, `review`, `mark_idle`, `rename`, `move`, `editor`, `restart`, `kill`, `kill_all`, `revive`, `revive_all`, `archive`, `cancel_end`, `restore`, `delete`, `search`, `filter`, `archived`, `empty_groups`, `fold_all`, `resize`, `settings`, `messages`, `help` and `quit`.
 
 A list key is a plain character (`n`, `N`, `?`, `|`), a key name (`space`, `enter`, `tab`, `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pgup`, `pgdn`), `shift+` an arrow or tab, or the `ctrl+`, `alt+` and `f1` to `f12` forms above. `esc` and `ctrl+c` stay as they are. `esc` cancels everywhere. `ctrl+c` quits the manager even with `quit` turned off, and a focused session sends it to the agent. With saved prompts open over that session, `ctrl+c` closes the list. `settings` keeps at least one key, so the picker stays reachable. The footer, the `?` key map and the empty-list hints all read the table, so a moved key is named where it moved to.
+
+### In diff review
+
+Every key diff review answers to is an action in the picker: `comment`, `discard`, `send`, `reviewed`, `mark_all`, `scope`, `repo`, `branch`, `target`, `commit`, `older_commit`, `newer_commit`, `oldest_commit`, `newest_commit`, `line_up`, `line_down`, `half_down`, `half_up`, `page_up`, `page_down`, `top`, `bottom`, `next_file`, `prev_file`, `next_change`, `prev_change`, `layout`, `code_only`, `open_file`, `help` and `close`. A review key takes the same forms as a list key. `esc` always closes the review, with `close` turned off too, and a comment draft, the send prompt and the review pickers keep their own keys.
+
+Review's `help` is its own, apart from the list's. The first start after an upgrade gives it the list's Help keys that worked in Review, less any key Review gave another action: a list Help of `b` and `H` carries over as `H`.
+
+The header pills, the footer, the `?` key map and the empty-pane hints read the table, so a moved key is named where it moved to. The footer folds paired moves, such as `line_up` and `line_down`, into one entry that names both actions' keys, and a click on a key runs that key's action. With one of the pair turned off, the entry unfolds into one per action, so the action without a key keeps a word a click runs; a header pill stays a click too. The footer's `keys` entry is never cut, and a click on a row of the `?` key map closes it and runs that row's action, so every action stays a click away on a narrow terminal.
+
+From a shell, `agent-manager settings get keybindings.review` reads what you moved, and `set` replaces it with a JSON object whose values are a key, a list of keys or `"none"`. An action left out keeps its default, and a key another action holds is refused, as the picker refuses it, until the same object gives that action another key or `"none"`. A manager already running reads the change at its next start.
+
+```bash
+agent-manager settings set keybindings.review '{"layout":["f8","alt+l"],"comment":"none"}'
+agent-manager settings set keybindings.review '{}'
+```
 
 ### Where the keys apply
 

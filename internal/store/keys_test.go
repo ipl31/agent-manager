@@ -53,6 +53,15 @@ func sessionKeys(t *testing.T, st *Store) keybind.Table {
 	return keys
 }
 
+func reviewKeys(t *testing.T, st *Store) keybind.Table {
+	t.Helper()
+	keys, err := st.ReviewKeys()
+	if err != nil {
+		t.Fatalf("ReviewKeys: %v", err)
+	}
+	return keys
+}
+
 func listKeys(t *testing.T, st *Store) keybind.Table {
 	t.Helper()
 	keys, err := st.ListKeys()
@@ -227,32 +236,33 @@ func TestSaveKeyActionsReturnsNoTableWhenTheCommitFails(t *testing.T) {
 // opened, the save is refused rather than leaving the action unbound.
 func TestSaveKeyActionsRefusesARestoredDefaultAnotherWriterTook(t *testing.T) {
 	for _, tc := range []struct {
-		scope, other string
-		load         func(*testing.T, *Store) keybind.Table
+		scope, action, other, shipped string
+		load                          func(*testing.T, *Store) keybind.Table
 	}{
-		{keybind.ScopeList, keybind.Search, listKeys},
-		{keybind.ScopeSession, keybind.Editor, sessionKeys},
+		{keybind.ScopeList, keybind.Review, keybind.Search, "ctrl+r", listKeys},
+		{keybind.ScopeSession, keybind.Review, keybind.Editor, "ctrl+r", sessionKeys},
+		{keybind.ScopeReview, keybind.ReviewClose, keybind.ReviewLayout, "q", reviewKeys},
 	} {
 		t.Run(tc.scope, func(t *testing.T) {
 			st := newTestStore(t)
-			if err := st.SetSetting(keysSetting(tc.scope), `{"review":["f9"]}`); err != nil {
+			if err := st.SetSetting(keysSetting(tc.scope), `{"`+tc.action+`":["f9"]}`); err != nil {
 				t.Fatal(err)
 			}
 			opened := tc.load(t, st)
-			taken := `{"` + tc.other + `":["ctrl+r"],"review":["f9"]}`
+			taken := `{"` + tc.action + `":["f9"],"` + tc.other + `":["` + tc.shipped + `"]}`
 			if err := st.SetSetting(keysSetting(tc.scope), taken); err != nil {
 				t.Fatal(err)
 			}
-			restored := opened.With(keybind.Review, opened.Defaults().Binding(keybind.Review))
-			_, err := st.SaveKeyActions(restored, []string{keybind.Review})
+			restored := opened.With(tc.action, opened.Defaults().Binding(tc.action))
+			_, err := st.SaveKeyActions(restored, []string{tc.action})
 			if err == nil || !strings.Contains(err.Error(), "bound to both") {
 				t.Fatalf("err = %v, want the clash", err)
 			}
 			if raw, _ := st.Setting(keysSetting(tc.scope)); raw != taken {
 				t.Fatalf("a refused save changed the row to %s", raw)
 			}
-			if got := tc.load(t, st).Binding(keybind.Review).Label(); got != "f9" {
-				t.Fatalf("review = %q after the refused save, want f9", got)
+			if got := tc.load(t, st).Binding(tc.action).Label(); got != "f9" {
+				t.Fatalf("%s = %q after the refused save, want f9", tc.action, got)
 			}
 		})
 	}
@@ -262,31 +272,32 @@ func TestSaveKeyActionsRefusesARestoredDefaultAnotherWriterTook(t *testing.T) {
 // keeps what another writer stored.
 func TestSaveKeyActionsRestoresADefaultNobodyTook(t *testing.T) {
 	for _, tc := range []struct {
-		scope, other, key string
-		load              func(*testing.T, *Store) keybind.Table
+		scope, action, shipped, other, key string
+		load                               func(*testing.T, *Store) keybind.Table
 	}{
-		{keybind.ScopeList, keybind.Quit, "Q", listKeys},
-		{keybind.ScopeSession, keybind.Editor, "f5", sessionKeys},
+		{keybind.ScopeList, keybind.Review, "ctrl+r", keybind.Quit, "Q", listKeys},
+		{keybind.ScopeSession, keybind.Review, "ctrl+r", keybind.Editor, "f5", sessionKeys},
+		{keybind.ScopeReview, keybind.ReviewClose, "q", keybind.ReviewLayout, "f8", reviewKeys},
 	} {
 		t.Run(tc.scope, func(t *testing.T) {
 			st := newTestStore(t)
-			if err := st.SetSetting(keysSetting(tc.scope), `{"review":["f9"]}`); err != nil {
+			if err := st.SetSetting(keysSetting(tc.scope), `{"`+tc.action+`":["f9"]}`); err != nil {
 				t.Fatal(err)
 			}
 			opened := tc.load(t, st)
-			if err := st.SetSetting(keysSetting(tc.scope), `{"`+tc.other+`":["`+tc.key+`"],"review":["f9"]}`); err != nil {
+			if err := st.SetSetting(keysSetting(tc.scope), `{"`+tc.action+`":["f9"],"`+tc.other+`":["`+tc.key+`"]}`); err != nil {
 				t.Fatal(err)
 			}
-			restored := opened.With(keybind.Review, opened.Defaults().Binding(keybind.Review))
-			saved, err := st.SaveKeyActions(restored, []string{keybind.Review})
+			restored := opened.With(tc.action, opened.Defaults().Binding(tc.action))
+			saved, err := st.SaveKeyActions(restored, []string{tc.action})
 			if err != nil {
 				t.Fatalf("SaveKeyActions: %v", err)
 			}
 			if raw, _ := st.Setting(keysSetting(tc.scope)); raw != `{"`+tc.other+`":["`+tc.key+`"]}` {
 				t.Fatalf("stored keys = %s", raw)
 			}
-			if got := saved.Binding(keybind.Review).Label(); got != "ctrl+r" {
-				t.Fatalf("review = %q, want its default ctrl+r", got)
+			if got := saved.Binding(tc.action).Label(); got != tc.shipped {
+				t.Fatalf("%s = %q, want its default %s", tc.action, got, tc.shipped)
 			}
 			if got := saved.Binding(tc.other).Label(); got != tc.key {
 				t.Fatalf("%s = %q, want the other writer's %s", tc.other, got, tc.key)
@@ -479,6 +490,166 @@ func TestStoredKeysRefuseAKnownActionOfTheWrongShape(t *testing.T) {
 	}
 	if _, err := st.ListKeys(); err == nil || !strings.Contains(err.Error(), "help") {
 		t.Fatalf("ListKeys = %v, want an error naming help", err)
+	}
+}
+
+// The review table takes the shell's shapes, the picker stores what moved,
+// and putting every key back stores nothing.
+func TestReviewKeysPersistAndReset(t *testing.T) {
+	dir := t.TempDir()
+	st := reopen(t, dir)
+	check := func(st *Store, want keybind.Table) {
+		t.Helper()
+		got, err := st.ReviewKeys()
+		if err != nil || !sameTable(got, want) {
+			t.Fatalf("ReviewKeys = %v, %v, want %v", got, err, want)
+		}
+	}
+	defaults := keybind.DefaultReview()
+	check(st, defaults)
+	raw := `{"layout":["shift+x","F8"],"code_only":"none","help":"f2"}`
+	if err := CheckReviewKeys(raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(keybind.ReviewSetting, raw); err != nil {
+		t.Fatal(err)
+	}
+	changed := defaults.With(keybind.ReviewLayout, bindingOf(t, "X", "f8")).
+		With(keybind.ReviewCodeOnly, keybind.Binding{}).
+		With(keybind.Help, bindingOf(t, "f2"))
+	check(reopen(t, dir), changed)
+	if err := saveTable(st, changed); err != nil {
+		t.Fatal(err)
+	}
+	check(reopen(t, dir), changed)
+	if err := saveTable(st, defaults); err != nil {
+		t.Fatal(err)
+	}
+	check(reopen(t, dir), defaults)
+	if raw, err := st.Setting(keybind.ReviewSetting); raw != "{}" || err != nil {
+		t.Fatalf("reset row = %q, %v", raw, err)
+	}
+}
+
+// A picker save merges into the review row in the shapes the shell wrote,
+// leaving the actions it did not move as they were.
+func TestSaveKeyActionsKeepsTheShellsReviewRow(t *testing.T) {
+	st := newTestStore(t)
+	if err := st.SetSetting(keybind.ReviewSetting, `{"layout":"f8","code_only":"none"}`); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := st.SaveKeyActions(keybind.DefaultReview().With(keybind.ReviewClose, bindingOf(t, "f9")), []string{keybind.ReviewClose})
+	if err != nil {
+		t.Fatalf("SaveKeyActions: %v", err)
+	}
+	if raw, _ := st.Setting(keybind.ReviewSetting); raw != `{"close":["f9"],"code_only":"none","layout":"f8"}` {
+		t.Fatalf("review row = %s", raw)
+	}
+	if stored.Binding(keybind.ReviewLayout).Label() != "f8" || len(stored.Binding(keybind.ReviewCodeOnly).Keys()) != 0 {
+		t.Fatalf("returned table lost the shell's keys")
+	}
+}
+
+func TestCheckReviewKeysRefusesInvalidOverrides(t *testing.T) {
+	for _, raw := range []string{
+		`{"layout":"esc"}`, `{"layout":"ctrl+c"}`, `{"layout":["pgdn","pgdown"]}`,
+		`{"layout":"pgdn","page_down":"pgdown"}`, `{"typo":"a"}`, `{"layout":null}`,
+		`{"layout":false}`, `{"layout":"ctrl+shift+x"}`, `null`, `[]`, `not json`,
+	} {
+		if err := CheckReviewKeys(raw); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+	// The shell refuses a key another action still holds by default, as
+	// the picker does, and takes it once that action is given another.
+	if err := CheckReviewKeys(`{"help":"c"}`); err == nil || !strings.Contains(err.Error(), "bound to both") {
+		t.Errorf("took c from comment: %v", err)
+	}
+	if err := CheckReviewKeys(`{"help":["b","H"],"branch":"none"}`); err != nil {
+		t.Errorf("refused a key its default holder let go: %v", err)
+	}
+	if err := CheckReviewKeys(`{"layout":"\u001b"}`); err == nil {
+		t.Error("took a literal escape character")
+	}
+}
+
+// A name stored by a newer release is skipped when reading, refused only
+// when the shell writes it.
+func TestReviewKeysSkipANewerReleasesAction(t *testing.T) {
+	st := newTestStore(t)
+	if err := st.SetSetting(keybind.ReviewSetting, `{"from_a_newer_release":"f9","layout":"f8"}`); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := st.ReviewKeys()
+	if err != nil || keys.Binding(keybind.ReviewLayout).Label() != "f8" {
+		t.Fatalf("ReviewKeys = %v, %v", keys.Binding(keybind.ReviewLayout), err)
+	}
+}
+
+// Review used to answer to the list's Help keys less its own; the first
+// open after the upgrade gives the review table those keys, once.
+func TestReviewHelpSeedKeepsTheKeysReviewAnsweredTo(t *testing.T) {
+	for _, tc := range []struct {
+		name, list, review, want string
+	}{
+		{"remapped", `{"help":["H"]}`, "", "H"},
+		{"partly conflicting", `{"help":["b","H","f2"]}`, "", "H / f2"},
+		{"entirely conflicting", `{"help":["b"]}`, "", ""},
+		{"disabled", `{"help":[]}`, "", ""},
+		{"default claimed in list", `{"new_session":["?"]}`, "", ""},
+		{"explicit review keys", `{"help":["H"]}`, `{"help":"f7"}`, "f7"},
+		{"explicit review defaults", `{"help":["H"]}`, `{}`, "?"},
+		{"list does not load", `{"help":"H"}`, "", "?"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			st := reopen(t, dir)
+			if _, err := st.db.Exec("DELETE FROM settings WHERE key = ?", reviewHelpSeedSetting); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.SetSetting(keysSetting(keybind.ScopeList), tc.list); err != nil {
+				t.Fatal(err)
+			}
+			if tc.review != "" {
+				if err := st.SetSetting(keybind.ReviewSetting, tc.review); err != nil {
+					t.Fatal(err)
+				}
+			}
+			keys, err := reopen(t, dir).ReviewKeys()
+			if err != nil || keys.Binding(keybind.Help).Label() != tc.want {
+				t.Fatalf("seeded Review Help = %q, %v; want %q", keys.Binding(keybind.Help).Label(), err, tc.want)
+			}
+			if err := saveTable(st, keybind.DefaultReview()); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.SetSetting(keysSetting(keybind.ScopeList), `{"help":["z"]}`); err != nil {
+				t.Fatal(err)
+			}
+			if keys, err = reopen(t, dir).ReviewKeys(); err != nil || !sameTable(keys, keybind.DefaultReview()) {
+				t.Fatalf("a second open seeded again: %q, %v", keys.Binding(keybind.Help).Label(), err)
+			}
+		})
+	}
+}
+
+func TestReviewHelpSeedRunsAfterConfigImport(t *testing.T) {
+	st, _ := openBeside(t, "[keybindings.list]\nhelp = ['b', 'H']\n")
+	keys, err := st.ReviewKeys()
+	if err != nil || keys.Binding(keybind.Help).Label() != "H" {
+		t.Fatalf("imported Review Help = %q, %v", keys.Binding(keybind.Help).Label(), err)
+	}
+}
+
+// A fresh store seeds nothing, so the list's Help and Review's stay apart.
+func TestLaterListHelpChangesStayInTheList(t *testing.T) {
+	dir := t.TempDir()
+	st := reopen(t, dir)
+	if err := saveTable(st, keybind.DefaultList().With(keybind.Help, bindingOf(t, "H"))); err != nil {
+		t.Fatal(err)
+	}
+	got, err := reopen(t, dir).ReviewKeys()
+	if err != nil || !sameTable(got, keybind.DefaultReview()) {
+		t.Fatalf("later list setting changed Review Help to %q, %v", got.Binding(keybind.Help).Label(), err)
 	}
 }
 

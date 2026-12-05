@@ -7,6 +7,7 @@ import "github.com/YoanWai/agent-manager/internal/keybind"
 type Tables struct {
 	Session      keybind.Table
 	List         keybind.Table
+	ReviewHelp   keybind.Binding
 	ArrowStep    bool
 	ArrowAttach  bool
 	AttachedBack bool
@@ -19,24 +20,27 @@ type Reads interface {
 	KeyTables() Tables
 	Glyphs() Glyphs
 	QuickKeys() QuickKeys
-	ReviewRows() [][2]string
+	ReviewRows() ([][2]string, []string)
 	CursorMarker() string
 	Styles() Styles
 }
 
 func ContextFor(reads Reads, width int) Context {
 	tables := reads.KeyTables()
+	rows, actions := reads.ReviewRows()
 	return Context{
-		SessionKeys:  tables.Session,
-		ListKeys:     tables.List,
-		ArrowStep:    tables.ArrowStep,
-		ArrowAttach:  tables.ArrowAttach,
-		AttachedBack: tables.AttachedBack,
-		Width:        width,
-		Glyphs:       reads.Glyphs(),
-		QuickKeys:    reads.QuickKeys(),
-		Styles:       reads.Styles(),
-		CursorMarker: reads.CursorMarker(),
-		ReviewRows:   reads.ReviewRows(),
+		SessionKeys:   tables.Session,
+		ListKeys:      tables.List,
+		ReviewHelp:    tables.ReviewHelp,
+		ArrowStep:     tables.ArrowStep,
+		ArrowAttach:   tables.ArrowAttach,
+		AttachedBack:  tables.AttachedBack,
+		Width:         width,
+		Glyphs:        reads.Glyphs(),
+		QuickKeys:     reads.QuickKeys(),
+		Styles:        reads.Styles(),
+		CursorMarker:  reads.CursorMarker(),
+		ReviewRows:    rows,
+		ReviewActions: actions,
 	}
 }

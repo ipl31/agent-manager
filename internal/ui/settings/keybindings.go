@@ -21,7 +21,19 @@ func keySectionFor(keys keybind.Table) keySection {
 	if keys.Scope() == keybind.ScopeSession {
 		return keySection{"inside a session · every other key reaches the agent", "off, the agent gets it"}
 	}
+	if keys.Scope() == keybind.ScopeReview {
+		return keySection{"in diff review · esc and ctrl+c stay as they are", "off, a click still works"}
+	}
 	return keySection{"in the manager · esc and ctrl+c stay as they are", "off"}
+}
+
+// movedName names an action in the summary and the reset question. Review
+// shares names with the list, help among them, so its own are prefixed.
+func movedName(keys keybind.Table, action string) string {
+	if keys.Scope() == keybind.ScopeReview {
+		return keybind.ScopeReview + "." + action
+	}
+	return action
 }
 
 // tmux_prefix off hands the agent no key, since tmux keeps the prefix it had.
@@ -56,7 +68,7 @@ func keybindingsSummary(tables ...keybind.Table) string {
 			if label == labelOrOff(defaults.Binding(action.Name)) {
 				continue
 			}
-			moved = append(moved, action.Name+" "+label)
+			moved = append(moved, movedName(keys, action.Name)+" "+label)
 		}
 	}
 	switch len(moved) {
@@ -77,7 +89,7 @@ func labelOrOff(binding keybind.Binding) string {
 
 func (s *State) openKeyPicker(ctx Context) {
 	s.KeyPicker = true
-	s.Tables = []keybind.Table{ctx.Session, ctx.List}
+	s.Tables = []keybind.Table{ctx.Session, ctx.List, ctx.Review}
 	s.KeyBase = slices.Clone(s.Tables)
 	s.KeyCursor = 0
 	s.KeyCapture = false
@@ -166,7 +178,7 @@ func keyResetChanges(tables ...keybind.Table) []string {
 			if current == shipped {
 				continue
 			}
-			changes = append(changes, fmt.Sprintf("%s: %s back to %s", action.Name, current, shipped))
+			changes = append(changes, fmt.Sprintf("%s: %s back to %s", movedName(keys, action.Name), current, shipped))
 		}
 	}
 	return changes

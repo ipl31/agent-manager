@@ -40,6 +40,7 @@ type Context struct {
 	DefaultTool string
 	Session     keybind.Table
 	List        keybind.Table
+	Review      keybind.Table
 	UpdateReady bool
 }
 

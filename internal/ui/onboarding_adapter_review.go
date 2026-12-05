@@ -47,6 +47,7 @@ function safe(to) {
 // next file, and its status row says the agent has the comment.
 func (m *Model) previewReview(width, height int, comment string, sent bool) []string {
 	review := uireview.New(false)
+	review.SetKeyBindings(m.review.KeyBindings())
 	target := uireview.Target{ID: previewLogin, Name: "login redirect"}
 	scope := gitvalue.ScopeBranch
 	request := review.Open(target, scope, "")

@@ -3,6 +3,7 @@ package review
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	diff "github.com/YoanWai/agent-manager/internal/diff/model"
@@ -66,6 +67,12 @@ type LegendSection struct {
 	Title string
 	Quiet bool
 	Pairs [][2]string
+	// Actions is the action a click on each pair runs; "" leaves the pair
+	// to its key.
+	Actions []string
+	// Spans is each pair's keys in pieces, each piece the action a click on
+	// it runs; nil for a pair whose keys run one action.
+	Spans [][]KeySpan
 }
 
 type renderer struct {
@@ -87,6 +94,9 @@ func (s Styles) selectRow(row string) string {
 // keyPill renders a chip with the key that changes it dimmed in front, so
 // the header doubles as a key legend.
 func (s Styles) keyPill(key, text string, fg lipgloss.Color) string {
+	if key == "" {
+		return s.Chip.Foreground(fg).Render(text)
+	}
 	return s.Subtle.Render(key+" ") + s.Chip.Foreground(fg).Render(text)
 }
 
@@ -134,7 +144,7 @@ func (r renderer) emptyText() string {
 	}
 	if len(m.set.Files) == 0 {
 		return r.s.Muted.Render(fmt.Sprintf("%s no changes (%s)", r.g.DiffCleanGlyph, m.scope)) + "\n" +
-			r.s.Subtle.Render("s cycles scope")
+			r.s.Subtle.Render(m.controlHint(keybind.ReviewScope, r.mode, " cycles scope", "click scope"))
 	}
 	return ""
 }
@@ -143,7 +153,7 @@ func (r renderer) emptyText() string {
 // filter leaves nothing to show. It has to fit the narrow file rail.
 func (r renderer) allHiddenNote() string {
 	return r.s.Muted.Render("(no code files)") + "\n" +
-		r.s.Subtle.Render("f shows the rest")
+		r.s.Subtle.Render(r.m.controlHint(keybind.ReviewCodeOnly, r.mode, " shows the rest", "click all files"))
 }
 
 func (r renderer) bodyNote(fd *diff.FileDiff) string {
@@ -171,16 +181,17 @@ func (m *Model) Header(ctx RenderContext, sessName string, width int) string {
 	}
 	left := "  " + lipgloss.NewStyle().Foreground(s.Accent).Bold(true).Render("review · "+presentation.EscapeControlsInline(sessName))
 	var keys []presentation.PaintedKey
-	pill := func(key, action, text string, fg lipgloss.Color) {
+	pill := func(action, text string, fg lipgloss.Color) {
 		left += "  "
 		x := ansi.StringWidth(left)
+		key := m.pillKey(action, ctx.GlyphMode)
 		left += s.keyPill(key, text, fg)
 		keys = append(keys, presentation.PaintedKey{X0: x, X1: ansi.StringWidth(left), Label: key, Action: action})
 	}
-	pill("s", keybind.ReviewScope, state.Scope.String(), s.Accent2)
-	pill("u", keybind.ReviewLayout, layout, s.Accent)
+	pill(keybind.ReviewScope, state.Scope.String(), s.Accent2)
+	pill(keybind.ReviewLayout, layout, s.Accent)
 	if state.CodeOnly {
-		pill("f", keybind.ReviewCodeOnly, "code only", s.Accent)
+		pill(keybind.ReviewCodeOnly, "code only", s.Accent)
 	}
 	if root := state.Set.Repo.Root; root != "" {
 		name := filepath.Base(state.RepoSelected)
@@ -191,7 +202,7 @@ func (m *Model) Header(ctx RenderContext, sessName string, width int) string {
 		if len(state.RepoRoots) > 1 {
 			name = fmt.Sprintf("%s · %d repos", name, len(state.RepoRoots))
 		}
-		pill("r", keybind.ReviewRepo, name, s.Accent)
+		pill(keybind.ReviewRepo, name, s.Accent)
 		branch := presentation.EscapeControlsInline(state.Set.Repo.Branch)
 		target := ""
 		switch state.Scope {
@@ -205,7 +216,7 @@ func (m *Model) Header(ctx RenderContext, sessName string, width int) string {
 			if state.Set.BaseOverride == "" {
 				summary += " " + s.Subtle.Render("(auto)")
 			}
-			pill("B", keybind.ReviewTarget, summary, s.Accent)
+			pill(keybind.ReviewTarget, summary, s.Accent)
 		} else if branch != "" {
 			left += "  " + s.Subtle.Render(branch)
 		}
@@ -215,7 +226,7 @@ func (m *Model) Header(ctx RenderContext, sessName string, width int) string {
 			if m.commitPin.SHA == "" {
 				label += " " + s.Subtle.Render("(HEAD)")
 			}
-			pill("L", keybind.ReviewCommitPicker, label, s.Accent)
+			pill(keybind.ReviewCommitPicker, label, s.Accent)
 		}
 	}
 
@@ -406,13 +417,17 @@ func (m *Model) Status(ctx RenderContext, width int) string {
 	return ""
 }
 
-func (m *Model) Legend(helpKey keybind.Binding, mode presentation.GlyphMode) []LegendSection {
+// Legend is the footer. A group folds into one pair while each of its
+// actions has a key, and a click on each key runs that key's action; with
+// one turned off, the group unfolds so every action keeps a pair of its own.
+// The keys pair leads the Move tier, so the ? map, which runs any action
+// from its rows, is never cut from a narrow footer.
+func (m *Model) Legend(mode presentation.GlyphMode) []LegendSection {
 	if m.annotationOpen {
 		return []LegendSection{{Title: "Comment", Pairs: [][2]string{
 			{"↵", "save"}, {"esc", "cancel"},
 		}}}
 	}
-	keys := m.bindings(helpKey)
 	review := LegendSection{Title: "Review"}
 	move := LegendSection{Title: "Move", Quiet: true}
 	for _, e := range keymap {
@@ -420,17 +435,23 @@ func (m *Model) Legend(helpKey keybind.Binding, mode presentation.GlyphMode) []L
 		if text == "" {
 			continue
 		}
-		key := e.keyText(keys, "/", mode)
-		if key == "" {
-			continue
-		}
 		section := &review
 		if e.Move {
 			section = &move
 		}
-		section.Pairs = append(section.Pairs, [2]string{key, text})
+		for _, pair := range e.pairs(m.keys, text, mode) {
+			at := len(section.Pairs)
+			if e.Actions[0] == keybind.Help {
+				at = 0
+			}
+			section.Pairs = slices.Insert(section.Pairs, at, [2]string{pair.key(), pair.word})
+			section.Actions = slices.Insert(section.Actions, at, pair.action)
+			section.Spans = slices.Insert(section.Spans, at, pair.spans)
+		}
 	}
 	move.Pairs = append(move.Pairs, quitPair)
+	move.Actions = append(move.Actions, "")
+	move.Spans = append(move.Spans, nil)
 	return []LegendSection{review, move}
 }
 

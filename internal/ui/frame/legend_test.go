@@ -135,3 +135,35 @@ func TestPairActionsBecomeActionHits(t *testing.T) {
 		t.Fatalf("Moved dropped the action: %+v", moved)
 	}
 }
+
+// Each key of a folded pair is its own click, running that key's action;
+// the pair's word runs the pair's action, and a keyless pair paints its
+// word from where the pair starts, with no space before it.
+func TestPairSpansSplitAFoldedPair(t *testing.T) {
+	for _, quiet := range []bool{false, true} {
+		sections := []Section{{Title: "Move", Quiet: quiet, Pairs: [][2]string{{"n/N", "change"}, {"", "top"}},
+			PairActions: []string{"next", "top"},
+			PairSpans:   [][]KeySpan{{{"n", "next"}, {"/", ""}, {"N", "prev"}}, nil}}}
+		painted := PaintLegend(sections, 200, plainCap(), plainTitle, plainTitle, " · ")
+		text := ansi.Strip(painted.Text)
+		at := func(word string) int {
+			t.Helper()
+			x := strings.Index(text, word)
+			if x < 0 {
+				t.Fatalf("%q missing from %q", word, text)
+			}
+			return ansi.StringWidth(text[:x])
+		}
+		for word, want := range map[string]string{"n/N": "next", "N change": "prev", "change": "next", "top": "top"} {
+			x := at(word)
+			hit, ok := painted.Hits.At(x, 0)
+			if !ok || hit.Action != want {
+				t.Errorf("quiet=%v: a click on %q runs %+v, want %s", quiet, word, hit, want)
+			}
+		}
+		top, _ := painted.Hits.At(at("top"), 0)
+		if got := ansi.Cut(text, top.X0, top.X1); got != "top" {
+			t.Errorf("quiet=%v: keyless hit covers %q", quiet, got)
+		}
+	}
+}

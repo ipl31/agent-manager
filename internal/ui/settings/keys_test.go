@@ -17,6 +17,7 @@ func testContext() Context {
 		Tools:   Tools{Agents: []string{"claude", "codex"}, Known: map[string]bool{"claude": true, "codex": true}},
 		Session: keybind.DefaultSession(),
 		List:    keybind.DefaultList(),
+		Review:  keybind.DefaultReview(),
 	}
 }
 
@@ -59,6 +60,7 @@ func viewContext() ViewContext {
 	return ViewContext{
 		Session:   ctx.Session,
 		List:      ctx.List,
+		Review:    ctx.Review,
 		Version:   "v1.0.0",
 		Height:    40,
 		Chrome:    func([][2]string) int { return 6 },

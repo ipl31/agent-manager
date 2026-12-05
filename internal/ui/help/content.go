@@ -55,8 +55,11 @@ func CurrentStyles() Styles {
 
 // Context is the copied presentation state Help needs to build its content.
 type Context struct {
-	SessionKeys  keybind.Table
-	ListKeys     keybind.Table
+	SessionKeys keybind.Table
+	ListKeys    keybind.Table
+	// ReviewHelp is Review's own Help keys, which open and close the
+	// Review key map.
+	ReviewHelp   keybind.Binding
 	ArrowStep    bool
 	ArrowAttach  bool
 	AttachedBack bool
@@ -66,16 +69,22 @@ type Context struct {
 	Styles       Styles
 	CursorMarker string
 	ReviewRows   [][2]string
+	// ReviewActions is the action each Review row runs, in step with
+	// ReviewRows.
+	ReviewActions []string
 }
 
 // Content is the feature-owned dialog body. The root owns viewport geometry
 // and shared dialog chrome, then renders these values without callbacks.
 type Content struct {
-	Title  string
-	Head   []string
-	Lines  []string
-	Hints  [][2]string
-	Offset int
+	Title string
+	Head  []string
+	Lines []string
+	// Actions is the Review action a click on each line runs, in step with
+	// Lines; "" for a line that only reads.
+	Actions []string
+	Hints   [][2]string
+	Offset  int
 }
 
 // CardWidth keeps the map readable on a wide terminal while preserving the
@@ -104,18 +113,24 @@ func helpKeyColumn(ctx Context) int {
 
 // helpBodyLines lays the catalog out as one scrollable column: a titled rule
 // per section, then its bindings in two aligned columns.
-func helpBodyLines(sections []helpSection, ctx Context, query string) []string {
+func helpBodyLines(sections []helpSection, ctx Context, query string) ([]string, []string) {
 	keyColumn := helpKeyColumn(ctx)
 	if room := ctx.Width / 3; keyColumn > room {
 		keyColumn = max(room, 4)
 	}
-	var lines []string
+	var lines, actions []string
 	for i, section := range sections {
 		if i > 0 {
-			lines = append(lines, "")
+			lines, actions = append(lines, ""), append(actions, "")
 		}
+		actions = append(actions, "")
 		lines = append(lines, presentation.Divider(section.title, ctx.Width, ctx.Styles.Section, ctx.Styles.Rule, presentation.ChromeFor(ctx.Glyphs.Mode).SectionGlyph))
-		for _, row := range section.rows {
+		for j, row := range section.rows {
+			action := ""
+			if section.actions != nil {
+				action = section.actions[j]
+			}
+			actions = append(actions, action)
 			// A row with no key is a note about the one above it, so it
 			// recedes into the description column instead of claiming a
 			// binding of its own.
@@ -132,7 +147,7 @@ func helpBodyLines(sections []helpSection, ctx Context, query string) []string {
 			lines = append(lines, key+highlightMatch(row[1], query, ctx.Width-keyColumn, ctx.Styles))
 		}
 	}
-	return lines
+	return lines, actions
 }
 
 // highlightMatch renders a description with the matched run picked out, so
@@ -165,20 +180,22 @@ func (s State) Content(ctx Context) Content {
 	if s.searchActive() {
 		head = append(head, s.searchLine(sections, ctx), "")
 	}
-	lines := helpBodyLines(sections, ctx, s.query)
+	lines, actions := helpBodyLines(sections, ctx, s.query)
 	if len(lines) == 0 {
 		lines = []string{ctx.Styles.Subtle.Render("no key matches that")}
+		actions = []string{""}
 	}
 	title := "? Keys"
 	if s.scope == Review {
 		title = "? Review keys"
 	}
 	return Content{
-		Title:  title,
-		Head:   head,
-		Lines:  lines,
-		Hints:  s.hints(ctx.ListKeys.Binding(keybind.Help), ctx.Glyphs.Mode),
-		Offset: s.scroll,
+		Title:   title,
+		Head:    head,
+		Lines:   lines,
+		Actions: actions,
+		Hints:   s.hints(s.toggleBinding(ctx), ctx.Glyphs.Mode),
+		Offset:  s.scroll,
 	}
 }
 
@@ -195,6 +212,14 @@ func (s State) searchLine(sections []helpSection, ctx Context) string {
 		label = " key"
 	}
 	return line + ctx.Styles.Subtle.Render(fmt.Sprintf("   %d%s", count, label))
+}
+
+// toggleBinding is the Help binding of the screen the map opened over.
+func (s State) toggleBinding(ctx Context) keybind.Binding {
+	if s.scope == Review {
+		return ctx.ReviewHelp
+	}
+	return ctx.ListKeys.Binding(keybind.Help)
 }
 
 func (s State) hints(binding keybind.Binding, mode presentation.GlyphMode) [][2]string {

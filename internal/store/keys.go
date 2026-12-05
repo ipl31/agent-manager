@@ -16,6 +16,9 @@ const (
 	// the file is read once and a key changed since is never overwritten.
 	configImportSetting      = "config_import"
 	configImportErrorSetting = "config_import_error"
+	// reviewHelpSeedSetting marks that the review table took over the Help
+	// keys Review used to borrow from the list, so it happens once.
+	reviewHelpSeedSetting = "review_help_seeded"
 )
 
 func keysSetting(scope string) string {
@@ -38,6 +41,160 @@ func (s *Store) ListKeys() (keybind.Table, error) {
 		return keybind.Table{}, err
 	}
 	return keybind.ListTable(written)
+}
+
+// ReviewKeys is diff review's table. A name it does not hold belongs to a
+// newer release and is skipped.
+func (s *Store) ReviewKeys() (keybind.Table, error) {
+	raw, err := s.Setting(keybind.ReviewSetting)
+	if err != nil {
+		return keybind.Table{}, err
+	}
+	return parseReviewKeys(raw, false)
+}
+
+// CheckReviewKeys is the shell's check of a review table: a JSON object
+// whose values are a key, a list of keys, or "none", over the actions this
+// release holds.
+//
+// Unlike a stored table, which a default yields to, a key the shell gives
+// one action that another still holds is refused, the way the picker
+// refuses it until the other action lets go.
+func CheckReviewKeys(raw string) error {
+	if _, err := parseReviewKeys(raw, true); err != nil || raw == "" {
+		return err
+	}
+	var stored map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return err
+	}
+	table := keybind.DefaultReview()
+	for name, value := range stored {
+		binding, err := reviewBinding(value)
+		if err != nil {
+			return err
+		}
+		table = table.With(name, binding)
+	}
+	if err := table.Validate(); err != nil {
+		return fmt.Errorf("%w; give the other action another key or \"none\" in the same value", err)
+	}
+	return nil
+}
+
+func parseReviewKeys(raw string, strict bool) (keybind.Table, error) {
+	if raw == "" {
+		return keybind.DefaultReview(), nil
+	}
+	var stored map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return keybind.Table{}, fmt.Errorf("%s takes a JSON object of actions and their keys: %w", keybind.ReviewSetting, err)
+	}
+	if stored == nil {
+		return keybind.Table{}, fmt.Errorf("%s takes a JSON object of actions and their keys", keybind.ReviewSetting)
+	}
+	defaults := keybind.DefaultReview()
+	known := make(map[string]bool, len(defaults.Actions()))
+	for _, action := range defaults.Actions() {
+		known[action.Name] = true
+	}
+	written := make(map[string]keybind.Binding, len(stored))
+	for name, value := range stored {
+		if !known[name] && !strict {
+			continue
+		}
+		binding, err := reviewBinding(value)
+		if err != nil {
+			return keybind.Table{}, fmt.Errorf("%s.%s: %w", keybind.ReviewSetting, name, err)
+		}
+		written[name] = binding
+	}
+	return keybind.ReviewTable(written)
+}
+
+// reviewBinding reads one action's keys in the shapes the shell writes
+// them, plus the empty list the picker stores for an action turned off.
+func reviewBinding(raw json.RawMessage) (keybind.Binding, error) {
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return keybind.Binding{}, err
+	}
+	if list, ok := value.([]any); ok && len(list) == 0 {
+		return keybind.Binding{}, nil
+	}
+	var binding keybind.Binding
+	err := binding.UnmarshalTOML(value)
+	return binding, err
+}
+
+// seedReviewHelp gives the review table the Help keys Review answered to
+// when it borrowed them from the list: the list's Help keys less those
+// Review gives another action. It runs once per store, so a later change to
+// the list's Help stays in the list.
+func (s *Store) seedReviewHelp() error {
+	seeded, err := s.Setting(reviewHelpSeedSetting)
+	if err != nil || seeded != "" {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Another process may have seeded since the check above.
+	claimed, err := tx.Exec(`INSERT INTO settings (key, value) VALUES (?, 'done') ON CONFLICT(key) DO NOTHING`, reviewHelpSeedSetting)
+	if err != nil {
+		return err
+	}
+	if first, err := claimed.RowsAffected(); err != nil || first == 0 {
+		return err
+	}
+	var hasReview bool
+	var list string
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?), COALESCE((SELECT value FROM settings WHERE key = ?), '')`,
+		keybind.ReviewSetting, keysSetting(keybind.ScopeList)).Scan(&hasReview, &list); err != nil {
+		return err
+	}
+	if hasReview || list == "" {
+		return tx.Commit()
+	}
+	help, ok := borrowedHelp(list)
+	if ok && !sameKeys(help, keybind.DefaultReview().Binding(keybind.Help)) {
+		encoded, err := json.Marshal(map[string][]string{keybind.Help: keySpecs(help)})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)`, keybind.ReviewSetting, string(encoded)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// borrowedHelp is the Help keys Review took from a stored list table. A
+// list table that does not load seeds nothing, so the store still opens
+// and the list can be repaired.
+func borrowedHelp(raw string) (keybind.Binding, bool) {
+	var stored map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return keybind.Binding{}, false
+	}
+	written, err := knownKeys(keybind.DefaultList(), stored)
+	if err != nil {
+		return keybind.Binding{}, false
+	}
+	list, err := keybind.ListTable(written)
+	if err != nil {
+		return keybind.Binding{}, false
+	}
+	review := keybind.DefaultReview()
+	var kept []keybind.Key
+	for _, key := range list.Binding(keybind.Help).Keys() {
+		if owner, taken := review.ActionFor(key.Tea()); !taken || owner == keybind.Help {
+			kept = append(kept, key)
+		}
+	}
+	return keybind.Keys(kept...), true
 }
 
 // SaveKeyActions writes the named actions of keys over the row the store
@@ -64,7 +221,7 @@ func (s *Store) SaveKeyActions(keys keybind.Table, names []string) (keybind.Tabl
 	if err != nil {
 		return keybind.Table{}, err
 	}
-	current, err := knownKeys(keys, stored)
+	current, err := storedBindings(keys, stored)
 	if err != nil {
 		return keybind.Table{}, fmt.Errorf("stored %w", err)
 	}
@@ -88,7 +245,7 @@ func (s *Store) SaveKeyActions(keys keybind.Table, names []string) (keybind.Tabl
 		}
 		stored[name] = encoded
 	}
-	written, err := knownKeys(keys, stored)
+	written, err := storedBindings(keys, stored)
 	if err != nil {
 		return keybind.Table{}, fmt.Errorf("stored %w", err)
 	}
@@ -133,6 +290,27 @@ func requestedOver(now, keys keybind.Table, names []string) error {
 		proposed = proposed.With(name, keys.Binding(name))
 	}
 	return proposed.Validate()
+}
+
+// storedBindings parses the stored keys of the table's actions. The review
+// row also holds the shapes the shell writes there: a key, or "none".
+func storedBindings(table keybind.Table, stored map[string]json.RawMessage) (map[string]keybind.Binding, error) {
+	if table.Scope() != keybind.ScopeReview {
+		return knownKeys(table, stored)
+	}
+	written := make(map[string]keybind.Binding, len(stored))
+	for _, action := range table.Actions() {
+		raw, named := stored[action.Name]
+		if !named {
+			continue
+		}
+		binding, err := reviewBinding(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s key for %s: %w", table.Scope(), action.Name, err)
+		}
+		written[action.Name] = binding
+	}
+	return written, nil
 }
 
 // writtenKeys is what the store names for the table's actions. An action

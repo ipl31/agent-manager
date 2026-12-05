@@ -1874,6 +1874,19 @@ func TestSettingSpecsCoverEveryKeySettingsWrites(t *testing.T) {
 	m.applyCmd(t, m.openSettings())
 	m.openSettingsCLIPicker(t)
 	m.handleSettingsKey(tea.KeyMsg{Type: tea.KeyEsc})
+	// The key picker stores the review table under a key the shell sets
+	// too, and the saved table reaches Review at once.
+	m.settingsCard().State().Field = uisettings.FieldKeybindings
+	m.handleSettingsKey(tea.KeyMsg{Type: tea.KeyEnter})
+	d := m.settingsCard().State()
+	d.Tables[2] = d.Tables[2].With(keybind.ReviewLayout, bindingOf(t, "f8"))
+	if _, keysSave := m.handleSettingsKey(tea.KeyMsg{Type: tea.KeyEsc}); keysSave != nil {
+		m.applyTestMsg(t, keysSave())
+	}
+	m.drainEffects(t)
+	if got := m.review.KeyBindings().Binding(keybind.ReviewLayout).Label(); got != "f8" {
+		t.Fatalf("live review layout key = %q", got)
+	}
 	// A save writes only the rows that changed; with no baseline every row
 	// counts as changed, as on a fresh profile's first save.
 	m.settingsCard().State().Baseline = nil
@@ -2582,7 +2595,7 @@ func TestKeyPickerResetsEveryActionToItsDefaultAfterAsking(t *testing.T) {
 	m.services.keys, m.services.listKeys = custom, customList
 	m.services.tmux.SetSessionKeys(custom)
 	m.settingsCard().State().Tables[0], m.settingsCard().State().Tables[1] = custom, customList
-	m.settingsCard().State().KeyBase = []keybind.Table{custom, customList}
+	m.settingsCard().State().KeyBase = []keybind.Table{custom, customList, m.settingsCard().State().Tables[2]}
 
 	m.pressInPicker(t, runeKey("r"))
 	if !m.settingsCard().State().KeyReset {
@@ -2777,7 +2790,7 @@ func TestListPickerRefusesWhatWouldStrandTheUser(t *testing.T) {
 
 // Thirty-odd rows do not fit a short terminal: the picker shows a window
 // around the cursor and says how many rows lie beyond it.
-func TestListPickerScrollsAroundTheCursor(t *testing.T) {
+func TestKeyPickerScrollsAroundTheCursor(t *testing.T) {
 	m := keyPickerModel(t)
 	m.layout.height = 20
 	below, above := regexp.MustCompile(`↓ \d+ more`), regexp.MustCompile(`↑ \d+ more`)
@@ -2787,7 +2800,7 @@ func TestListPickerScrollsAroundTheCursor(t *testing.T) {
 	}
 	m.settingsCard().State().KeyCursor = len(uisettings.KeyRows(m.settingsCard().State().Tables)) - 1
 	bottom := ansi.Strip(m.viewSettings())
-	if !strings.Contains(bottom, "quit") || !above.MatchString(bottom) || below.MatchString(bottom) {
+	if !strings.Contains(bottom, "close the review") || !above.MatchString(bottom) || below.MatchString(bottom) {
 		t.Fatalf("at the bottom the last row shows and only the rows above are counted:\n%s", bottom)
 	}
 }
@@ -2933,6 +2946,32 @@ func TestKeySaveKeepsAKeyStoredWhileThePickerWasOpen(t *testing.T) {
 	}
 }
 
+// The review table takes the same merge: a layout key the shell set while
+// the picker was open survives the picker binding close, and Review takes
+// both up at once.
+func TestReviewKeySaveKeepsALayoutTheShellSet(t *testing.T) {
+	m := keyPickerModel(t)
+	if err := m.services.store.SetSetting(keybind.ReviewSetting, `{"layout":"f8"}`); err != nil {
+		t.Fatal(err)
+	}
+	for i, row := range uisettings.KeyRows(m.settingsCard().State().Tables) {
+		if row.Table == 2 && row.Action.Name == keybind.ReviewClose {
+			m.settingsCard().State().KeyCursor = i
+		}
+	}
+	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
+	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyF9})
+	m.applyCmd(t, m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc}))
+	m.drainEffects(t)
+	if row := storedKeyRow(t, m, keybind.ScopeReview); row != `{"close":["f9"],"layout":"f8"}` {
+		t.Fatalf("stored review row = %s, want the shell's layout kept beside close", row)
+	}
+	keys := m.review.KeyBindings()
+	if keys.Binding(keybind.ReviewLayout).Label() != "f8" || keys.Binding(keybind.ReviewClose).Label() != "f9" {
+		t.Fatalf("runtime review keys: layout %q close %q", keys.Binding(keybind.ReviewLayout).Label(), keys.Binding(keybind.ReviewClose).Label())
+	}
+}
+
 // The tables commit in the order the picker shows them, so a failed list
 // write leaves the session table that landed first at work and the list
 // change in the picker for a retry.
@@ -2998,19 +3037,23 @@ func TestKeySavePartialFailureCommitsTheLandedTableOnly(t *testing.T) {
 // never reaching the runtime.
 func TestSaveKeysAppliesEveryPickerTable(t *testing.T) {
 	m := keyPickerModel(t)
+	var scopes []string
 	for _, table := range m.settingsKeyTables() {
+		scopes = append(scopes, table.Scope())
 		moved := table.With(table.Actions()[0].Name, keybind.Binding{})
 		settingsSaveHost{m}.SaveKeys([]keybind.Table{moved})
 		var runtime keybind.Table
-		switch table.Scope() {
-		case keybind.ScopeList:
-			runtime = m.services.listKeys
-		case keybind.ScopeSession:
-			runtime = m.services.keys
+		for _, held := range m.runtimeKeyTables() {
+			if held.Scope() == table.Scope() {
+				runtime = held
+			}
 		}
 		if !sameTable(runtime, moved) {
 			t.Fatalf("SaveKeys left the %s table off the runtime", table.Scope())
 		}
+	}
+	if !slices.Contains(scopes, keybind.ScopeReview) {
+		t.Fatalf("the picker edits %v, want the review table among them", scopes)
 	}
 }
 
