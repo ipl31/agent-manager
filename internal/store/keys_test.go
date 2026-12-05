@@ -296,3 +296,33 @@ func TestKeysOfANewerReleaseSurviveThisOne(t *testing.T) {
 		t.Fatalf("stored keys = %s, %v", raw, err)
 	}
 }
+
+// A newer release may store a value that is not a list of keys; this one
+// loads around it and saves it back untouched.
+func TestKeysOfANewerReleaseKeepTheirShape(t *testing.T) {
+	st := newTestStore(t)
+	stored := `{"detach":["ctrl+s"],"from_a_newer_release":{"keys":"f12"}}`
+	if err := st.SetSetting(keysSetting(keybind.ScopeSession), stored); err != nil {
+		t.Fatalf("SetSetting: %v", err)
+	}
+	keys := sessionKeys(t, st)
+	if err := st.SetKeys(keys.With(keybind.Review, bindingOf(t, "alt+r"))); err != nil {
+		t.Fatalf("SetKeys: %v", err)
+	}
+	raw, err := st.Setting(keysSetting(keybind.ScopeSession))
+	if err != nil || !strings.Contains(raw, `"from_a_newer_release":{"keys":"f12"}`) {
+		t.Fatalf("stored keys = %s, %v", raw, err)
+	}
+}
+
+// A known action stored in a shape this release cannot read is refused,
+// as a stored key it cannot parse is.
+func TestStoredKeysRefuseAKnownActionOfTheWrongShape(t *testing.T) {
+	st := newTestStore(t)
+	if err := st.SetSetting(keysSetting(keybind.ScopeList), `{"help":"H"}`); err != nil {
+		t.Fatalf("SetSetting: %v", err)
+	}
+	if _, err := st.ListKeys(); err == nil || !strings.Contains(err.Error(), "help") {
+		t.Fatalf("ListKeys = %v, want an error naming help", err)
+	}
+}

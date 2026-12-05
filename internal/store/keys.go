@@ -59,7 +59,11 @@ func (s *Store) SetKeys(keys keybind.Table) error {
 			delete(stored, action.Name)
 			continue
 		}
-		stored[action.Name] = keySpecs(binding)
+		encoded, err := json.Marshal(keySpecs(binding))
+		if err != nil {
+			return err
+		}
+		stored[action.Name] = encoded
 	}
 	encoded, err := json.Marshal(stored)
 	if err != nil {
@@ -83,13 +87,18 @@ func (s *Store) writtenKeys(table keybind.Table) (map[string]keybind.Binding, er
 }
 
 // knownKeys parses the stored keys of the table's actions. A name the
-// table does not hold belongs to a newer release and is skipped.
-func knownKeys(table keybind.Table, stored map[string][]string) (map[string]keybind.Binding, error) {
+// table does not hold belongs to a newer release and is skipped unparsed,
+// whatever shape that release gave its value.
+func knownKeys(table keybind.Table, stored map[string]json.RawMessage) (map[string]keybind.Binding, error) {
 	written := make(map[string]keybind.Binding, len(stored))
 	for _, action := range table.Actions() {
-		specs, named := stored[action.Name]
+		raw, named := stored[action.Name]
 		if !named {
 			continue
+		}
+		var specs []string
+		if err := json.Unmarshal(raw, &specs); err != nil {
+			return nil, fmt.Errorf("%s key for %s: %w", table.Scope(), action.Name, err)
 		}
 		keys := make([]keybind.Key, 0, len(specs))
 		for _, spec := range specs {
@@ -104,8 +113,8 @@ func knownKeys(table keybind.Table, stored map[string][]string) (map[string]keyb
 	return written, nil
 }
 
-func (s *Store) storedKeys(scope string) (map[string][]string, error) {
-	stored := map[string][]string{}
+func (s *Store) storedKeys(scope string) (map[string]json.RawMessage, error) {
+	stored := map[string]json.RawMessage{}
 	raw, err := s.Setting(keysSetting(scope))
 	if err != nil || raw == "" {
 		return stored, err

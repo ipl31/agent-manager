@@ -188,7 +188,7 @@ func checkConfigurationKeys(scope, raw string) error {
 	if raw == "" {
 		return nil
 	}
-	var stored map[string][]string
+	var stored map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
 		return err
 	}
