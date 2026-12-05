@@ -365,7 +365,25 @@ func TestFocusRightBorderStaysOutsidePaneGeometry(t *testing.T) {
 			}
 			top := m.listChromeRows() - 1
 			if !layout.full {
-				top += 4 // The split's detail head occupies three rows above the separator.
+				top = box.Y - 1
+				left := box.X - 1
+				for _, edge := range []struct {
+					row   int
+					glyph string
+				}{
+					{top, m.chrome().TopLeftGlyph},
+					{box.Y, "│"},
+					{last, m.chrome().BottomLeftGlyph},
+				} {
+					if got := ansi.Cut(lines[edge.row], left, left+1); got != edge.glyph {
+						t.Errorf("left edge at (%d, %d) = %q, want %q", left, edge.row, got, edge.glyph)
+					}
+				}
+				for _, line := range lines[m.listChromeRows():top] {
+					if strings.HasSuffix(line, "│") || strings.HasSuffix(line, m.chrome().TopRightGlyph) {
+						t.Errorf("right edge appeared above the compact pane's top rule: %q", line)
+					}
+				}
 			}
 			if line := lines[top]; ansi.StringWidth(line) != m.layout.width || !strings.HasSuffix(line, m.chrome().TopRightGlyph) {
 				t.Errorf("focus top rule = %q, want right corner at column %d", line, right)
@@ -383,6 +401,41 @@ func TestFocusRightBorderStaysOutsidePaneGeometry(t *testing.T) {
 				t.Errorf("click on the last pane column = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestSplitFocusClearsPaneGeometryWhenResizeHidesPreview(t *testing.T) {
+	m := previewModel(status.Idle, "prompt")
+	m.layout.width, m.layout.height = 110, 30
+	m.prefs.glyphMode = presentation.GlyphModeAdvanced
+	m.push(newFocusSurface(m))
+	m.focus.pane.Enter(uifocus.EnterContext{SessionID: "boot"})
+	setFocusPaneFacts(m, "boot", true, false, true, 0, paneCursor{ok: true, positionOK: true})
+	preparedView(m)
+	box := m.focus.pane.FrameBox()
+	if _, _, ok := m.focusCursorAnchor(); !box.Valid || !ok {
+		t.Fatalf("visible preview has no pane box or cursor anchor: %+v, anchor valid = %v", box, ok)
+	}
+
+	m.Update(tea.WindowSizeMsg{Width: 110, Height: 10})
+	bottom := strings.Split(ansi.Strip(m.View()), "\n")[m.listChromeRows()+m.listBodyHeight()]
+	if strings.HasSuffix(bottom, m.chrome().BottomRightGlyph) {
+		t.Errorf("hidden preview left a corner on the bottom rule: %q", bottom)
+	}
+	if hidden := m.focus.pane.FrameBox(); hidden.Valid {
+		t.Errorf("hidden preview retained its pane box: %+v", hidden)
+	}
+	if x, y, ok := m.focusCursorAnchor(); ok {
+		t.Errorf("hidden preview retained a cursor anchor at (%d, %d)", x, y)
+	}
+	click := tea.MouseMsg{X: box.X, Y: box.Y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft, Alt: true}
+	if got := m.focus.pane.Mouse(click, uifocus.MouseContext{SessionID: "boot"}).SendReport; got != "" {
+		t.Errorf("click in the old preview was forwarded to tmux: %q", got)
+	}
+
+	m.Update(tea.WindowSizeMsg{Width: 110, Height: 30})
+	if restored := m.focus.pane.FrameBox(); restored != box {
+		t.Errorf("restored pane box = %+v, want %+v", restored, box)
 	}
 }
 

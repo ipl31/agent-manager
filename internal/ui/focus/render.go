@@ -37,12 +37,14 @@ type FrameContent struct {
 	HasPane    bool
 }
 
+func (m *Model) ClearFrame() { m.frame = displayedFrame{} }
+
 // PrepareFrame records the exact pane frame that mouse and IME policy
 // will read until the next paint.
 func (m *Model) PrepareFrame(ctx FrameContext) FrameContent {
 	pane, rowOffset := paneExact(ctx.Preview, ctx.Height, ctx.Width, ctx.CaretRow)
 	if len(pane) == 0 {
-		m.frame = displayedFrame{}
+		m.ClearFrame()
 		return FrameContent{}
 	}
 	topPadding := ctx.Height - len(pane)

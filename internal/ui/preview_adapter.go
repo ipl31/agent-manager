@@ -151,8 +151,9 @@ func (m *Model) routePreviewMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	return nil, nil, false
 }
 
-// Captured panes use the whole column to preserve terminal layout.
 func (m *Model) contentLines(width, height int) []contentLine {
+	// A short split can omit the preview entirely.
+	m.focus.pane.ClearFrame()
 	if lines, ok := m.remoteContentLines(width, height); ok {
 		return lines
 	}
@@ -173,16 +174,19 @@ func (m *Model) contentLines(width, height int) []contentLine {
 			body = append(body, contentLine{Rule: true})
 			body = append(body, ours(uitheme.SplitLines(m.viewGroupAgents(group, inner, rest)))...)
 		} else {
-			separator := contentLine{Rule: true}
-			preview := m.previewLines(width, rest, gutter, m.listChromeRows()+len(body)+1)
+			top := len(body)
+			originY := m.listChromeRows()
+			body = append(body, contentLine{Rule: true})
+			body = append(body, m.previewLines(width, rest, gutter, originY+len(body))...)
 			if m.focused() {
-				separator = contentLine{Text: focusTopRule(width, m.services.keys), Raw: true}
-				if m.focus.pane.FrameBox().Valid {
-					separator.Text = focusRightEdge(separator.Text, width, m.chrome().TopRightGlyph)
+				rule := focusTopRule(width, m.services.keys)
+				if box := m.focus.pane.FrameBox(); box.Valid {
+					body[top] = contentLine{}
+					top = box.Y - originY - 1
+					rule = focusRightEdge(rule, width, m.chrome().TopRightGlyph)
 				}
+				body[top] = contentLine{Text: rule, Raw: true}
 			}
-			body = append(body, separator)
-			body = append(body, preview...)
 		}
 	}
 	for len(body) < height {
@@ -230,7 +234,7 @@ func (m *Model) previewLines(width, height int, gutter string, frameOrigin ...in
 	if m.focused() {
 		paneWidth := uigeometry.PaneContentWidth(width)
 		if paneWidth == 0 {
-			m.focus.pane.PrepareFrame(uifocus.FrameContext{})
+			m.focus.pane.ClearFrame()
 			return m.emptyPreview(width, gutter, loader)
 		}
 		originY := m.listChromeRows()
@@ -251,9 +255,12 @@ func (m *Model) previewLines(width, height int, gutter string, frameOrigin ...in
 		if !rendered.HasPane {
 			return m.emptyPreview(width, gutter, loader)
 		}
-		rows = make([]string, 0, height)
-		for range rendered.TopPadding {
-			rows = append(rows, focusRightEdge("", width, "│"))
+		rows = make([]string, rendered.TopPadding, height)
+		if m.fullFocus() && len(rows) > 0 {
+			edge := focusRightEdge("", width, "│")
+			for i := range rows {
+				rows[i] = edge
+			}
 		}
 		for _, line := range rendered.Rows {
 			rows = append(rows, focusRightEdge(uipreview.Line(line, paneWidth), width, "│"))
