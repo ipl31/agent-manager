@@ -183,17 +183,14 @@ func (m *Model) quickFooter(q *uiquick.Surface) legend {
 	const minBody = 3
 	room := m.layout.height - m.listChromeRows() - 1 - minBody - len(keys)
 	rows = max(min(rows, room), 2)
+	background := uitheme.QuickModeHex()
 	var lines []string
-	for i, line := range uitheme.SplitLines(m.viewQuickBar(max(m.layout.width-2*quickGutter, 1), rows)) {
-		tone := uitheme.QuickModeHex()
-		if i > 0 && q.Picking() == uiquick.PickNone {
-			tone = uitheme.BlockHex()
-		}
-		lines = append(lines, uitheme.Paint(edge+gutter+line, m.layout.width, tone))
+	for _, line := range uitheme.SplitLines(m.viewQuickBar(max(m.layout.width-2*quickGutter, 1), rows)) {
+		lines = append(lines, uitheme.Paint(edge+gutter+line, m.layout.width, background))
 	}
 	hits := painted.Hits.Moved(lipgloss.Width(edge), len(lines))
 	for _, line := range keys {
-		lines = append(lines, uitheme.Paint(edge+line, m.layout.width, uitheme.QuickModeHex()))
+		lines = append(lines, uitheme.Paint(edge+line, m.layout.width, background))
 	}
 	q.OriginX = quickGutter
 	return legend{Text: strings.Join(lines, "\n"), Hits: hits}

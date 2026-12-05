@@ -1250,14 +1250,8 @@ func TestQuickPromptModeLeadsTheFooterAndNamesTheOpenBar(t *testing.T) {
 		if !slices.Equal(bottom, footerRows) || !strings.Contains(ansi.Strip(footer), "❯ hello") {
 			t.Fatalf("full layout %v: the prompt should sit in the footer:\n%s", full, ansi.Strip(frame))
 		}
-		rows := strings.Split(footer, "\n")
-		keysHeight := lipgloss.Height(paintLegend([]legendSection{{Title: quickModeTitle, Pairs: m.quick().Legend(m.quickBarHost(), m.prefs.glyphMode)}}, m.layout.width-1, m.prefs.glyphMode).Text)
-		for i, line := range rows {
-			tone := uitheme.QuickModeHex()
-			if i > 0 && i < len(rows)-keysHeight {
-				tone = uitheme.BlockHex()
-			}
-			if !strings.HasPrefix(line, uitheme.BgSeq(tone)) || !strings.HasPrefix(ansi.Strip(line), m.chrome().QuickEdgeGlyph) || ansi.StringWidth(line) != m.layout.width {
+		for line := range strings.SplitSeq(footer, "\n") {
+			if !strings.HasPrefix(line, uitheme.BgSeq(uitheme.QuickModeHex())) || !strings.HasPrefix(ansi.Strip(line), m.chrome().QuickEdgeGlyph) || ansi.StringWidth(line) != m.layout.width {
 				t.Fatalf("full layout %v: every bar row should open on the accent edge over the band, across the width: %q", full, line)
 			}
 		}
@@ -1665,6 +1659,7 @@ func TestQuickFooterFillsEveryBandCell(t *testing.T) {
 			seedTwoGroups(t, m)
 			setRailCursor(m, 1)
 			m.prefs.fullLayout = full
+			m.prefs.terminalBackground = true
 			m.layout.width = width
 			answered(m, claudeLike, claudeAnswer)
 			m.openQuickMode()
@@ -1695,9 +1690,6 @@ func TestQuickFooterFillsEveryBandCell(t *testing.T) {
 						continue
 					}
 					want := uitheme.QuickModeHex()
-					if y > m.layout.height-footerHeight && y < m.layout.height-keysHeight {
-						want = uitheme.BlockHex()
-					}
 					if !sameColor(backgrounds[y][x], hexColor(want)) {
 						t.Fatalf("full %v width %d row %d col %d background = %v, want %s", full, width, y, x, backgrounds[y][x], want)
 					}
