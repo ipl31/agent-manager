@@ -161,11 +161,11 @@ func TestKeyPickerSavesOnlyAChange(t *testing.T) {
 	if result := press(&s, ctx, "down", "d", "esc"); !result.SaveKeys {
 		t.Fatalf("esc = %+v, want the key save", result)
 	}
-	change, ok := s.KeysToSave(ctx.Session, ctx.List)
-	if !ok || !change.SessionChanged || change.ListChanged {
-		t.Fatalf("keys change = %#v, %v; want only the session table", change, ok)
+	change := s.KeysToSave([]keybind.Table{ctx.Session, ctx.List})
+	if len(change) != 1 || change[0].Scope() != keybind.ScopeSession {
+		t.Fatalf("keys change = %#v; want only the session table", change)
 	}
-	if _, ok := s.KeysToSave(change.Session, change.List); ok {
+	if len(s.KeysToSave([]keybind.Table{change[0], ctx.List})) != 0 {
 		t.Fatal("a table the lane already commits was offered again")
 	}
 }
@@ -231,5 +231,16 @@ func TestArrowStepRowStepsThroughAttach(t *testing.T) {
 	}
 	if !slices.Contains(s.ChangedValues(), Value{Key: ArrowStepSetting, Value: "attach"}) {
 		t.Fatalf("a save writes %v, want arrow_step_keys attach", s.ChangedValues())
+	}
+}
+
+// Both tables changed commit list first, whatever order the picker shows.
+func TestKeysToSaveCommitsTheListFirst(t *testing.T) {
+	ctx := testContext()
+	s := openState(ctx)
+	s.Tables = []keybind.Table{ctx.Session.With(keybind.Detach, keybind.Binding{}), ctx.List.With(keybind.Help, keybind.Binding{})}
+	change := s.KeysToSave([]keybind.Table{ctx.Session, ctx.List})
+	if len(change) != 2 || change[0].Scope() != keybind.ScopeList || change[1].Scope() != keybind.ScopeSession {
+		t.Fatalf("keys change = %v, want list then session", change)
 	}
 }

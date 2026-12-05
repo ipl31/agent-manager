@@ -153,12 +153,12 @@ func TestRunKeysCommitsListThenSession(t *testing.T) {
 		}
 		return nil
 	}
-	result, err := RunKeys(KeysRequest{List: keybind.DefaultList(), Session: keybind.DefaultSession(), ListChanged: true, SessionChanged: true}, save)
+	result, err := RunKeys(KeysRequest{Tables: []keybind.Table{keybind.DefaultList(), keybind.DefaultSession()}}, save)
 	if err == nil {
 		t.Fatal("expected the session write to fail")
 	}
-	if !result.ListCommitted || result.SessionCommitted {
-		t.Fatalf("list=%v session=%v, want only the list committed", result.ListCommitted, result.SessionCommitted)
+	if result.Committed != 1 {
+		t.Fatalf("committed %d tables, want only the list", result.Committed)
 	}
 	if len(order) != 2 || order[0] != keybind.ScopeList || order[1] != keybind.ScopeSession {
 		t.Fatalf("write order %v, want list then session", order)
