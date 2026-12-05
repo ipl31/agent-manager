@@ -36,7 +36,8 @@ func SettingSpecs() ([]store.SettingSpec, error) {
 	}
 	// The review table is a JSON object the shell may set as well as the
 	// picker, so it is checked as a whole rather than against Values.
-	return append(out, store.SettingSpec{Key: keybind.ReviewSetting, Default: "{}", Row: "keybindings", Validate: store.CheckReviewKeys}), nil
+	return append(out, store.SettingSpec{Key: keybind.ReviewSetting, Default: "{}", Row: "keybindings", Validate: store.CheckReviewKeys,
+		Takes: "a JSON object of review actions and their keys"}), nil
 }
 
 func (m *Model) openSettings() tea.Cmd {

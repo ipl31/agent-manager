@@ -43,6 +43,7 @@ type settingRecord struct {
 	Values  []string `json:"values,omitempty"`
 	List    bool     `json:"list,omitempty"`
 	Row     string   `json:"row,omitempty"`
+	Takes   string   `json:"takes,omitempty"`
 }
 
 func runSettingsList(out io.Writer, specs settingSpecs, args []string, configDir string) error {
@@ -68,7 +69,7 @@ func runSettingsList(out io.Writer, specs settingSpecs, args []string, configDir
 	for _, spec := range all {
 		records = append(records, settingRecord{
 			Key: spec.Key, Value: effective(spec, stored[spec.Key]), Default: spec.Default,
-			Values: spec.Values, List: spec.List, Row: spec.Row,
+			Values: spec.Values, List: spec.List, Row: spec.Row, Takes: spec.Takes,
 		})
 	}
 	if *asJSON {
@@ -172,6 +173,8 @@ func effective(spec store.SettingSpec, stored string) string {
 
 func (r settingRecord) takes() string {
 	switch {
+	case r.Takes != "":
+		return r.Takes
 	case len(r.Values) == 0:
 		return "any text"
 	case r.List:

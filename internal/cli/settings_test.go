@@ -16,6 +16,7 @@ func sampleSpecs() ([]store.SettingSpec, error) {
 		{Key: "theme", Values: []string{"classic", "nord"}, Default: "classic", Row: "theme"},
 		{Key: "editor", Row: "editor"},
 		{Key: "hidden_tools", Values: []string{"claude", "codex"}, List: true, Row: "CLIs"},
+		{Key: "shaped", Row: "keybindings", Takes: "a JSON object", Validate: func(string) error { return nil }},
 	}, nil
 }
 
@@ -39,10 +40,10 @@ func TestSettingsListNamesEveryKeyWithItsValueRowAndChoices(t *testing.T) {
 		t.Fatalf("settings list: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 3 {
+	if len(lines) != 4 {
 		t.Fatalf("settings list printed %d lines, want one per key:\n%s", len(lines), out.String())
 	}
-	for _, want := range []string{"theme", "nord", "classic, nord", "editor", "any text", "CLIs", "claude, codex"} {
+	for _, want := range []string{"theme", "nord", "classic, nord", "editor", "any text", "CLIs", "claude, codex", "a JSON object"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("settings list lacks %q:\n%s", want, out.String())
 		}
@@ -58,7 +59,7 @@ func TestSettingsListJSONCarriesEveryField(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &records); err != nil {
 		t.Fatalf("settings list --json is not a JSON array: %v\n%s", err, out.String())
 	}
-	if len(records) != 3 || records[0].Key != "theme" || records[0].Value != "classic" || records[0].Default != "classic" ||
+	if len(records) != 4 || records[3].Takes != "a JSON object" || records[0].Key != "theme" || records[0].Value != "classic" || records[0].Default != "classic" ||
 		records[0].Row != "theme" || len(records[0].Values) != 2 || records[2].List != true {
 		t.Fatalf("settings list --json = %+v", records)
 	}
