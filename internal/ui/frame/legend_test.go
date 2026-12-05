@@ -111,3 +111,27 @@ func TestPaintInlineWrapsWithinItsWidth(t *testing.T) {
 		}
 	}
 }
+
+// A pair that names an action is a click on that action wherever it paints,
+// and one with no key paints its label alone and stays clickable.
+func TestPairActionsBecomeActionHits(t *testing.T) {
+	sections := []Section{{Title: "Review", Pairs: [][2]string{{"u", "layout"}, {"", "keys"}, {"q", "close"}}, PairActions: []string{"layout", "help", ""}}}
+	painted := PaintLegend(sections, 200, plainCap(), plainTitle, plainTitle, " · ")
+	text := ansi.Strip(painted.Text)
+	if !strings.Contains(text, "keys") {
+		t.Fatalf("unkeyed pair missing: %q", text)
+	}
+	byAction := map[string]KeyHit{}
+	for _, hit := range painted.Hits {
+		byAction[hit.Action] = hit
+	}
+	if len(painted.Hits) != 3 || byAction["layout"].X1 == 0 || byAction["help"].X1 == 0 || byAction[""].Key.String() != "q" {
+		t.Fatalf("hits = %+v", painted.Hits)
+	}
+	if got := strings.TrimSpace(ansi.Cut(text, byAction["help"].X0, byAction["help"].X1)); got != "keys" {
+		t.Fatalf("help hit covers %q", got)
+	}
+	if moved := painted.Hits.Moved(2, 3); moved[0].Action != painted.Hits[0].Action || moved[0].Y != painted.Hits[0].Y+3 {
+		t.Fatalf("Moved dropped the action: %+v", moved)
+	}
+}

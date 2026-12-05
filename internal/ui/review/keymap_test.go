@@ -66,8 +66,8 @@ func TestEveryNamedKeyIsHandled(t *testing.T) {
 		}
 	}
 	for _, b := range keymap {
-		if result := (&Model{}).run(b.Action, KeyContext{}, 10); b.Action == 0 || !result.Consumed {
-			t.Errorf("binding %v names action %d, which run does not handle", b.Keys, b.Action)
+		if result := (&Model{}).run(b.Action, KeyContext{CodeHeight: 10}); b.Action == "" || !result.Consumed {
+			t.Errorf("binding %v names action %q, which run does not handle", b.Keys, b.Action)
 		}
 		if !named[b.Keys[0]] {
 			t.Errorf("binding %v is in no footer pair", b.Keys)
@@ -168,7 +168,7 @@ func TestHelpRowNamesTheConfiguredKey(t *testing.T) {
 // action, so adding a binding to keymap is all it takes to protect it.
 func TestHelpKeyNeverTakesAKeymapKey(t *testing.T) {
 	for _, b := range keymap {
-		if b.Action == actHelp {
+		if b.Action == keybind.Help {
 			continue
 		}
 		for _, name := range b.Keys {

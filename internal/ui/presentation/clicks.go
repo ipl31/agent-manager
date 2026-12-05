@@ -4,11 +4,13 @@ import tea "github.com/charmbracelet/bubbletea"
 
 // PaintedKey is a key a line painted across columns [X0, X1), which a click
 // there presses. Y is its row offset from the line the caller places it on.
-// Label is the key as the line draws it.
+// Label is the key as the line draws it. Action, when set, is the action a
+// click runs instead of pressing the key.
 type PaintedKey struct {
 	X0, X1 int
 	Y      int
 	Label  string
+	Action string
 }
 
 // Lines records what each line a view paints shows, so a click on a line

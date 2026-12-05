@@ -88,6 +88,7 @@ type clickTarget struct {
 	kind    targetKind
 	x, line int
 	key     string
+	action  string
 }
 
 type targetKind uint8
@@ -107,7 +108,7 @@ func (m *Model) clickTargetAt(msg tea.MouseMsg) (clickTarget, bool) {
 		return clickTarget{}, false
 	}
 	if hit, ok := m.paintedKeyAt(msg.X, msg.Y); ok {
-		return clickTarget{kind: targetKey, x: hit.X0, line: hit.Y, key: hit.Key.String()}, true
+		return clickTarget{kind: targetKey, x: hit.X0, line: hit.Y, key: hit.Key.String(), action: hit.Action}, true
 	}
 	if !m.cardOpen() {
 		return clickTarget{}, false
@@ -129,6 +130,9 @@ func (m *Model) click(msg tea.MouseMsg, target clickTarget) (tea.Model, tea.Cmd)
 	switch target.kind {
 	case targetKey:
 		hit, _ := m.paintedKeyAt(msg.X, msg.Y)
+		if hit.Action != "" {
+			return m.clickAction(hit.Action)
+		}
 		return m.handleKey(hit.Key)
 	case targetBody:
 		col, line, _ := m.layout.card.bodyAt(msg.X, msg.Y)
@@ -139,6 +143,15 @@ func (m *Model) click(msg tea.MouseMsg, target clickTarget) (tea.Model, tea.Cmd)
 		}
 	}
 	return m, nil
+}
+
+// clickAction runs the action a painted control names. Review's controls
+// are the ones that name one; a card open over Review keeps the click.
+func (m *Model) clickAction(action string) (tea.Model, tea.Cmd) {
+	if m.base != baseReview || m.cardOpen() {
+		return m, nil
+	}
+	return m.handleReviewAction(action)
 }
 
 // paintedKeyAt is the painted key pair at x, y. The search field and the

@@ -12,7 +12,7 @@ import (
 func EffectiveHelpBinding(configured keybind.Binding) keybind.Binding {
 	var keys []keybind.Key
 	for _, key := range configured.Keys() {
-		if b, ok := bindingFor(keybind.Normalize(key.Tea())); !ok || b.Action == actHelp {
+		if b, ok := bindingFor(keybind.Normalize(key.Tea())); !ok || b.Action == keybind.Help {
 			keys = append(keys, key)
 		}
 	}
@@ -44,99 +44,107 @@ func (m *Model) Key(msg tea.KeyMsg, ctx KeyContext) KeyResult {
 		return KeyResult{Consumed: true}
 	}
 	key := keybind.Normalize(msg.String())
-	height := ctx.CodeHeight
-	if height < 1 {
-		height = 1
-	}
 	b, ok := bindingFor(msg.String())
-	if !ok || b.Action == actHelp {
+	if !ok || b.Action == keybind.Help {
 		if ctx.HelpKey.Has(key) {
 			return KeyResult{Consumed: true, Navigation: NavigationHelp}
 		}
 		return KeyResult{}
 	}
-	return m.run(b.Action, ctx, height)
+	return m.run(b.Action, ctx)
 }
 
-func (m *Model) run(act action, ctx KeyContext, height int) KeyResult {
+// RunAction runs one of Review's actions by name, as a click on a control
+// that names it does. A draft or a send prompt keeps the input, as it keeps
+// the keys.
+func (m *Model) RunAction(name string, ctx KeyContext) KeyResult {
+	if m.paused() {
+		return KeyResult{Consumed: true}
+	}
+	m.notice = ""
+	return m.run(name, ctx)
+}
+
+func (m *Model) run(name string, ctx KeyContext) KeyResult {
+	height := max(ctx.CodeHeight, 1)
 	result := KeyResult{Consumed: true}
-	switch act {
-	case actClose:
+	switch name {
+	case keybind.ReviewClose:
 		result.Navigation = NavigationExit
-	case actHelp:
+	case keybind.Help:
 		result.Navigation = NavigationHelp
-	case actLineUp:
+	case keybind.ReviewLineUp:
 		m.MoveCursor(-1, height)
-	case actLineDown:
+	case keybind.ReviewLineDown:
 		m.MoveCursor(1, height)
-	case actHalfDown:
+	case keybind.ReviewHalfDown:
 		m.MoveCursor(height/2, height)
-	case actHalfUp:
+	case keybind.ReviewHalfUp:
 		m.MoveCursor(-height/2, height)
-	case actPageUp:
+	case keybind.ReviewPageUp:
 		m.MoveCursor(-height, height)
-	case actPageDown:
+	case keybind.ReviewPageDown:
 		m.MoveCursor(height, height)
-	case actTop:
+	case keybind.ReviewTop:
 		m.First()
-	case actBottom:
+	case keybind.ReviewBottom:
 		m.Last(height)
-	case actNextFile:
+	case keybind.ReviewNextFile:
 		result.Requests = m.SwitchFile(1)
-	case actPrevFile:
+	case keybind.ReviewPrevFile:
 		result.Requests = m.SwitchFile(-1)
-	case actNextChange:
+	case keybind.ReviewNextChange:
 		m.JumpChange(1, height)
-	case actPrevChange:
+	case keybind.ReviewPrevChange:
 		m.JumpChange(-1, height)
-	case actScope:
+	case keybind.ReviewScope:
 		if request, ok := m.CycleScope(); ok {
 			result.Requests.Load = &request
 			result.Requests.StartupTick = true
 		}
-	case actRepo:
+	case keybind.ReviewRepo:
 		result.Navigation = NavigationRepoPicker
-	case actBranch:
+	case keybind.ReviewBranch:
 		result.Navigation = NavigationBranchPicker
-	case actTarget:
+	case keybind.ReviewTarget:
 		result.Navigation = NavigationBasePicker
-	case actCommitPicker:
+	case keybind.ReviewCommitPicker:
 		result.Navigation = NavigationCommitPicker
-	case actOlderCommit:
+	case keybind.ReviewOlderCommit:
 		result.Requests = m.stepCommit(1)
-	case actNewerCommit:
+	case keybind.ReviewNewerCommit:
 		result.Requests = m.stepCommit(-1)
-	case actOldestCommit:
+	case keybind.ReviewOldestCommit:
 		result.Requests = m.stepCommit(len(m.commits))
-	case actNewestCommit:
+	case keybind.ReviewNewestCommit:
 		result.Requests = m.stepCommit(-len(m.commits))
-	case actLayout:
+	case keybind.ReviewLayout:
 		m.ToggleSideBySide(height)
-	case actCodeOnly:
+	case keybind.ReviewCodeOnly:
 		result.Requests = m.ToggleCodeOnly()
-	case actReviewed:
+	case keybind.ReviewReviewed:
 		if !ctx.PersistenceAvailable {
 			result.Error = "review state is unavailable"
 		} else {
 			result.Requests = m.ToggleReviewed()
 		}
-	case actMarkAll:
+	case keybind.ReviewMarkAll:
 		if !ctx.PersistenceAvailable {
 			result.Error = "review state is unavailable"
 		} else {
 			result.Requests = m.MarkAll()
 		}
-	case actComment:
+	case keybind.ReviewComment:
 		m.OpenAnnotation()
-	case actDiscard:
+	case keybind.ReviewDiscard:
 		result.Requests, result.Error = m.DiscardOrToggle(ctx.PersistenceAvailable)
-	case actSend:
+	case keybind.ReviewSend:
 		if m.DraftCount() == 0 {
 			result.Error = "no comments to send - press c on a line first"
 		} else {
 			m.sendConfirm = true
 		}
-	case actOpenFile:
+	case keybind.ReviewOpenFile:
 		result.Requests.FileCheck = m.OpenFileRequest()
 	default:
 		result.Consumed = false

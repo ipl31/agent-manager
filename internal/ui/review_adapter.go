@@ -292,13 +292,23 @@ func (m *Model) handleReviewPreferences(msg uireviewsource.PreferencesMsg) (tea.
 }
 
 func (m *Model) handleDiffKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	return m.runReviewInput(func(ctx uireview.KeyContext) uireview.KeyResult { return m.review.Key(msg, ctx) })
+}
+
+// handleReviewAction runs a Review action a click named, through the same
+// path a key takes.
+func (m *Model) handleReviewAction(action string) (tea.Model, tea.Cmd) {
+	return m.runReviewInput(func(ctx uireview.KeyContext) uireview.KeyResult { return m.review.RunAction(action, ctx) })
+}
+
+func (m *Model) runReviewInput(run func(uireview.KeyContext) uireview.KeyResult) (tea.Model, tea.Cmd) {
 	ctx := uireview.KeyContext{CodeHeight: m.diffCodeHeight(), PersistenceAvailable: m.services.store != nil, HelpKey: m.services.listKeys.Binding(keybind.Help)}
 	if sess, ok := m.diffSession(); ok && m.isShell(sess.Tool) {
 		ctx.IsShell = true
 		ctx.SendError = uisession.ShellPromptHint(sess.Name)
 	}
 	scope := m.review.Scope()
-	result := m.review.Key(msg, ctx)
+	result := run(ctx)
 	m.saveReviewScope(scope)
 	if result.Error != "" {
 		m.reportErr(result.Error)
