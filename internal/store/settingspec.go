@@ -20,6 +20,8 @@ type SettingSpec struct {
 	// Validate checks a value whose shape Values cannot list. It replaces
 	// the Values check when set.
 	Validate func(string) error
+	// Takes says in words what Validate accepts, for the shell's listing.
+	Takes string
 }
 
 // Check reports whether value is one the key takes. A key with no Values
