@@ -391,7 +391,7 @@ func (m *Model) enterFocus(sess store.Session) tea.Cmd {
 	m.clearSurfaces()
 	m.push(newFocusSurface(m))
 	if m.prefs.fullLayout {
-		m.layout.panes.PinFullFocus(paneSizing{m}, sess.ID, m.layout.width, m.listBodyHeight())
+		m.pinFullFocus(sess.ID)
 	}
 	m.focus.runtime.Retry()
 	m.watchSelection()
@@ -458,10 +458,10 @@ func (m *Model) viewFullFocusFrame() string {
 	}
 	frame = append(frame, uitheme.Paint(uitheme.Hrule(m.layout.width), m.layout.width, uitheme.BackdropHex()))
 	frame = append(frame, uitheme.Paint(m.focusFactsLine(m.layout.width), m.layout.width, uitheme.BackdropHex()))
-	frame = append(frame, uitheme.Paint(m.focusEdge(m.layout.width), m.layout.width, uitheme.BackdropHex()))
 	paneRows := m.previewLines(m.layout.width, bodyHeight, strings.Repeat(" ", contentGutter))
+	frame = append(frame, uitheme.Paint(m.focusEdge(m.layout.width, m.chrome().TopRightGlyph), m.layout.width, uitheme.BackdropHex()))
 	frame = append(frame, paintContent(paneRows, m.layout.width, bodyHeight, uitheme.BackdropHex())...)
-	frame = append(frame, uitheme.Paint(m.focusEdge(m.layout.width), m.layout.width, uitheme.BackdropHex()))
+	frame = append(frame, uitheme.Paint(m.focusEdge(m.layout.width, m.chrome().BottomRightGlyph), m.layout.width, uitheme.BackdropHex()))
 	m.placeKeys(footer.Hits, 0, len(frame))
 	for _, line := range uitheme.SplitLines(footer.Text) {
 		frame = append(frame, uitheme.Paint(line, m.layout.width, uitheme.BackdropHex()))
@@ -506,8 +506,11 @@ func (focusFactsHost) StatusColor(value string) string { return string(statusCol
 
 // focusEdge is the hairline holding the full screen pane off what sits above
 // and below it, in the pane's own tone once it has a box to trace.
-func (m *Model) focusEdge(width int) string {
-	return uifocus.Edge(width, m.focus.pane.FrameBox().Valid)
+func (m *Model) focusEdge(width int, corner string) string {
+	if m.focus.pane.FrameBox().Valid {
+		return focusRightEdge(uifocus.Edge(width, true), width, corner)
+	}
+	return uifocus.Edge(width, false)
 }
 
 // focusTopRule is the hairline that caps the focused pane in the split,

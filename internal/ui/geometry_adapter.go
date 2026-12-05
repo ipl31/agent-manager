@@ -159,12 +159,17 @@ func (m *Model) routeResizeMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	m.resizeSessions()
 	if m.fullFocus() {
 		if sess, ok := m.selected(); ok {
-			m.layout.panes.PinFullFocus(paneSizing{m}, sess.ID, m.layout.width, m.listBodyHeight())
+			m.pinFullFocus(sess.ID)
 		}
 	}
 	m.syncFormFieldWidths()
 	m.syncForkFieldWidth()
 	return routed(m, nil)
+}
+
+func (m *Model) pinFullFocus(id string) {
+	width, height := m.paneTargetSize()
+	m.layout.panes.PinFullFocus(paneSizing{m}, id, width, height)
 }
 
 func (m *Model) applyGeometryEffect(result uigeometrypanes.Result, err error) {

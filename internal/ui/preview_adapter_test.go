@@ -1,7 +1,7 @@
 package ui
 
 import (
-	uistartup "github.com/YoanWai/agent-manager/internal/ui/startup"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +11,8 @@ import (
 	uifocus "github.com/YoanWai/agent-manager/internal/ui/focus"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	uicapture "github.com/YoanWai/agent-manager/internal/ui/preview/capture"
+	uistartup "github.com/YoanWai/agent-manager/internal/ui/startup"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
@@ -314,13 +316,73 @@ func TestPreviewBottomAlignsCompactPane(t *testing.T) {
 	m.push(newFocusSurface(m))
 	m.focus.pane.Enter(uifocus.EnterContext{SessionID: "boot"})
 	lines := strings.Split(previewText(m), "\n")
-	if strings.TrimSpace(lines[10]) != "todo" || strings.TrimSpace(lines[11]) != "composer" {
+	if strings.TrimSpace(strings.TrimSuffix(lines[10], "│")) != "todo" ||
+		strings.TrimSpace(strings.TrimSuffix(lines[11], "│")) != "composer" {
 		t.Fatalf("compact pane was not bottom aligned: %q", lines)
 	}
 	wantY := m.listChromeRows() + 10
 	box := m.focus.pane.FrameBox()
 	if !box.Valid || box.Y != wantY || box.Height != 2 {
 		t.Fatalf("pane box = %+v, want two rows starting at %d", box, wantY)
+	}
+}
+
+func TestFocusRightBorderStaysOutsidePaneGeometry(t *testing.T) {
+	for _, layout := range []struct {
+		name   string
+		full   bool
+		glyphs presentation.GlyphMode
+	}{
+		{"split", false, presentation.GlyphModeAdvanced},
+		{"full screen", true, presentation.GlyphModeBasic},
+	} {
+		t.Run(layout.name, func(t *testing.T) {
+			m := previewModel(status.Idle, "")
+			m.prefs.fullLayout, m.prefs.glyphMode = layout.full, layout.glyphs
+			m.push(newFocusSurface(m))
+			m.focus.pane.Enter(uifocus.EnterContext{SessionID: "boot"})
+			right := m.layout.width - 1
+			paneWidth := right - m.focusPaneOriginX()
+			m.workspace.preview = strings.Repeat("x", paneWidth-1) + "z!"
+			setFocusPaneFacts(m, "boot", true, false, true, 0, paneCursor{x: paneWidth - 1, ok: true, positionOK: true})
+
+			lines := strings.Split(ansi.Strip(preparedView(m)), "\n")
+			box := m.focus.pane.FrameBox()
+			if !box.Valid || box.X+box.Width != right || box.Width != paneWidth {
+				t.Fatalf("pane box = %+v, want %d columns ending before column %d", box, paneWidth, right)
+			}
+			if width, _ := m.paneTargetSize(); width != box.Width {
+				t.Fatalf("tmux target width = %d, rendered pane width = %d", width, box.Width)
+			}
+			last := m.listChromeRows() + m.listBodyHeight()
+			for row, suffix := range map[int]string{
+				last - 1: "z│",
+				last:     m.chrome().BottomRightGlyph,
+			} {
+				if line := lines[row]; ansi.StringWidth(line) != m.layout.width || !strings.HasSuffix(line, suffix) {
+					t.Errorf("frame row %d = %q, want %d columns ending in %q", row, line, m.layout.width, suffix)
+				}
+			}
+			top := m.listChromeRows() - 1
+			if !layout.full {
+				top += 4 // The split's detail head occupies three rows above the separator.
+			}
+			if line := lines[top]; ansi.StringWidth(line) != m.layout.width || !strings.HasSuffix(line, m.chrome().TopRightGlyph) {
+				t.Errorf("focus top rule = %q, want right corner at column %d", line, right)
+			}
+			if col, row, ok := m.focusCursorAnchor(); !ok || col != right || row != box.Y+1 {
+				t.Errorf("cursor anchor = (%d, %d, %v), want (%d, %d, true)", col, row, ok, right, box.Y+1)
+			}
+			click := tea.MouseMsg{X: right, Y: box.Y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft, Alt: true}
+			ctx := uifocus.MouseContext{SessionID: "boot", Rows: box.Height}
+			if got := m.focus.pane.Mouse(click, ctx).SendReport; got != "" {
+				t.Errorf("border click was forwarded to tmux: %q", got)
+			}
+			click.X--
+			if got, want := m.focus.pane.Mouse(click, ctx).SendReport, fmt.Sprintf("\x1b[<0;%d;1M", paneWidth); got != want {
+				t.Errorf("click on the last pane column = %q, want %q", got, want)
+			}
+		})
 	}
 }
 

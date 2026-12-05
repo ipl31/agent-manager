@@ -61,7 +61,7 @@ func TestLayoutPaneSizeFollowsThePreview(t *testing.T) {
 	}
 	full := testLayout()
 	full.FullLayout = true
-	if w, h := full.PaneSize(DefaultSplitRatio); w != 100 || h != full.RestingBodyHeight() {
-		t.Fatalf("full layout pane = %d,%d, want the whole body", w, h)
+	if w, h := full.PaneSize(DefaultSplitRatio); w != 99 || h != full.RestingBodyHeight() {
+		t.Fatalf("full layout pane = %d,%d, want the body with room for the right edge", w, h)
 	}
 }

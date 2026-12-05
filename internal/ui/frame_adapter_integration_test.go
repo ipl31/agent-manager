@@ -241,8 +241,8 @@ func TestFullLayoutFooterOffersNoLayoutKey(t *testing.T) {
 }
 
 // In the full screen layout, right opens the selected session as a full
-// width focus: the pane grows to the whole terminal body and the frame
-// paints it edge to edge, with the list hidden behind it.
+// width focus: the pane grows to the terminal body inside the focus border,
+// with the list hidden behind it.
 func TestFullLayoutRightOpensFullWidthFocus(t *testing.T) {
 	t.Parallel()
 	m := buildModel(t)
@@ -257,7 +257,7 @@ func TestFullLayoutRightOpensFullWidthFocus(t *testing.T) {
 		t.Fatalf("right did not focus, screen = %v, err = %q", m.screenID(), m.errBar.text)
 	}
 	sess := railSelectedSession(m)
-	want := [2]int{m.layout.width, m.listBodyHeight()}
+	want := [2]int{m.layout.width - 1, m.listBodyHeight()}
 	if got := m.layout.panes.LastSizes[sess.ID]; got != want {
 		t.Fatalf("focused pane pinned to %v, want %v", got, want)
 	}
@@ -278,8 +278,8 @@ func TestFullLayoutRightOpensFullWidthFocus(t *testing.T) {
 		t.Fatalf("the focus rule should name the session %q:\n%s", sess.Name, frame)
 	}
 	box := m.focus.pane.FrameBox()
-	if !box.Valid || box.X != 0 || box.Width != m.layout.width {
-		t.Fatalf("pane box = %+v, want the whole width at column 0", box)
+	if !box.Valid || box.X != 0 || box.Width != want[0] {
+		t.Fatalf("pane box = %+v, want %d columns starting at column 0", box, want[0])
 	}
 	wantPaneY := m.listChromeRows() + m.listBodyHeight() - 1
 	if box.Y != wantPaneY {
@@ -387,8 +387,7 @@ func TestFullRowWorkingWithoutPaneLineAnimatesLoader(t *testing.T) {
 	}
 }
 
-// The full screen layout pins sessions to the whole terminal body; the
-// split pins them to the preview panel's box.
+// Both layouts leave one column for the focus frame's right edge.
 func TestPaneTargetSizeFollowsLayout(t *testing.T) {
 	m := shotModel()
 	splitW, splitH := m.paneTargetSize()
@@ -397,8 +396,8 @@ func TestPaneTargetSizeFollowsLayout(t *testing.T) {
 	}
 	m.prefs.fullLayout = true
 	fullW, fullH := m.paneTargetSize()
-	if fullW != m.layout.width {
-		t.Fatalf("full layout target width = %d, want the terminal's %d", fullW, m.layout.width)
+	if fullW != m.layout.width-1 {
+		t.Fatalf("full layout target width = %d, want %d inside the right edge", fullW, m.layout.width-1)
 	}
 	if fullH != m.listBodyHeight() {
 		t.Fatalf("full layout target height = %d, want the body's %d", fullH, m.listBodyHeight())
@@ -520,8 +519,8 @@ func TestFullFocusRuleNamesTheSession(t *testing.T) {
 	if got := rows[head+1]; !strings.Contains(got, "add-rate-limiting") {
 		t.Fatalf("row %d should carry the facts, got:\n%s", head+1, got)
 	}
-	if got := rows[head+2]; !isRule(got) {
-		t.Fatalf("row %d should be the rule under the facts, got:\n%s", head+2, got)
+	if rule, corner := strings.CutSuffix(rows[head+2], m.chrome().TopRightGlyph); !corner || !isRule(rule) {
+		t.Fatalf("row %d should be the rule under the facts with a right corner, got:\n%s", head+2, rows[head+2])
 	}
 
 	narrow := ansi.Strip(m.focusFactsLine(52))

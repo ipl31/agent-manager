@@ -55,17 +55,19 @@ func (l Layout) SplitWidths(ratio float64) (int, int) {
 	return Widths(ratio, l.Width)
 }
 
-// PreviewWidth is the sidebar's inner content width: the columns the pane
-// preview can actually show.
+// PaneContentWidth leaves the last column for the focus frame's right edge.
+func PaneContentWidth(width int) int { return max(width-1, 0) }
+
+// PreviewWidth reserves the edge even outside focus so entering focus does
+// not reflow the running pane.
 func (l Layout) PreviewWidth(ratio float64) int {
-	_, right := l.SplitWidths(ratio)
-	return max(right-2, 1)
+	return max(PaneContentWidth(l.previewColumnWidth(ratio)), 1)
 }
 
 // PreviewHeight is the rows of session pane content the preview shows with
 // nothing transient over it, which is what tmux is pinned to.
 func (l Layout) PreviewHeight(ratio float64) int {
-	inner := max(l.PreviewWidth(ratio)-2*Gutter, 1)
+	inner := max(l.previewColumnWidth(ratio)-2*Gutter, 1)
 	if l.Height < 1 {
 		return 1
 	}
@@ -79,12 +81,16 @@ func (l Layout) PreviewHeight(ratio float64) int {
 	return rest
 }
 
+func (l Layout) previewColumnWidth(ratio float64) int {
+	_, right := l.SplitWidths(ratio)
+	return right - 2
+}
+
 // PaneSize is the tmux window size sessions are pinned to: the preview panel's
-// box in the split, the whole terminal body in the full screen layout, which
-// paints captures across the full width.
+// box in the split or the body inside the full screen focus frame.
 func (l Layout) PaneSize(ratio float64) (int, int) {
 	if l.FullLayout {
-		return max(l.Width, 1), l.RestingBodyHeight()
+		return max(PaneContentWidth(l.Width), 1), l.RestingBodyHeight()
 	}
 	return l.PreviewWidth(ratio), l.PreviewHeight(ratio)
 }

@@ -13,6 +13,7 @@ import (
 	uifocus "github.com/YoanWai/agent-manager/internal/ui/focus"
 	focusruntime "github.com/YoanWai/agent-manager/internal/ui/focus/runtime"
 	uiframe "github.com/YoanWai/agent-manager/internal/ui/frame"
+	uigeometry "github.com/YoanWai/agent-manager/internal/ui/geometry"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	uipreview "github.com/YoanWai/agent-manager/internal/ui/preview"
 	uicapture "github.com/YoanWai/agent-manager/internal/ui/preview/capture"
@@ -173,11 +174,15 @@ func (m *Model) contentLines(width, height int) []contentLine {
 			body = append(body, ours(uitheme.SplitLines(m.viewGroupAgents(group, inner, rest)))...)
 		} else {
 			separator := contentLine{Rule: true}
+			preview := m.previewLines(width, rest, gutter, m.listChromeRows()+len(body)+1)
 			if m.focused() {
 				separator = contentLine{Text: focusTopRule(width, m.services.keys), Raw: true}
+				if m.focus.pane.FrameBox().Valid {
+					separator.Text = focusRightEdge(separator.Text, width, m.chrome().TopRightGlyph)
+				}
 			}
 			body = append(body, separator)
-			body = append(body, m.previewLines(width, rest, gutter, m.listChromeRows()+len(body))...)
+			body = append(body, preview...)
 		}
 	}
 	for len(body) < height {
@@ -223,13 +228,18 @@ func (m *Model) previewLines(width, height int, gutter string, frameOrigin ...in
 	}
 	rows := []string(nil)
 	if m.focused() {
+		paneWidth := uigeometry.PaneContentWidth(width)
+		if paneWidth == 0 {
+			m.focus.pane.PrepareFrame(uifocus.FrameContext{})
+			return m.emptyPreview(width, gutter, loader)
+		}
 		originY := m.listChromeRows()
 		if len(frameOrigin) > 0 {
 			originY = frameOrigin[0]
 		}
 		rendered := m.focus.pane.PrepareFrame(uifocus.FrameContext{
 			Preview:        m.workspace.preview,
-			Width:          width,
+			Width:          paneWidth,
 			Height:         height,
 			OriginX:        m.focusPaneOriginX(),
 			OriginY:        originY,
@@ -243,13 +253,10 @@ func (m *Model) previewLines(width, height int, gutter string, frameOrigin ...in
 		}
 		rows = make([]string, 0, height)
 		for range rendered.TopPadding {
-			rows = append(rows, "")
+			rows = append(rows, focusRightEdge("", width, "│"))
 		}
-		for i, line := range rendered.Rows {
-			if replaced := loaderRow(rendered.TopPadding + i); replaced != "" {
-				line = replaced
-			}
-			rows = append(rows, uipreview.Line(line, width))
+		for _, line := range rendered.Rows {
+			rows = append(rows, focusRightEdge(uipreview.Line(line, paneWidth), width, "│"))
 		}
 	} else {
 		rows = uipreview.Rows(m.workspace.preview, height, width, m.paneCaretRow(), loaderRow)
@@ -265,6 +272,10 @@ func (m *Model) previewLines(width, height int, gutter string, frameOrigin ...in
 		return m.emptyPreview(width, gutter, loader)
 	}
 	return previewContent(rows, height)
+}
+
+func focusRightEdge(line string, width int, glyph string) string {
+	return uitheme.Plain(line, uigeometry.PaneContentWidth(width)) + uitheme.FocusEdgeStyle().Render(glyph)
 }
 
 // emptyPreview is the column a pane with no capture leaves: the startup

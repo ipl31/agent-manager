@@ -476,7 +476,7 @@ func (m *Model) viewListFrame() string {
 	)...)
 	bottom := m.boundedRuleRow(leftWidth+1, m.layout.width, "▄")
 	if m.focused() && m.focus.pane.FrameBox().Valid {
-		bottom = m.focusBottomRule(leftWidth+1, m.layout.width)
+		bottom = focusRightEdge(m.focusBottomRule(leftWidth+1, m.layout.width), m.layout.width, m.chrome().BottomRightGlyph)
 	}
 	frame = append(frame, bottom)
 	m.placeListFooter(footer, len(frame))
