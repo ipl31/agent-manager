@@ -60,10 +60,7 @@ func (m *Model) prepareReviewLayout() {
 		return
 	}
 	footer := m.viewDiffFooter()
-	bodyHeight := m.layout.height - 4 - lipgloss.Height(footer)
-	if bodyHeight < 5 {
-		bodyHeight = 5
-	}
+	bodyHeight := max(3, m.layout.height-4-lipgloss.Height(footer))
 	_, codeWidth := m.diffPaneWidths()
 	width, height := codeWidth-2*contentGutter, bodyHeight-2
 	if width < 1 {
@@ -86,10 +83,7 @@ func (m *Model) reviewSpinnerLine(label string) string {
 func (m *Model) viewDiffFull() string {
 	sess, _ := m.diffSession()
 	footer := m.diffFooter()
-	bodyHeight := m.layout.height - 4 - lipgloss.Height(footer.Text)
-	if bodyHeight < 5 {
-		bodyHeight = 5
-	}
+	bodyHeight := max(3, m.layout.height-4-lipgloss.Height(footer.Text))
 
 	// Two columns go to the seam and the fill's bleed edge between the
 	// two surfaces.
@@ -218,17 +212,54 @@ func (m *Model) viewDiffStatus() string {
 func (m *Model) viewDiffFooter() string { return m.diffFooter().Text }
 
 func (m *Model) diffFooter() legend {
+	footer, _ := m.renderDiffFooter()
+	return footer
+}
+
+func (m *Model) renderDiffFooter() (legend, int) {
 	var sections []legendSection
+	count := 0
 	for _, section := range m.review.Legend(m.prefs.glyphMode) {
 		sections = append(sections, legendSection{Title: section.Title, Quiet: section.Quiet, Pairs: section.Pairs, PairActions: section.Actions})
+		count += len(section.Pairs)
 	}
-	footer := paintLegend(sections, m.layout.width, m.prefs.glyphMode)
-	actions := 0
+	width := m.layout.width
+	mode := m.prefs.glyphMode
+	rows := min(max(uiframe.MaxRows, m.layout.height/4), max(2, m.layout.height-7))
+	footer := paintLegend(sections, width, mode)
+	if len(sections) < 2 || len(footer.Hits) == count && lipgloss.Height(footer.Text) <= rows {
+		return footer, 0
+	}
+	cap := uiframe.LiveCap(mode)
+	footer = uiframe.PaintNarrowLegend(sections, width, cap, uiframe.Worded, rows)
+	if len(footer.Hits) == count {
+		return footer, 0
+	}
+
+	// Keep one row for the page control so the remaining actions are reachable
+	// even if their keys are off. The compact pages keep the action names visible.
+	var page legendSection
 	for _, section := range sections {
-		actions += len(section.Pairs)
+		page.Pairs = append(page.Pairs, section.Pairs...)
+		page.PairActions = append(page.PairActions, section.PairActions...)
 	}
-	if len(footer.Hits) < actions {
-		return uiframe.PaintNarrowLegend(sections, m.layout.width, uiframe.LiveCap(m.prefs.glyphMode), uiframe.Worded, max(uiframe.MaxRows, m.layout.height/4))
+	start := m.layout.reviewFooterStart
+	if start >= len(page.Pairs) {
+		start = 0
 	}
-	return footer
+	page.Pairs, page.PairActions = page.Pairs[start:], page.PairActions[start:]
+	footer = uiframe.PaintUntitledLegend([]legendSection{page}, width, cap, uiframe.Worded, rows-1)
+	next := start + len(footer.Hits)
+	button := "more actions"
+	if next >= count {
+		button = "first actions"
+		next = 0
+	}
+	nav := uiframe.PaintUntitledLegend([]legendSection{{
+		Pairs:       [][2]string{{uireview.MoreActionsKey, button}},
+		PairActions: []string{uireview.MoreActions},
+	}}, width, cap, uiframe.Worded, 1)
+	footer.Hits = append(footer.Hits, nav.Hits.Moved(0, lipgloss.Height(footer.Text))...)
+	footer.Text += "\n" + nav.Text
+	return footer, next
 }

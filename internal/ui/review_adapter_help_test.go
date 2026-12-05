@@ -6,6 +6,7 @@ import (
 
 	"github.com/YoanWai/agent-manager/internal/keybind"
 	uihelp "github.com/YoanWai/agent-manager/internal/ui/help"
+	uireview "github.com/YoanWai/agent-manager/internal/ui/review"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -84,4 +85,57 @@ func TestRemappedReviewLayoutUsesTheSameKeyboardAndMouseAction(t *testing.T) {
 	if m.review.Snapshot().SideBySide != before {
 		t.Fatal("click did not switch layout back")
 	}
+}
+
+func TestCompactReviewPagesReachDisabledActions(t *testing.T) {
+	m := reviewModel(t)
+	m.layout.width, m.layout.height = 40, 12
+	keys := m.review.KeyBindings().
+		With(keybind.Help, keybind.Binding{}).
+		With(keybind.ReviewOpenFile, keybind.Binding{}).
+		With(keybind.ReviewClose, keybind.Binding{})
+	m.review.SetKeyBindings(keys)
+	unseen := map[string]bool{keybind.Help: true, keybind.ReviewOpenFile: true, keybind.ReviewClose: true}
+	openedHelp := false
+	for page := 0; page < 32; page++ {
+		frame := preparedView(m)
+		var pager, help keyHit
+		for _, hit := range m.layout.keyHits {
+			if hit.Y == 0 {
+				continue
+			}
+			delete(unseen, hit.Action)
+			if hit.Action == keybind.Help {
+				help = hit
+			}
+			if hit.Action == uireview.MoreActions {
+				pager = hit
+			}
+		}
+		if pager.Action == "" {
+			t.Fatalf("no pager target in page %d:\n%s", page, frame)
+		}
+		if help.Action != "" && !openedHelp {
+			m = leftClick(m, help.X0, help.Y)
+			if !m.helpOpen() {
+				t.Fatal("disabled Help did not open from the footer page")
+			}
+			openedHelp = true
+			m.handleKey(namedKey(tea.KeyEsc))
+			preparedView(m)
+		}
+		if openedHelp && len(unseen) == 0 {
+			return
+		}
+		if page == 0 {
+			start := m.layout.reviewFooterStart
+			m.handleDiffKey(tea.KeyMsg{Type: tea.KeyRight, Alt: true})
+			if m.layout.reviewFooterStart == start {
+				t.Fatal("Alt+Right did not advance the footer")
+			}
+		} else {
+			m = leftClick(m, pager.X0, pager.Y)
+		}
+	}
+	t.Fatalf("unreachable review actions: %v", unseen)
 }

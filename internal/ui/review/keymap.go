@@ -102,6 +102,18 @@ func (m *Model) keyLabel(action, separator string, mode presentation.GlyphMode) 
 	return keys
 }
 
+const MoreActionsKey = "alt+right"
+
+const MoreActions = "more_actions"
+
+func (m *Model) controlHint(action string, mode presentation.GlyphMode, keyboard, mouse string) string {
+	keys := m.keys.Binding(action).Keys()
+	if len(keys) == 0 {
+		return mouse
+	}
+	return keybind.Keys(keys[0]).Text("", mode.Effective() == presentation.GlyphModeAdvanced) + keyboard
+}
+
 func (m *Model) HelpRows(mode presentation.GlyphMode) [][2]string {
 	var rows [][2]string
 	for _, action := range m.keys.Actions() {
@@ -111,5 +123,5 @@ func (m *Model) HelpRows(mode presentation.GlyphMode) [][2]string {
 		}
 		rows = append(rows, [2]string{key, action.Does})
 	}
-	return rows
+	return append(rows, [2]string{MoreActionsKey, "show the next page of footer actions when the footer is full"})
 }

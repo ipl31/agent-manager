@@ -138,7 +138,7 @@ func (r renderer) emptyText() string {
 	}
 	if len(m.set.Files) == 0 {
 		return r.s.Muted.Render(fmt.Sprintf("%s no changes (%s)", r.g.DiffCleanGlyph, m.scope)) + "\n" +
-			r.s.Subtle.Render("s cycles scope")
+			r.s.Subtle.Render(m.controlHint(keybind.ReviewScope, r.mode, " cycles scope", "click scope"))
 	}
 	return ""
 }
@@ -147,7 +147,7 @@ func (r renderer) emptyText() string {
 // filter leaves nothing to show. It has to fit the narrow file rail.
 func (r renderer) allHiddenNote() string {
 	return r.s.Muted.Render("(no code files)") + "\n" +
-		r.s.Subtle.Render("f shows the rest")
+		r.s.Subtle.Render(r.m.controlHint(keybind.ReviewCodeOnly, r.mode, " shows the rest", "click all files"))
 }
 
 func (r renderer) bodyNote(fd *diff.FileDiff) string {

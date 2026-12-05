@@ -16,6 +16,7 @@ const (
 	// the file is read once and a key changed since is never overwritten.
 	configImportSetting      = "config_import"
 	configImportErrorSetting = "config_import_error"
+	reviewHelpSeedSetting    = "review_help_seeded"
 )
 
 func keysSetting(scope string) string {
@@ -46,6 +47,76 @@ func (s *Store) ReviewKeys() (keybind.Table, error) {
 		return keybind.Table{}, err
 	}
 	return parseReviewKeys(raw, false)
+}
+
+// seedReviewHelp carries the list Help keys that the old Review accepted
+// into its independent scope. The marker also records profiles whose Help
+// already matched the default, so later list edits cannot change Review.
+func (s *Store) seedReviewHelp() error {
+	seeded, err := s.Setting(reviewHelpSeedSetting)
+	if err != nil || seeded != "" {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	claim, err := tx.Exec("INSERT INTO settings (key, value) VALUES (?, 'done') ON CONFLICT(key) DO NOTHING", reviewHelpSeedSetting)
+	if err != nil {
+		return err
+	}
+	if n, err := claim.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+
+	var hasReview bool
+	var raw string
+	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?),
+  COALESCE((SELECT value FROM settings WHERE key = ?), '')`, keybind.ReviewSetting, keysSetting(keybind.ScopeList)).Scan(&hasReview, &raw)
+	if err != nil {
+		return err
+	}
+	if !hasReview && raw != "" {
+		binding, err := legacyReviewHelp(raw)
+		if err != nil {
+			// Keep the store accessible so the invalid list table can be repaired.
+			return nil
+		}
+		if !sameKeys(binding, keybind.DefaultReview().Binding(keybind.Help)) {
+			encoded, err := json.Marshal(map[string][]string{keybind.Help: keySpecs(binding)})
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec("INSERT INTO settings (key, value) VALUES (?, ?)", keybind.ReviewSetting, string(encoded)); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+func legacyReviewHelp(raw string) (keybind.Binding, error) {
+	var stored map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return keybind.Binding{}, err
+	}
+	written, err := knownKeys(keybind.DefaultList(), stored)
+	if err != nil {
+		return keybind.Binding{}, err
+	}
+	list, err := keybind.ListTable(written)
+	if err != nil {
+		return keybind.Binding{}, err
+	}
+	review := keybind.DefaultReview()
+	var effective []keybind.Key
+	for _, key := range list.Binding(keybind.Help).Keys() {
+		if owner, taken := review.ActionFor(key.Tea()); !taken || owner == keybind.Help {
+			effective = append(effective, key)
+		}
+	}
+	return keybind.Keys(effective...), nil
 }
 
 // CheckReviewKeys validates the table supplied by the settings command.

@@ -268,6 +268,7 @@ func (m *Model) openDiffWithReader(reader uireviewsource.Preferences) tea.Cmd {
 	m.reviewNav.Set(uireviewsource.Return{Kind: uireviewsource.ReturnList})
 	m.clearSurfaces()
 	m.base = baseReview
+	m.layout.reviewFooterStart = 0
 	m.clearErr()
 	target := uireviewsource.Target(sess)
 	target.Cwd = m.sessionDir(sess)
@@ -324,6 +325,8 @@ func (m *Model) runReviewInput(run func(uireview.KeyContext) uireview.KeyResult)
 		navigation = m.openBasePick()
 	case uireview.NavigationCommitPicker:
 		m.openCommitPick()
+	case uireview.NavigationMoreActions:
+		_, m.layout.reviewFooterStart = m.renderDiffFooter()
 	}
 	return m, tea.Batch(navigation, m.reviewCommands(result.Requests))
 }

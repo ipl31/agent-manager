@@ -59,6 +59,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := store.seedReviewHelp(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return store, nil
 }
 

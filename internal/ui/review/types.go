@@ -334,6 +334,7 @@ const (
 	NavigationBranchPicker
 	NavigationBasePicker
 	NavigationCommitPicker
+	NavigationMoreActions
 	NavigationOpenEditor
 )
 

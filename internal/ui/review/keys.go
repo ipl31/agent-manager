@@ -31,8 +31,11 @@ func (m *Model) Key(msg tea.KeyMsg, ctx KeyContext) KeyResult {
 		}
 		return KeyResult{Consumed: true}
 	}
-	if msg.String() == "esc" {
+	switch msg.String() {
+	case "esc":
 		return m.RunAction(keybind.ReviewClose, ctx)
+	case MoreActionsKey:
+		return m.RunAction(MoreActions, ctx)
 	}
 	name, ok := m.keys.ActionFor(keybind.Normalize(msg.String()))
 	if !ok {
@@ -52,6 +55,8 @@ func (m *Model) RunAction(name string, ctx KeyContext) KeyResult {
 	switch name {
 	case keybind.ReviewClose:
 		result.Navigation = NavigationExit
+	case MoreActions:
+		result.Navigation = NavigationMoreActions
 	case keybind.Help:
 		result.Navigation = NavigationHelp
 	case keybind.ReviewLineUp:

@@ -344,3 +344,68 @@ func TestCheckReviewKeysRefusesInvalidOverrides(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewHelpUpgradePreservesPreviouslyEffectiveKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name, list, review, want string
+	}{
+		{"remapped", `{"help":["H"]}`, "", "H"},
+		{"partly conflicting", `{"help":["b","H","f2"]}`, "", "H / f2"},
+		{"entirely conflicting", `{"help":["b"]}`, "", ""},
+		{"disabled", `{"help":[]}`, "", ""},
+		{"default claimed in list", `{"new_session":["?"]}`, "", ""},
+		{"explicit review keys", `{"help":["H"]}`, `{"help":"f7"}`, "f7"},
+		{"explicit review defaults", `{"help":["H"]}`, `{}`, "?"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			st := reopen(t, dir)
+			if _, err := st.db.Exec("DELETE FROM settings WHERE key = ?", reviewHelpSeedSetting); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.SetSetting(keysSetting(keybind.ScopeList), tc.list); err != nil {
+				t.Fatal(err)
+			}
+			if tc.review != "" {
+				if err := st.SetSetting(keybind.ReviewSetting, tc.review); err != nil {
+					t.Fatal(err)
+				}
+			}
+			st = reopen(t, dir)
+			keys, err := st.ReviewKeys()
+			if err != nil || keys.Binding(keybind.Help).Label() != tc.want {
+				t.Fatalf("migrated Review Help = %q, %v; want %q", keys.Binding(keybind.Help).Label(), err, tc.want)
+			}
+			if err := st.SetKeys(keybind.DefaultReview()); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.SetKeys(keybind.DefaultList().With(keybind.Help, bindingOf(t, "z"))); err != nil {
+				t.Fatal(err)
+			}
+			keys, err = reopen(t, dir).ReviewKeys()
+			if err != nil || !keys.Equal(keybind.DefaultReview()) {
+				t.Fatalf("reopening after reset changed Review Help to %q, %v", keys.Binding(keybind.Help).Label(), err)
+			}
+		})
+	}
+}
+
+func TestReviewHelpUpgradeRunsAfterConfigImport(t *testing.T) {
+	st, _ := openBeside(t, "[keybindings.list]\nhelp = ['b', 'H']\n")
+	keys, err := st.ReviewKeys()
+	if err != nil || keys.Binding(keybind.Help).Label() != "H" {
+		t.Fatalf("imported Review Help = %q, %v", keys.Binding(keybind.Help).Label(), err)
+	}
+}
+
+func TestLaterListHelpChangesStayInTheList(t *testing.T) {
+	dir := t.TempDir()
+	st := reopen(t, dir)
+	if err := st.SetKeys(keybind.DefaultList().With(keybind.Help, bindingOf(t, "H"))); err != nil {
+		t.Fatal(err)
+	}
+	got, err := reopen(t, dir).ReviewKeys()
+	if err != nil || !got.Equal(keybind.DefaultReview()) {
+		t.Fatalf("later list setting changed Review Help to %q, %v", got.Binding(keybind.Help).Label(), err)
+	}
+}

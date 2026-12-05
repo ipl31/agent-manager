@@ -422,7 +422,11 @@ Each point sent to the agent carries a stable comment id. After addressing it, a
 
 ![review mode: scrolling a changed file, switching to unified, jumping to the next file, then a line comment sent back to the agent](demo-diff.gif)
 
-In Review, local action keys take precedence over a conflicting Help binding. For example, if Help is bound to both `b` and `H`, `b` still opens the branch picker and `H` opens Help. The Review footer and key map show only the available Help keys.
+Review has a separate Help binding. On upgrade, it starts with the list Help keys that worked in Review. For example, an old list Help binding of `b` and `H` carries over only `H`, since `b` already opened the branch picker.
+
+A new shell override such as `{"help":["b","H"]}` in `keybindings.review` can take `b` from the default branch binding. The shell rejects the conflict if both actions explicitly claim `b`. The Settings picker refuses any key already in use in that scope, so free the key there before assigning it to Help.
+
+If the footer runs out of room, click **more actions** or press Alt+Right to page through its controls.
 
 ## Groups
 
