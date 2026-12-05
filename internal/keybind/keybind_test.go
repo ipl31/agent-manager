@@ -175,7 +175,7 @@ editor = "alt+e"
 		t.Errorf("editor should keep its key, got %q", got)
 	}
 	empty, err := SessionTable(nil)
-	if err != nil || !DefaultSession().Equal(empty) {
+	if err != nil || !sameTable(DefaultSession(), empty) {
 		t.Errorf("an empty table should be the defaults, got %v", err)
 	}
 }
@@ -273,7 +273,7 @@ prompt = ["space", "p"]
 	if got, _ := list.ActionFor("p"); got != Prompt {
 		t.Errorf("p should prompt, got %q", got)
 	}
-	if list.Equal(DefaultList()) || !list.Defaults().Equal(DefaultList()) {
+	if sameTable(list, DefaultList()) || !sameTable(list.Defaults(), DefaultList()) {
 		t.Error("a moved table differs from the defaults, and its Defaults are them")
 	}
 
@@ -412,4 +412,16 @@ func TestBindingTextPreservesLiteralDirections(t *testing.T) {
 	if got := (Binding{}).Text("/", false); got != "" {
 		t.Fatal(got)
 	}
+}
+
+func sameTable(a, b Table) bool {
+	if a.Scope() != b.Scope() {
+		return false
+	}
+	for _, action := range a.Actions() {
+		if a.Binding(action.Name).Label() != b.Binding(action.Name).Label() {
+			return false
+		}
+	}
+	return true
 }

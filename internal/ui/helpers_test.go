@@ -934,3 +934,25 @@ func (m *Model) savedListOpen() bool {
 	_, ok := surfaceOf[*uifocus.Saved](m)
 	return ok
 }
+
+func sameTable(a, b keybind.Table) bool {
+	if a.Scope() != b.Scope() {
+		return false
+	}
+	for _, action := range a.Actions() {
+		if a.Binding(action.Name).Label() != b.Binding(action.Name).Label() {
+			return false
+		}
+	}
+	return true
+}
+
+// saveTable stores every action of keys, as a picker that moved them all.
+func saveTable(st *store.Store, keys keybind.Table) error {
+	names := make([]string, 0, len(keys.Actions()))
+	for _, action := range keys.Actions() {
+		names = append(names, action.Name)
+	}
+	_, err := st.SaveKeyActions(keys, names)
+	return err
+}

@@ -64,10 +64,10 @@ func listKeys(t *testing.T, st *Store) keybind.Table {
 func TestAFreshStoreBindsTheDefaultsAndWritesNoFile(t *testing.T) {
 	dir := t.TempDir()
 	st := reopen(t, dir)
-	if !sessionKeys(t, st).Equal(keybind.DefaultSession()) {
+	if !sameTable(sessionKeys(t, st), keybind.DefaultSession()) {
 		t.Error("session keys are not the defaults")
 	}
-	if !listKeys(t, st).Equal(keybind.DefaultList()) {
+	if !sameTable(listKeys(t, st), keybind.DefaultList()) {
 		t.Error("list keys are not the defaults")
 	}
 	if editor, err := st.Editor(); err != nil || editor != "" {
@@ -88,14 +88,14 @@ func TestSetKeysRoundTripsBothTables(t *testing.T) {
 		With(keybind.Prompt, bindingOf(t, "space", "p")).
 		With(keybind.Quit, bindingOf(t))
 	for _, keys := range []keybind.Table{session, list} {
-		if err := st.SetKeys(keys); err != nil {
+		if err := saveTable(st, keys); err != nil {
 			t.Fatalf("SetKeys %s: %v", keys.Scope(), err)
 		}
 	}
-	if !sessionKeys(t, st).Equal(session) {
+	if !sameTable(sessionKeys(t, st), session) {
 		t.Error("session keys changed on the way through the store")
 	}
-	if !listKeys(t, st).Equal(list) {
+	if !sameTable(listKeys(t, st), list) {
 		t.Error("list keys changed on the way through the store")
 	}
 }
@@ -105,13 +105,13 @@ func TestSetKeysRoundTripsBothTables(t *testing.T) {
 func TestSetKeysStoresOnlyTheKeysThatMoved(t *testing.T) {
 	st := newTestStore(t)
 	moved := keybind.DefaultSession().With(keybind.Review, bindingOf(t, "alt+r"))
-	if err := st.SetKeys(moved); err != nil {
+	if err := saveTable(st, moved); err != nil {
 		t.Fatalf("SetKeys: %v", err)
 	}
 	if raw, err := st.Setting(keysSetting(keybind.ScopeSession)); err != nil || raw != `{"review":["alt+r"]}` {
 		t.Fatalf("stored keys = %s, %v", raw, err)
 	}
-	if err := st.SetKeys(moved.With(keybind.Review, bindingOf(t, "ctrl+r"))); err != nil {
+	if err := saveTable(st, moved.With(keybind.Review, bindingOf(t, "ctrl+r"))); err != nil {
 		t.Fatalf("SetKeys back to the default: %v", err)
 	}
 	if raw, err := st.Setting(keysSetting(keybind.ScopeSession)); err != nil || raw != `{}` {
@@ -131,12 +131,125 @@ func TestOpenImportsOnlyTheKeysTheFileMoved(t *testing.T) {
 
 func TestSetKeysRefusesATableWithNoWayBack(t *testing.T) {
 	st := newTestStore(t)
-	err := st.SetKeys(keybind.DefaultSession().With(keybind.Detach, bindingOf(t)))
+	err := saveTable(st, keybind.DefaultSession().With(keybind.Detach, bindingOf(t)))
 	if err == nil || !strings.Contains(err.Error(), "detach needs at least one key") {
 		t.Fatalf("err = %v, want the detach rule", err)
 	}
-	if !sessionKeys(t, st).Equal(keybind.DefaultSession()) {
+	if !sameTable(sessionKeys(t, st), keybind.DefaultSession()) {
 		t.Fatal("a refused table must leave the stored one alone")
+	}
+}
+
+// A save names the actions it moved and merges them into the row as it is
+// now, so a key another writer stored since the picker opened stays.
+func TestSaveKeyActionsKeepsWhatAnotherWriterStored(t *testing.T) {
+	st := newTestStore(t)
+	opened := listKeys(t, st)
+	if err := st.SetSetting(keysSetting(keybind.ScopeList), `{"quit":["Q"]}`); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := st.SaveKeyActions(opened.With(keybind.NewSession, bindingOf(t, "N")), []string{keybind.NewSession})
+	if err != nil {
+		t.Fatalf("SaveKeyActions: %v", err)
+	}
+	if raw, err := st.Setting(keysSetting(keybind.ScopeList)); err != nil || raw != `{"new_session":["N"],"quit":["Q"]}` {
+		t.Fatalf("stored keys = %s, %v", raw, err)
+	}
+	if got := stored.Binding(keybind.Quit).Label(); got != "Q" {
+		t.Fatalf("the returned table has quit %q, want the other writer's Q", got)
+	}
+	if !sameTable(stored, listKeys(t, st)) {
+		t.Fatal("the returned table differs from what the store loads")
+	}
+}
+
+// A moved action that collides with another writer's key refuses the save
+// and leaves the row as that writer left it.
+func TestSaveKeyActionsRefusesAClashWithAnotherWriter(t *testing.T) {
+	st := newTestStore(t)
+	opened := listKeys(t, st)
+	if err := st.SetSetting(keysSetting(keybind.ScopeList), `{"quit":["Q"]}`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := st.SaveKeyActions(opened.With(keybind.NewSession, bindingOf(t, "Q")), []string{keybind.NewSession})
+	if err == nil || !strings.Contains(err.Error(), "bound to both") {
+		t.Fatalf("err = %v, want the clash", err)
+	}
+	if raw, _ := st.Setting(keysSetting(keybind.ScopeList)); raw != `{"quit":["Q"]}` {
+		t.Fatalf("a refused save changed the row to %s", raw)
+	}
+}
+
+// Putting an action back on its default is a request for that key like any
+// other: when another writer has given the key away since the picker
+// opened, the save is refused rather than leaving the action unbound.
+func TestSaveKeyActionsRefusesARestoredDefaultAnotherWriterTook(t *testing.T) {
+	for _, tc := range []struct {
+		scope, other string
+		load         func(*testing.T, *Store) keybind.Table
+	}{
+		{keybind.ScopeList, keybind.Search, listKeys},
+		{keybind.ScopeSession, keybind.Editor, sessionKeys},
+	} {
+		t.Run(tc.scope, func(t *testing.T) {
+			st := newTestStore(t)
+			if err := st.SetSetting(keysSetting(tc.scope), `{"review":["f9"]}`); err != nil {
+				t.Fatal(err)
+			}
+			opened := tc.load(t, st)
+			taken := `{"` + tc.other + `":["ctrl+r"],"review":["f9"]}`
+			if err := st.SetSetting(keysSetting(tc.scope), taken); err != nil {
+				t.Fatal(err)
+			}
+			restored := opened.With(keybind.Review, opened.Defaults().Binding(keybind.Review))
+			_, err := st.SaveKeyActions(restored, []string{keybind.Review})
+			if err == nil || !strings.Contains(err.Error(), "bound to both") {
+				t.Fatalf("err = %v, want the clash", err)
+			}
+			if raw, _ := st.Setting(keysSetting(tc.scope)); raw != taken {
+				t.Fatalf("a refused save changed the row to %s", raw)
+			}
+			if got := tc.load(t, st).Binding(keybind.Review).Label(); got != "f9" {
+				t.Fatalf("review = %q after the refused save, want f9", got)
+			}
+		})
+	}
+}
+
+// A restored default nobody else holds drops the action from the row and
+// keeps what another writer stored.
+func TestSaveKeyActionsRestoresADefaultNobodyTook(t *testing.T) {
+	for _, tc := range []struct {
+		scope, other, key string
+		load              func(*testing.T, *Store) keybind.Table
+	}{
+		{keybind.ScopeList, keybind.Quit, "Q", listKeys},
+		{keybind.ScopeSession, keybind.Editor, "f5", sessionKeys},
+	} {
+		t.Run(tc.scope, func(t *testing.T) {
+			st := newTestStore(t)
+			if err := st.SetSetting(keysSetting(tc.scope), `{"review":["f9"]}`); err != nil {
+				t.Fatal(err)
+			}
+			opened := tc.load(t, st)
+			if err := st.SetSetting(keysSetting(tc.scope), `{"`+tc.other+`":["`+tc.key+`"],"review":["f9"]}`); err != nil {
+				t.Fatal(err)
+			}
+			restored := opened.With(keybind.Review, opened.Defaults().Binding(keybind.Review))
+			saved, err := st.SaveKeyActions(restored, []string{keybind.Review})
+			if err != nil {
+				t.Fatalf("SaveKeyActions: %v", err)
+			}
+			if raw, _ := st.Setting(keysSetting(tc.scope)); raw != `{"`+tc.other+`":["`+tc.key+`"]}` {
+				t.Fatalf("stored keys = %s", raw)
+			}
+			if got := saved.Binding(keybind.Review).Label(); got != "ctrl+r" {
+				t.Fatalf("review = %q, want its default ctrl+r", got)
+			}
+			if got := saved.Binding(tc.other).Label(); got != tc.key {
+				t.Fatalf("%s = %q, want the other writer's %s", tc.other, got, tc.key)
+			}
+		})
 	}
 }
 
@@ -193,7 +306,7 @@ fork = "ctrl+f"
 func TestTheFileIsImportedOnce(t *testing.T) {
 	st, dir := openBeside(t, "editor = \"code\"\n\n[keybindings.session]\ndetach = \"ctrl+s\"\n")
 	moved := sessionKeys(t, st).With(keybind.Detach, bindingOf(t, "f9"))
-	if err := st.SetKeys(moved); err != nil {
+	if err := saveTable(st, moved); err != nil {
 		t.Fatalf("SetKeys: %v", err)
 	}
 	if err := st.SetEditor(""); err != nil {
@@ -217,7 +330,7 @@ func TestTheFileIsImportedOnce(t *testing.T) {
 // opens on the defaults and keeps the reason for the manager to show.
 func TestAFileThatCannotBeImportedLeavesTheDefaultsAndTheReason(t *testing.T) {
 	st, dir := openBeside(t, "[keybindings.session]\ndetach = \"none\"\n")
-	if !sessionKeys(t, st).Equal(keybind.DefaultSession()) {
+	if !sameTable(sessionKeys(t, st), keybind.DefaultSession()) {
 		t.Error("a refused file should leave the default keys")
 	}
 	reason, err := st.ConfigImportError()
@@ -229,7 +342,7 @@ func TestAFileThatCannotBeImportedLeavesTheDefaultsAndTheReason(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(fixed), 0o644); err != nil {
 		t.Fatalf("rewrite config: %v", err)
 	}
-	if !sessionKeys(t, reopen(t, dir)).Equal(keybind.DefaultSession()) {
+	if !sameTable(sessionKeys(t, reopen(t, dir)), keybind.DefaultSession()) {
 		t.Error("the import runs once, a refused file included")
 	}
 }
@@ -247,13 +360,13 @@ func TestTheTmuxPrefixRoundTripsThroughTheStore(t *testing.T) {
 		t.Fatalf("an older table should leave tmux_prefix off, got %q", got)
 	}
 	keys := loaded.With(keybind.TmuxPrefix, bindingOf(t, "ctrl+b", "f12"))
-	if err := st.SetKeys(keys); err != nil {
+	if err := saveTable(st, keys); err != nil {
 		t.Fatalf("SetKeys: %v", err)
 	}
-	if !sessionKeys(t, st).Equal(keys) {
+	if !sameTable(sessionKeys(t, st), keys) {
 		t.Fatalf("reloaded tmux_prefix = %q", sessionKeys(t, st).Binding(keybind.TmuxPrefix).Label())
 	}
-	if err := st.SetKeys(keys.With(keybind.TmuxPrefix, bindingOf(t, "ctrl+b", "f12", "f11"))); err == nil || !strings.Contains(err.Error(), "takes one key or two") {
+	if err := saveTable(st, keys.With(keybind.TmuxPrefix, bindingOf(t, "ctrl+b", "f12", "f11"))); err == nil || !strings.Contains(err.Error(), "takes one key or two") {
 		t.Fatalf("err = %v, want the two-key rule", err)
 	}
 }
@@ -288,7 +401,7 @@ func TestKeysOfANewerReleaseSurviveThisOne(t *testing.T) {
 	if got := keys.Binding(keybind.Detach).Label(); got != "ctrl+s" {
 		t.Fatalf("detach = %q", got)
 	}
-	if err := st.SetKeys(keys.With(keybind.Review, bindingOf(t, "alt+r"))); err != nil {
+	if err := saveTable(st, keys.With(keybind.Review, bindingOf(t, "alt+r"))); err != nil {
 		t.Fatalf("SetKeys: %v", err)
 	}
 	raw, err := st.Setting(keysSetting(keybind.ScopeSession))
@@ -306,7 +419,7 @@ func TestKeysOfANewerReleaseKeepTheirShape(t *testing.T) {
 		t.Fatalf("SetSetting: %v", err)
 	}
 	keys := sessionKeys(t, st)
-	if err := st.SetKeys(keys.With(keybind.Review, bindingOf(t, "alt+r"))); err != nil {
+	if err := saveTable(st, keys.With(keybind.Review, bindingOf(t, "alt+r"))); err != nil {
 		t.Fatalf("SetKeys: %v", err)
 	}
 	raw, err := st.Setting(keysSetting(keybind.ScopeSession))
@@ -325,4 +438,26 @@ func TestStoredKeysRefuseAKnownActionOfTheWrongShape(t *testing.T) {
 	if _, err := st.ListKeys(); err == nil || !strings.Contains(err.Error(), "help") {
 		t.Fatalf("ListKeys = %v, want an error naming help", err)
 	}
+}
+
+func sameTable(a, b keybind.Table) bool {
+	if a.Scope() != b.Scope() {
+		return false
+	}
+	for _, action := range a.Actions() {
+		if a.Binding(action.Name).Label() != b.Binding(action.Name).Label() {
+			return false
+		}
+	}
+	return true
+}
+
+// saveTable stores every action of keys, as a picker that moved them all.
+func saveTable(st *Store, keys keybind.Table) error {
+	names := make([]string, 0, len(keys.Actions()))
+	for _, action := range keys.Actions() {
+		names = append(names, action.Name)
+	}
+	_, err := st.SaveKeyActions(keys, names)
+	return err
 }

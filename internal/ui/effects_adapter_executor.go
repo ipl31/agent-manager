@@ -7,7 +7,6 @@ import (
 	"github.com/YoanWai/agent-manager/internal/execution"
 	"github.com/YoanWai/agent-manager/internal/git"
 	"github.com/YoanWai/agent-manager/internal/hooks"
-	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/remote"
 	"github.com/YoanWai/agent-manager/internal/sessioncmd"
 	"github.com/YoanWai/agent-manager/internal/status"
@@ -36,7 +35,7 @@ type effectServices struct {
 	engine             *status.Engine
 	hooks              *hooks.Manager
 	pasteInput         func(*tmux.Driver, string, string) error
-	saveKeys           func(keybind.Table) error
+	saveKeys           uipersist.KeySaver
 	lifecycle          *sessioncmd.Lifecycle
 	cfg                config.Config
 	store              *store.Store
@@ -141,7 +140,7 @@ func (m *Model) applyEffect(job *uieffects.Job, result uieffects.Result, err err
 	case uipersist.SaveRequest:
 		return m.settings.ApplySave(settingsSaveHost{m}, request, as[uipersist.SaveResult](result), err)
 	case uipersist.KeysRequest:
-		return uipersist.ApplyKeys(settingsSaveHost{m}, request, as[uipersist.KeysResult](result), err)
+		return uipersist.ApplyKeys(settingsSaveHost{m}, as[uipersist.KeysResult](result), err)
 	case uipersist.PromptRequest:
 		m.applyPromptsResult(request, as[uipersist.PromptResult](result), err)
 		return nil
@@ -201,7 +200,7 @@ func (m *Model) captureServices() effectServices {
 	}
 	services.saveKeys = m.services.saveKeys
 	if services.saveKeys == nil {
-		services.saveKeys = m.services.store.SetKeys
+		services.saveKeys = storeKeySaver(m.services.store)
 	}
 	if m.poller != nil {
 		services.runner = m.poller.runner

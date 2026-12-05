@@ -120,12 +120,15 @@ type State struct {
 	// to it.
 	ManualTheme string
 	// CLIPicker is the sub-panel for which CLIs appear when creating sessions.
-	CLIPicker  bool
-	CLINames   []string
-	CLIHidden  map[string]bool
-	CLICursor  int
-	KeyPicker  bool
-	Tables     []keybind.Table
+	CLIPicker bool
+	CLINames  []string
+	CLIHidden map[string]bool
+	CLICursor int
+	KeyPicker bool
+	Tables    []keybind.Table
+	// KeyBase is the tables the picker opened on; a save writes only the
+	// actions that moved from them, so another writer's change since stays.
+	KeyBase    []keybind.Table
 	KeyCursor  int
 	KeyCapture bool
 	KeyAppend  bool

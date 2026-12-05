@@ -453,21 +453,15 @@ func (t Table) With(name string, binding Binding) Table {
 	return Table{scope: t.scope, actions: t.actions, bound: bound}
 }
 
+// Over is the table's scope over what was written for it, as ListTable is
+// the list's: an action left out keeps its default.
+func (t Table) Over(written map[string]Binding) (Table, error) {
+	return build(t.scope, t.actions, written)
+}
+
 func (t Table) Defaults() Table {
 	table, _ := build(t.scope, t.actions, nil)
 	return table
-}
-
-func (t Table) Equal(other Table) bool {
-	if t.scope != other.scope {
-		return false
-	}
-	for _, action := range t.actions {
-		if t.bound[action.Name].Label() != other.bound[action.Name].Label() {
-			return false
-		}
-	}
-	return true
 }
 
 func (t Table) ActionFor(key string) (string, bool) {

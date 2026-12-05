@@ -187,16 +187,17 @@ func (m *Model) captureHiddenSave(d *uisettings.State) tea.Cmd {
 	return m.submitSettings(request)
 }
 
-// saveSettingsKeys submits the picker's tables when they differ from what
-// the store will hold once the key saves already on the lane land; the
-// writes happen off the update path and a partial commit reconciles the
-// runtime to the store.
+// saveSettingsKeys submits the actions the picker moved from the tables it
+// opened on; the writes happen off the update path, each merges into the
+// row the store holds then, and a partial commit reconciles the runtime to
+// the store.
 func (m *Model) saveSettingsKeys(d *uisettings.State) tea.Cmd {
-	tables := d.KeysToSave(m.settingsKeyTables())
-	if len(tables) == 0 {
+	changes := d.KeysToSave()
+	if len(changes) == 0 {
 		return nil
 	}
-	return m.submitKeys(uipersist.KeysRequest{Tables: tables})
+	d.AdvanceKeyBase()
+	return m.submitKeys(uipersist.KeysRequest{Changes: changes})
 }
 
 // settingsKeyTables is the tables the picker edits, in the order it shows
@@ -230,13 +231,19 @@ func (m *Model) submitKeys(request uipersist.KeysRequest) tea.Cmd {
 	return m.nextEffectCmd()
 }
 
-// keySaver writes one key table through the instance writer the job
+// keySaver writes one key change through the instance writer the job
 // captured, or the store when the model was built without one.
 func (s effectServices) keySaver() uipersist.KeySaver {
 	if s.saveKeys != nil {
 		return s.saveKeys
 	}
-	return s.store.SetKeys
+	return storeKeySaver(s.store)
+}
+
+func storeKeySaver(st *store.Store) uipersist.KeySaver {
+	return func(change uisettings.KeyChange) (keybind.Table, error) {
+		return st.SaveKeyActions(change.Table, change.Actions)
+	}
 }
 
 // reconcileSettingsPrefs restores the live-session prefs to the committed

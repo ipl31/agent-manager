@@ -23,7 +23,7 @@ func TestNewHandsTheKeyTableToTmux(t *testing.T) {
 	t.Parallel()
 	m := buildModel(t)
 	stored := keybind.DefaultSession().With(keybind.Detach, bindingOf(t, "f9")).With(keybind.Review, bindingOf(t, "ctrl+g"))
-	if err := m.services.store.SetKeys(stored); err != nil {
+	if err := saveTable(m.services.store, stored); err != nil {
 		t.Fatalf("SetKeys: %v", err)
 	}
 	loaded := reloadModel(t, m)

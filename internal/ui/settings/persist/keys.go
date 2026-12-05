@@ -4,22 +4,26 @@ import (
 	"fmt"
 
 	"github.com/YoanWai/agent-manager/internal/keybind"
+	uisettings "github.com/YoanWai/agent-manager/internal/ui/settings"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// KeySaver writes one key table; tests script a failing write through it.
-type KeySaver func(table keybind.Table) error
+// KeySaver writes the moved actions of one table over what the store holds
+// and returns the table the store holds after; tests script a failing
+// write through it.
+type KeySaver func(change uisettings.KeyChange) (keybind.Table, error)
 
-// KeysRequest is the key tables the picker changed, in the order they
+// KeysRequest is the actions the picker moved, per table, in the order they
 // commit.
 type KeysRequest struct {
-	Tables []keybind.Table
+	Changes []uisettings.KeyChange
 }
 
-// KeysResult counts the tables that landed; a failure stops the save, so
-// they are the request's first Committed tables.
+// KeysResult is the tables as the store holds them after each write that
+// landed; a failure stops the save, so they follow the request's first
+// changes.
 type KeysResult struct {
-	Committed int
+	Tables []keybind.Table
 }
 
 type KeysRoot interface {
@@ -29,37 +33,43 @@ type KeysRoot interface {
 
 func RunKeys(request KeysRequest, save KeySaver) (KeysResult, error) {
 	result := KeysResult{}
-	for _, table := range request.Tables {
-		if err := save(table); err != nil {
-			return result, fmt.Errorf("key save committed %d of %d writes: %w", result.Committed, len(request.Tables), err)
+	for _, change := range request.Changes {
+		stored, err := save(change)
+		if err != nil {
+			return result, fmt.Errorf("key save committed %d of %d writes: %w", len(result.Tables), len(request.Changes), err)
 		}
-		result.Committed++
+		result.Tables = append(result.Tables, stored)
 	}
 	return result, nil
 }
 
-// ApplyKeys puts the committed tables to work, so a partial save still
-// leaves the runtime on what the store holds.
-func ApplyKeys(root KeysRoot, request KeysRequest, result KeysResult, err error) tea.Cmd {
-	cmd := root.SaveKeys(request.Tables[:result.Committed])
+// ApplyKeys puts the committed tables to work as the store holds them, so
+// the runtime picks up another writer's change to an action the picker
+// left alone, and a partial save still leaves the runtime on the store.
+func ApplyKeys(root KeysRoot, result KeysResult, err error) tea.Cmd {
+	cmd := root.SaveKeys(result.Tables)
 	if err != nil {
 		root.ReportErr(err.Error())
 	}
 	return cmd
 }
 
-// Expected is the tables the store will hold once the queued key saves
-// land, running first, so a picker submits only what is still different.
-// Each table is replaced by the last queued table of its scope.
+// Expected is the tables once the queued key saves land, running first,
+// so a picker opens on what the store will hold. Each queued change moves
+// its actions in the table of its scope.
 func Expected(tables []keybind.Table, queued []KeysRequest) []keybind.Table {
 	expected := make([]keybind.Table, len(tables))
 	copy(expected, tables)
 	for _, request := range queued {
-		for _, pending := range request.Tables {
+		for _, pending := range request.Changes {
 			for i, keys := range expected {
-				if keys.Scope() == pending.Scope() {
-					expected[i] = pending
+				if keys.Scope() != pending.Table.Scope() {
+					continue
 				}
+				for _, name := range pending.Actions {
+					keys = keys.With(name, pending.Table.Binding(name))
+				}
+				expected[i] = keys
 			}
 		}
 	}

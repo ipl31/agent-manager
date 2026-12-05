@@ -20,7 +20,7 @@ func storeReviewKey(t *testing.T, h *sessionHarness, spec string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.store.SetKeys(keybind.DefaultSession().With(keybind.Review, keybind.Keys(key))); err != nil {
+	if err := saveTable(h.store, keybind.DefaultSession().With(keybind.Review, keybind.Keys(key))); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -162,4 +162,14 @@ func TestBorrowBackendKeepsItsStoreOpenAndFailsClosed(t *testing.T) {
 	if _, err := cli.List(h.caller.ID); err == nil || !strings.Contains(err.Error(), "backend is closed") {
 		t.Fatalf("command after close = %v", err)
 	}
+}
+
+// saveTable stores every action of keys, as a picker that moved them all.
+func saveTable(st *store.Store, keys keybind.Table) error {
+	names := make([]string, 0, len(keys.Actions()))
+	for _, action := range keys.Actions() {
+		names = append(names, action.Name)
+	}
+	_, err := st.SaveKeyActions(keys, names)
+	return err
 }

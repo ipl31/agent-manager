@@ -37,11 +37,11 @@ func (r SaveRequest) Run(s Services) (uieffects.Result, error) {
 func (r KeysRequest) EffectName() string { return "key binding save" }
 
 func (r KeysRequest) EffectCopy() uieffects.Request {
-	r.Tables = slices.Clone(r.Tables)
+	r.Changes = slices.Clone(r.Changes)
 	return r
 }
 
-// Run writes the changed key tables in request order.
+// Run writes the moved actions of each table in request order.
 func (r KeysRequest) Run(s Services) (uieffects.Result, error) { return RunKeys(r, s.Keys) }
 
 func (r PromptRequest) EffectName() string { return "saved prompt change" }

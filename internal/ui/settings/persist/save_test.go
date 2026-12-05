@@ -146,19 +146,22 @@ func TestSaveRequestCloneCopiesMutableSlices(t *testing.T) {
 // failure.
 func TestRunKeysCommitsListThenSession(t *testing.T) {
 	var order []string
-	save := func(table keybind.Table) error {
-		order = append(order, table.Scope())
-		if table.Scope() == keybind.ScopeSession {
-			return errors.New("scripted session failure")
+	save := func(change uisettings.KeyChange) (keybind.Table, error) {
+		order = append(order, change.Table.Scope())
+		if change.Table.Scope() == keybind.ScopeSession {
+			return keybind.Table{}, errors.New("scripted session failure")
 		}
-		return nil
+		return change.Table, nil
 	}
-	result, err := RunKeys(KeysRequest{Tables: []keybind.Table{keybind.DefaultList(), keybind.DefaultSession()}}, save)
+	result, err := RunKeys(KeysRequest{Changes: []uisettings.KeyChange{
+		{Table: keybind.DefaultList(), Actions: []string{keybind.Help}},
+		{Table: keybind.DefaultSession(), Actions: []string{keybind.Detach}},
+	}}, save)
 	if err == nil {
 		t.Fatal("expected the session write to fail")
 	}
-	if result.Committed != 1 {
-		t.Fatalf("committed %d tables, want only the list", result.Committed)
+	if len(result.Tables) != 1 {
+		t.Fatalf("committed %d tables, want only the list", len(result.Tables))
 	}
 	if len(order) != 2 || order[0] != keybind.ScopeList || order[1] != keybind.ScopeSession {
 		t.Fatalf("write order %v, want list then session", order)

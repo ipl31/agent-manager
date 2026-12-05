@@ -557,7 +557,7 @@ func TestSessionsCreateBindsTheStoredSessionKeys(t *testing.T) {
 	stored := keybind.DefaultSession().
 		With(keybind.Review, keybind.Keys(reviewKey)).
 		With(keybind.TmuxPrefix, keybind.Keys(prefixKey))
-	if err := h.store.SetKeys(stored); err != nil {
+	if err := saveTable(h.store, stored); err != nil {
 		t.Fatalf("SetKeys: %v", err)
 	}
 	created, err := h.sessions.Create(h.caller.ID, CreateSessionOptions{Name: "bound"})

@@ -77,6 +77,7 @@ func labelOrOff(binding keybind.Binding) string {
 func (s *State) openKeyPicker(ctx Context) {
 	s.KeyPicker = true
 	s.Tables = []keybind.Table{ctx.Session, ctx.List}
+	s.KeyBase = slices.Clone(s.Tables)
 	s.KeyCursor = 0
 	s.KeyCapture = false
 	s.KeyAppend = false
@@ -182,22 +183,42 @@ func (s *State) setBinding(binding keybind.Binding) Notice {
 	return clearNotice()
 }
 
-// KeysToSave is the picker's tables that differ from the expected ones,
-// which line up with Tables, in the order they commit: the list first, then
-// the rest as the picker shows them. The saved tables take effect without a
-// restart: the list reads its table on the next key, and for the session
-// table the root rebinds the tmux keys.
-func (s *State) KeysToSave(expected []keybind.Table) []keybind.Table {
-	var changed []keybind.Table
+// KeyChange is the actions the picker moved in one table, with the table
+// it moved them in.
+type KeyChange struct {
+	Table   keybind.Table
+	Actions []string
+}
+
+// KeysToSave is the actions the picker moved from the tables it opened on,
+// per table, in the order they commit: the list first, then the rest as
+// the picker shows them. The saved tables take effect without a restart:
+// the list reads its table on the next key, and for the session table the
+// root rebinds the tmux keys.
+func (s *State) KeysToSave() []KeyChange {
+	var changed []KeyChange
 	for i, keys := range s.Tables {
-		if keys.Equal(expected[i]) {
+		var moved []string
+		for _, action := range keys.Actions() {
+			if keys.Binding(action.Name).Label() != s.KeyBase[i].Binding(action.Name).Label() {
+				moved = append(moved, action.Name)
+			}
+		}
+		if len(moved) == 0 {
 			continue
 		}
+		change := KeyChange{Table: keys, Actions: moved}
 		if keys.Scope() == keybind.ScopeList {
-			changed = append([]keybind.Table{keys}, changed...)
+			changed = append([]KeyChange{change}, changed...)
 		} else {
-			changed = append(changed, keys)
+			changed = append(changed, change)
 		}
 	}
 	return changed
+}
+
+// AdvanceKeyBase makes the picker's tables the base the next save measures
+// from, once a save of them is on its way.
+func (s *State) AdvanceKeyBase() {
+	s.KeyBase = slices.Clone(s.Tables)
 }

@@ -2582,6 +2582,7 @@ func TestKeyPickerResetsEveryActionToItsDefaultAfterAsking(t *testing.T) {
 	m.services.keys, m.services.listKeys = custom, customList
 	m.services.tmux.SetSessionKeys(custom)
 	m.settingsCard().State().Tables[0], m.settingsCard().State().Tables[1] = custom, customList
+	m.settingsCard().State().KeyBase = []keybind.Table{custom, customList}
 
 	m.pressInPicker(t, runeKey("r"))
 	if !m.settingsCard().State().KeyReset {
@@ -2594,29 +2595,29 @@ func TestKeyPickerResetsEveryActionToItsDefaultAfterAsking(t *testing.T) {
 		}
 	}
 	m.pressInPicker(t, runeKey("n"))
-	if m.settingsCard().State().KeyReset || !m.settingsCard().State().Tables[0].Equal(custom) {
+	if m.settingsCard().State().KeyReset || !sameTable(m.settingsCard().State().Tables[0], custom) {
 		t.Fatalf("n should keep the keys, got %s", m.settingsCard().State().Tables[0].Binding(keybind.Detach).Label())
 	}
 
 	m.pressInPicker(t, runeKey("r"))
 	m.pressInPicker(t, runeKey("y"))
-	if m.settingsCard().State().KeyReset || !m.settingsCard().State().Tables[0].Equal(keybind.DefaultSession()) || !m.settingsCard().State().Tables[1].Equal(keybind.DefaultList()) {
+	if m.settingsCard().State().KeyReset || !sameTable(m.settingsCard().State().Tables[0], keybind.DefaultSession()) || !sameTable(m.settingsCard().State().Tables[1], keybind.DefaultList()) {
 		t.Fatalf("y should restore both tables, got %s and new_session %s", m.settingsCard().State().Tables[0].Binding(keybind.Detach).Label(), m.settingsCard().State().Tables[1].Binding(keybind.NewSession).Label())
 	}
 
 	cmd := m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
 	m.applyCmd(t, cmd)
-	if !m.services.keys.Equal(keybind.DefaultSession()) || !m.services.listKeys.Equal(keybind.DefaultList()) {
+	if !sameTable(m.services.keys, keybind.DefaultSession()) || !sameTable(m.services.listKeys, keybind.DefaultList()) {
 		t.Fatalf("model keys after save = %s, new_session %s", m.services.keys.Binding(keybind.Detach).Label(), m.services.listKeys.Binding(keybind.NewSession).Label())
 	}
-	if !storedSessionKeys(t, m).Equal(keybind.DefaultSession()) {
+	if !sameTable(storedSessionKeys(t, m), keybind.DefaultSession()) {
 		t.Fatalf("stored session keys = %s", storedKeyRow(t, m, keybind.ScopeSession))
 	}
 	storedList, err := m.services.store.ListKeys()
 	if err != nil {
 		t.Fatalf("ListKeys: %v", err)
 	}
-	if !storedList.Equal(keybind.DefaultList()) {
+	if !sameTable(storedList, keybind.DefaultList()) {
 		t.Fatalf("stored list keys = %s", storedKeyRow(t, m, keybind.ScopeList))
 	}
 }
@@ -2769,7 +2770,7 @@ func TestListPickerRefusesWhatWouldStrandTheUser(t *testing.T) {
 	}
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
-	if !m.settingsCard().State().Tables[1].Equal(keybind.DefaultList()) {
+	if !sameTable(m.settingsCard().State().Tables[1], keybind.DefaultList()) {
 		t.Fatal("a refused or cancelled capture should leave the table alone")
 	}
 }
@@ -2908,6 +2909,30 @@ func TestKeySavePersistsCapturedTablesNotLaterEdits(t *testing.T) {
 	}
 }
 
+// The picker writes only the actions it moved, over the rows as they are
+// when the save runs: a key the shell stored while the picker was open
+// survives, and the runtime takes it up with the picker's own change.
+func TestKeySaveKeepsAKeyStoredWhileThePickerWasOpen(t *testing.T) {
+	m := keyPickerModel(t)
+	if err := m.services.store.SetSetting("keybindings."+keybind.ScopeList, `{"quit":["Q"]}`); err != nil {
+		t.Fatal(err)
+	}
+	m.settingsCard().State().KeyCursor = listRow(t, m, keybind.NewSession)
+	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
+	m.pressInPicker(t, runeKey("N"))
+	m.applyCmd(t, m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc}))
+	m.drainEffects(t)
+	if row := storedKeyRow(t, m, keybind.ScopeList); row != `{"new_session":["N"],"quit":["Q"]}` {
+		t.Fatalf("stored list row = %s, want the shell's quit kept beside the picker's new_session", row)
+	}
+	if got := m.services.listKeys.Binding(keybind.Quit).Label(); got != "Q" {
+		t.Fatalf("runtime quit = %q, want the stored Q", got)
+	}
+	if got := m.services.listKeys.Binding(keybind.NewSession).Label(); got != "N" {
+		t.Fatalf("runtime new_session = %q, want N", got)
+	}
+}
+
 func TestKeySavePartialFailureCommitsListOnly(t *testing.T) {
 	m := keyPickerModel(t)
 	m.settingsCard().State().KeyCursor = listRow(t, m, keybind.NewSession)
@@ -2916,14 +2941,14 @@ func TestKeySavePartialFailureCommitsListOnly(t *testing.T) {
 	m.settingsCard().State().KeyCursor = 0
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyF9})
-	original := m.services.store.SetKeys
+	original := storeKeySaver(m.services.store)
 	failOnce := true
-	m.services.saveKeys = func(keys keybind.Table) error {
-		if keys.Scope() == keybind.ScopeSession && failOnce {
+	m.services.saveKeys = func(change uisettings.KeyChange) (keybind.Table, error) {
+		if change.Table.Scope() == keybind.ScopeSession && failOnce {
 			failOnce = false
-			return errors.New("scripted session write failure")
+			return keybind.Table{}, errors.New("scripted session write failure")
 		}
-		return original(keys)
+		return original(change)
 	}
 
 	cmd := m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
@@ -2968,13 +2993,13 @@ func TestBlockedKeySaveLeavesNavigationAndResizeRunning(t *testing.T) {
 	m := keyPickerModel(t)
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyF9})
-	original := m.services.store.SetKeys
+	original := storeKeySaver(m.services.store)
 	started := make(chan struct{})
 	release := make(chan struct{})
-	m.services.saveKeys = func(keys keybind.Table) error {
+	m.services.saveKeys = func(change uisettings.KeyChange) (keybind.Table, error) {
 		close(started)
 		<-release
-		return original(keys)
+		return original(change)
 	}
 
 	cmd := m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
@@ -3023,9 +3048,13 @@ func TestKeySaveCapturesTheInstanceWriter(t *testing.T) {
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyF9})
 	calls := 0
-	m.services.saveKeys = func(keys keybind.Table) error { calls++; return m.services.store.SetKeys(keys) }
+	save := storeKeySaver(m.services.store)
+	m.services.saveKeys = func(change uisettings.KeyChange) (keybind.Table, error) { calls++; return save(change) }
 	cmd := m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
-	m.services.saveKeys = func(keybind.Table) error { t.Fatal("accepted job borrowed a newer writer"); return nil }
+	m.services.saveKeys = func(uisettings.KeyChange) (keybind.Table, error) {
+		t.Fatal("accepted job borrowed a newer writer")
+		return keybind.Table{}, nil
+	}
 	m.applyCmd(t, cmd)
 	if calls != 1 {
 		t.Fatalf("captured writer calls=%d", calls)
@@ -3040,7 +3069,7 @@ func TestKeySaveCanRestoreOriginalBindingBehindPendingSave(t *testing.T) {
 	m.settingsCard().State().Tables[0] = original
 	m.saveSettingsKeys(m.settingsCard().State())
 	m.drainEffects(t)
-	if !m.services.keys.Equal(original) {
+	if !sameTable(m.services.keys, original) {
 		t.Fatal("pending save overwrote the user's later return to the original binding")
 	}
 }
