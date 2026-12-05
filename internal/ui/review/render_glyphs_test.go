@@ -7,6 +7,7 @@ import (
 
 	diff "github.com/YoanWai/agent-manager/internal/diff/model"
 	git "github.com/YoanWai/agent-manager/internal/git/value"
+	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -86,7 +87,7 @@ func TestNavigationHeaderKeepsLiteralBranchesAndTargetHit(t *testing.T) {
 		}
 		found := false
 		for _, hit := range m.HeaderKeys() {
-			if hit.Label == "B" {
+			if hit.Action == keybind.ReviewTarget {
 				found = true
 				if got := ansi.Cut(text, hit.X0, hit.X1); !strings.Contains(got, want) {
 					t.Fatalf("target hit=%q", got)

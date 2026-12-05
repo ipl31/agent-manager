@@ -88,6 +88,7 @@ type clickTarget struct {
 	kind    targetKind
 	x, line int
 	key     string
+	action  string
 }
 
 type targetKind uint8
@@ -107,7 +108,7 @@ func (m *Model) clickTargetAt(msg tea.MouseMsg) (clickTarget, bool) {
 		return clickTarget{}, false
 	}
 	if hit, ok := m.paintedKeyAt(msg.X, msg.Y); ok {
-		return clickTarget{kind: targetKey, x: hit.X0, line: hit.Y, key: hit.Key.String()}, true
+		return clickTarget{kind: targetKey, x: hit.X0, line: hit.Y, key: hit.Key.String(), action: hit.Action}, true
 	}
 	if !m.cardOpen() {
 		return clickTarget{}, false
@@ -129,6 +130,12 @@ func (m *Model) click(msg tea.MouseMsg, target clickTarget) (tea.Model, tea.Cmd)
 	switch target.kind {
 	case targetKey:
 		hit, _ := m.paintedKeyAt(msg.X, msg.Y)
+		if hit.Action != "" {
+			if m.base == baseReview && !m.cardOpen() {
+				return m.handleReviewAction(hit.Action)
+			}
+			return m, nil
+		}
 		return m.handleKey(hit.Key)
 	case targetBody:
 		col, line, _ := m.layout.card.bodyAt(msg.X, msg.Y)

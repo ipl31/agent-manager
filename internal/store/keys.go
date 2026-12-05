@@ -40,6 +40,48 @@ func (s *Store) ListKeys() (keybind.Table, error) {
 	return keybind.ListTable(written)
 }
 
+func (s *Store) ReviewKeys() (keybind.Table, error) {
+	raw, err := s.Setting(keybind.ReviewSetting)
+	if err != nil {
+		return keybind.Table{}, err
+	}
+	return parseReviewKeys(raw, false)
+}
+
+// CheckReviewKeys validates the table supplied by the settings command.
+func CheckReviewKeys(raw string) error {
+	_, err := parseReviewKeys(raw, true)
+	return err
+}
+
+func parseReviewKeys(raw string, strict bool) (keybind.Table, error) {
+	if raw == "" {
+		return keybind.DefaultReview(), nil
+	}
+	var stored map[string]any
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return keybind.Table{}, fmt.Errorf("%s expects a JSON object of action names and keys: %w", keybind.ReviewSetting, err)
+	}
+	if stored == nil {
+		return keybind.Table{}, fmt.Errorf("%s expects a JSON object", keybind.ReviewSetting)
+	}
+	written := make(map[string]keybind.Binding, len(stored))
+	defaults := keybind.DefaultReview()
+	for name, value := range stored {
+		if !strict && len(defaults.Binding(name).Keys()) == 0 {
+			continue
+		}
+		var binding keybind.Binding
+		if keys, ok := value.([]any); !ok || len(keys) != 0 {
+			if err := binding.UnmarshalTOML(value); err != nil {
+				return keybind.Table{}, fmt.Errorf("%s.%s: %w", keybind.ReviewSetting, name, err)
+			}
+		}
+		written[name] = binding
+	}
+	return keybind.ReviewTable(written)
+}
+
 // SetKeys stores the actions that differ from their shipped default, so an
 // action nobody moved follows the default a later release gives it. A name
 // it does not hold was stored by a release with more actions, and stays
@@ -59,7 +101,8 @@ func (s *Store) SetKeys(keys keybind.Table) error {
 			delete(stored, action.Name)
 			continue
 		}
-		stored[action.Name] = keySpecs(binding)
+		encoded, _ := json.Marshal(keySpecs(binding))
+		stored[action.Name] = encoded
 	}
 	encoded, err := json.Marshal(stored)
 	if err != nil {
@@ -84,12 +127,16 @@ func (s *Store) writtenKeys(table keybind.Table) (map[string]keybind.Binding, er
 
 // knownKeys parses the stored keys of the table's actions. A name the
 // table does not hold belongs to a newer release and is skipped.
-func knownKeys(table keybind.Table, stored map[string][]string) (map[string]keybind.Binding, error) {
+func knownKeys(table keybind.Table, stored map[string]json.RawMessage) (map[string]keybind.Binding, error) {
 	written := make(map[string]keybind.Binding, len(stored))
 	for _, action := range table.Actions() {
-		specs, named := stored[action.Name]
+		raw, named := stored[action.Name]
 		if !named {
 			continue
+		}
+		var specs []string
+		if err := json.Unmarshal(raw, &specs); err != nil {
+			return nil, err
 		}
 		keys := make([]keybind.Key, 0, len(specs))
 		for _, spec := range specs {
@@ -104,8 +151,8 @@ func knownKeys(table keybind.Table, stored map[string][]string) (map[string]keyb
 	return written, nil
 }
 
-func (s *Store) storedKeys(scope string) (map[string][]string, error) {
-	stored := map[string][]string{}
+func (s *Store) storedKeys(scope string) (map[string]json.RawMessage, error) {
+	stored := map[string]json.RawMessage{}
 	raw, err := s.Setting(keysSetting(scope))
 	if err != nil || raw == "" {
 		return stored, err

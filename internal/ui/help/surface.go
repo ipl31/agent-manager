@@ -61,7 +61,7 @@ func (s *Surface) Card(h surface.Host) Card {
 	if s.root.StatusShown() {
 		room -= 2
 	}
-	return Card{Content: content, Width: width, Rows: max(room, 1), subtle: ctx.Styles.Subtle, closeKey: ctx.ListKeys.Binding(keybind.Help), mode: ctx.Glyphs.Mode}
+	return Card{Content: content, Width: width, Rows: max(room, 1), subtle: ctx.Styles.Subtle, closeKey: s.state.toggleBinding(ctx), mode: ctx.Glyphs.Mode}
 }
 
 func (s *Surface) Key(h surface.Host, msg tea.KeyMsg) (bool, tea.Cmd) {

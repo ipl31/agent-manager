@@ -20,6 +20,9 @@ func keySectionFor(keys keybind.Table) keySection {
 	if keys.Scope() == keybind.ScopeSession {
 		return keySection{"inside a session · every other key reaches the agent", "off, the agent gets it"}
 	}
+	if keys.Scope() == keybind.ScopeReview {
+		return keySection{"in diff review · esc and ctrl+c stay as they are", "off"}
+	}
 	return keySection{"in the manager · esc and ctrl+c stay as they are", "off"}
 }
 
@@ -76,7 +79,7 @@ func labelOrOff(binding keybind.Binding) string {
 
 func (s *State) openKeyPicker(ctx Context) {
 	s.KeyPicker = true
-	s.Tables = []keybind.Table{ctx.Session, ctx.List}
+	s.Tables = []keybind.Table{ctx.Session, ctx.List, ctx.Review}
 	s.KeyCursor = 0
 	s.KeyCapture = false
 	s.KeyAppend = false
@@ -164,7 +167,7 @@ func keyResetChanges(tables ...keybind.Table) []string {
 			if current == shipped {
 				continue
 			}
-			changes = append(changes, fmt.Sprintf("%s: %s back to %s", action.Name, current, shipped))
+			changes = append(changes, fmt.Sprintf("%s: %s back to %s", keys.Scope()+"."+action.Name, current, shipped))
 		}
 	}
 	return changes
@@ -182,23 +185,16 @@ func (s *State) setBinding(binding keybind.Binding) Notice {
 	return clearNotice()
 }
 
-// KeysChange is the picker's tables against what the store will hold once
-// the saves already queued land.
-type KeysChange struct {
-	Session, List               keybind.Table
-	SessionChanged, ListChanged bool
-}
-
-// KeysToSave compares the picker's tables with the expected ones. The saved
-// tables take effect without a restart: the list reads its table on the next
-// key, and for the session table the root rebinds the tmux keys.
-func (s *State) KeysToSave(expectedSession, expectedList keybind.Table) (KeysChange, bool) {
-	session, list := s.Tables[0], s.Tables[1]
-	change := KeysChange{
-		Session:        session,
-		List:           list,
-		SessionChanged: !session.Equal(expectedSession),
-		ListChanged:    !list.Equal(expectedList),
+// KeysToSave returns the tables that still differ after queued writes.
+func (s *State) KeysToSave(expected []keybind.Table) []keybind.Table {
+	var changed []keybind.Table
+	for i, keys := range s.Tables {
+		if !keys.Equal(expected[i]) {
+			changed = append(changed, keys)
+		}
 	}
-	return change, change.SessionChanged || change.ListChanged
+	if len(changed) >= 2 && changed[0].Scope() == keybind.ScopeSession && changed[1].Scope() == keybind.ScopeList {
+		changed[0], changed[1] = changed[1], changed[0]
+	}
+	return changed
 }

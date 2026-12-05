@@ -9,6 +9,7 @@ type PaintedKey struct {
 	X0, X1 int
 	Y      int
 	Label  string
+	Action string
 }
 
 // Lines records what each line a view paints shows, so a click on a line

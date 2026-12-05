@@ -180,6 +180,10 @@ func newView(deps Dependencies, version string) (*Model, error) {
 	if err != nil {
 		return nil, err
 	}
+	reviewKeys, err := st.ReviewKeys()
+	if err != nil {
+		return nil, err
+	}
 	editor, err := st.Editor()
 	if err != nil {
 		return nil, err
@@ -248,6 +252,7 @@ func newView(deps Dependencies, version string) (*Model, error) {
 	model.openStartupGreeting()
 	model.release.IndexRanges()
 	model.review = uireview.New(model.defaultSplitLayout())
+	model.review.SetKeyBindings(reviewKeys)
 	model.prepareFrame()
 	return model, nil
 }

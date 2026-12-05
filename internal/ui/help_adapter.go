@@ -8,7 +8,6 @@ import (
 	uihelp "github.com/YoanWai/agent-manager/internal/ui/help"
 	uiquick "github.com/YoanWai/agent-manager/internal/ui/quick"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
-	uireview "github.com/YoanWai/agent-manager/internal/ui/review"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -17,7 +16,7 @@ import (
 type helpHost struct{ *Model }
 
 func (h helpHost) KeyTables() uihelp.Tables {
-	return uihelp.Tables{Session: h.services.keys, List: h.services.listKeys, ArrowStep: h.prefs.arrowStep, ArrowAttach: h.prefs.arrowAttach,
+	return uihelp.Tables{Session: h.services.keys, List: h.services.listKeys, ReviewHelp: h.review.KeyBindings().Binding(keybind.Help), ArrowStep: h.prefs.arrowStep, ArrowAttach: h.prefs.arrowAttach,
 		AttachedBack: h.prefs.arrowAttach && h.attachBindsPromptHead()}
 }
 
@@ -43,7 +42,7 @@ func (h helpHost) QuickKeys() uihelp.QuickKeys {
 }
 
 func (h helpHost) ReviewRows() [][2]string {
-	return uireview.HelpRows(h.services.listKeys.Binding(keybind.Help), h.prefs.glyphMode)
+	return h.review.HelpRows(h.prefs.glyphMode)
 }
 
 func (h helpHost) CursorMarker() string { return uiframe.CursorMarker }

@@ -296,3 +296,51 @@ func TestKeysOfANewerReleaseSurviveThisOne(t *testing.T) {
 		t.Fatalf("stored keys = %s, %v", raw, err)
 	}
 }
+
+func TestReviewKeysPersistAndReset(t *testing.T) {
+	dir := t.TempDir()
+	st := reopen(t, dir)
+	check := func(st *Store, want keybind.Table) {
+		t.Helper()
+		got, err := st.ReviewKeys()
+		if err != nil || !got.Equal(want) {
+			t.Fatalf("ReviewKeys = %+v, %v, want %+v", got, err, want)
+		}
+	}
+	defaults := keybind.DefaultReview()
+	check(st, defaults)
+	raw := `{"layout":["shift+x","F8"],"code_only":"none","help":"f2"}`
+	if err := CheckReviewKeys(raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(keybind.ReviewSetting, raw); err != nil {
+		t.Fatal(err)
+	}
+	changed := defaults.With(keybind.ReviewLayout, bindingOf(t, "X", "f8")).
+		With(keybind.ReviewCodeOnly, keybind.Binding{}).
+		With(keybind.Help, bindingOf(t, "f2"))
+	check(reopen(t, dir), changed)
+	if err := st.SetKeys(changed); err != nil {
+		t.Fatal(err)
+	}
+	check(reopen(t, dir), changed)
+	if err := st.SetKeys(defaults); err != nil {
+		t.Fatal(err)
+	}
+	check(reopen(t, dir), defaults)
+	if raw, err := st.Setting(keybind.ReviewSetting); raw != "{}" || err != nil {
+		t.Fatalf("reset row = %q, %v", raw, err)
+	}
+}
+
+func TestCheckReviewKeysRefusesInvalidOverrides(t *testing.T) {
+	for _, raw := range []string{
+		`{"layout":"esc"}`, `{"layout":"ctrl+c"}`, `{"layout":["pgdn","pgdown"]}`,
+		`{"layout":"pgdn","page_down":"pgdown"}`, `{"typo":"a"}`, `{"layout":null}`,
+		`{"layout":false}`, `{"layout":"ctrl+shift+x"}`, `null`,
+	} {
+		if err := CheckReviewKeys(raw); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+}

@@ -407,10 +407,12 @@ The footer offers `ctrl+r review mode` on every agent row, filled like quick pro
 | `c` / `d` | Write or drop a draft; mark feedback from a sent round handled or open |
 | `C` | Send the current drafts to the agent as one review prompt (`enter` or `y` confirms, `esc` cancels) |
 | `o` / `F3` | Open the current file in your editor |
-| Help binding (default `?`) | Review bindings only; `esc` returns to the review |
+| `?` | Review bindings only; `esc` returns to the review |
 | `esc` / `q` | Close the review |
 
 Each changeable value in the header wears its own key, so the scope, layout, repo, and target pills read as `s`, `u`, `r`, `B` legends at a glance.
+
+These are the default diff review keys. Change them in the **in diff review** section of the Settings **keybindings** picker. See [Diff review bindings](configuration.md#in-diff-review).
 
 ![review, side by side, with the changed lines tinted in full file context](screenshot-review.png)
 

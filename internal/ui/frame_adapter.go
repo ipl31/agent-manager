@@ -87,7 +87,11 @@ func (m *Model) placeKeys(hits keyHits, x, y int) {
 func (m *Model) placePainted(keys []presentation.PaintedKey, x, y int) {
 	var hits keyHits
 	for _, key := range keys {
-		hits = hits.Add(key.X0, key.X1, key.Y, key.Label)
+		if key.Action != "" {
+			hits = append(hits, keyHit{X0: key.X0, X1: key.X1, Y: key.Y, Action: key.Action})
+		} else {
+			hits = hits.Add(key.X0, key.X1, key.Y, key.Label)
+		}
 	}
 	m.placeKeys(hits, x, y)
 }

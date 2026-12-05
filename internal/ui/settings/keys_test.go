@@ -17,6 +17,7 @@ func testContext() Context {
 		Tools:   Tools{Agents: []string{"claude", "codex"}, Known: map[string]bool{"claude": true, "codex": true}},
 		Session: keybind.DefaultSession(),
 		List:    keybind.DefaultList(),
+		Review:  keybind.DefaultReview(),
 	}
 }
 
@@ -59,6 +60,7 @@ func viewContext() ViewContext {
 	return ViewContext{
 		Session:   ctx.Session,
 		List:      ctx.List,
+		Review:    ctx.Review,
 		Version:   "v1.0.0",
 		Height:    40,
 		Chrome:    func([][2]string) int { return 6 },
@@ -161,11 +163,11 @@ func TestKeyPickerSavesOnlyAChange(t *testing.T) {
 	if result := press(&s, ctx, "down", "d", "esc"); !result.SaveKeys {
 		t.Fatalf("esc = %+v, want the key save", result)
 	}
-	change, ok := s.KeysToSave(ctx.Session, ctx.List)
-	if !ok || !change.SessionChanged || change.ListChanged {
-		t.Fatalf("keys change = %#v, %v; want only the session table", change, ok)
+	change := s.KeysToSave([]keybind.Table{ctx.Session, ctx.List, ctx.Review})
+	if len(change) != 1 || change[0].Scope() != keybind.ScopeSession {
+		t.Fatalf("keys change = %#v; want only the session table", change)
 	}
-	if _, ok := s.KeysToSave(change.Session, change.List); ok {
+	if len(s.KeysToSave([]keybind.Table{change[0], ctx.List, ctx.Review})) != 0 {
 		t.Fatal("a table the lane already commits was offered again")
 	}
 }

@@ -63,9 +63,10 @@ type Pane struct {
 
 // LegendSection is one footer tier; root renders it with the shared legend.
 type LegendSection struct {
-	Title string
-	Quiet bool
-	Pairs [][2]string
+	Title   string
+	Quiet   bool
+	Pairs   [][2]string
+	Actions []string
 }
 
 type renderer struct {
@@ -87,6 +88,9 @@ func (s Styles) selectRow(row string) string {
 // keyPill renders a chip with the key that changes it dimmed in front, so
 // the header doubles as a key legend.
 func (s Styles) keyPill(key, text string, fg lipgloss.Color) string {
+	if key == "" {
+		return s.Chip.Foreground(fg).Render(text)
+	}
 	return s.Subtle.Render(key+" ") + s.Chip.Foreground(fg).Render(text)
 }
 
@@ -171,16 +175,16 @@ func (m *Model) Header(ctx RenderContext, sessName string, width int) string {
 	}
 	left := "  " + lipgloss.NewStyle().Foreground(s.Accent).Bold(true).Render("review · "+presentation.EscapeControlsInline(sessName))
 	var keys []presentation.PaintedKey
-	pill := func(key, text string, fg lipgloss.Color) {
+	pill := func(action, text string, fg lipgloss.Color) {
 		left += "  "
 		x := ansi.StringWidth(left)
-		left += s.keyPill(key, text, fg)
-		keys = append(keys, presentation.PaintedKey{X0: x, X1: ansi.StringWidth(left), Label: key})
+		left += s.keyPill(m.keyLabel(action, "/", ctx.GlyphMode), text, fg)
+		keys = append(keys, presentation.PaintedKey{X0: x, X1: ansi.StringWidth(left), Action: action})
 	}
-	pill("s", state.Scope.String(), s.Accent2)
-	pill("u", layout, s.Accent)
+	pill(keybind.ReviewScope, state.Scope.String(), s.Accent2)
+	pill(keybind.ReviewLayout, layout, s.Accent)
 	if state.CodeOnly {
-		pill("f", "code only", s.Accent)
+		pill(keybind.ReviewCodeOnly, "code only", s.Accent)
 	}
 	if root := state.Set.Repo.Root; root != "" {
 		name := filepath.Base(state.RepoSelected)
@@ -191,7 +195,7 @@ func (m *Model) Header(ctx RenderContext, sessName string, width int) string {
 		if len(state.RepoRoots) > 1 {
 			name = fmt.Sprintf("%s · %d repos", name, len(state.RepoRoots))
 		}
-		pill("r", name, s.Accent)
+		pill(keybind.ReviewRepo, name, s.Accent)
 		branch := presentation.EscapeControlsInline(state.Set.Repo.Branch)
 		target := ""
 		switch state.Scope {
@@ -205,7 +209,7 @@ func (m *Model) Header(ctx RenderContext, sessName string, width int) string {
 			if state.Set.BaseOverride == "" {
 				summary += " " + s.Subtle.Render("(auto)")
 			}
-			pill("B", summary, s.Accent)
+			pill(keybind.ReviewTarget, summary, s.Accent)
 		} else if branch != "" {
 			left += "  " + s.Subtle.Render(branch)
 		}
@@ -215,7 +219,7 @@ func (m *Model) Header(ctx RenderContext, sessName string, width int) string {
 			if m.commitPin.SHA == "" {
 				label += " " + s.Subtle.Render("(HEAD)")
 			}
-			pill("L", label, s.Accent)
+			pill(keybind.ReviewCommitPicker, label, s.Accent)
 		}
 	}
 
@@ -406,36 +410,32 @@ func (m *Model) Status(ctx RenderContext, width int) string {
 	return ""
 }
 
-func (m *Model) Legend(helpKey keybind.Binding, mode presentation.GlyphMode) []LegendSection {
+func (m *Model) Legend(mode presentation.GlyphMode) []LegendSection {
 	if m.annotationOpen {
 		return []LegendSection{{Title: "Comment", Pairs: [][2]string{
 			{"↵", "save"}, {"esc", "cancel"},
 		}}}
 	}
+	if m.sendConfirm {
+		return nil
+	}
 	review := LegendSection{Title: "Review"}
 	move := LegendSection{Title: "Move", Quiet: true}
-	for _, b := range keymap {
-		if b.Footer == nil {
-			continue
-		}
-		key := presentation.NavigationLabel(mode, b.legendKey())
-		if b.Action == actHelp {
-			if key = EffectiveHelpBinding(helpKey).Text("/", mode.Effective() == presentation.GlyphModeAdvanced); key == "" {
-				continue
-			}
-		}
-		text := b.Footer(m)
+	for _, action := range footerActions {
+		text := action.label(m)
 		if text == "" {
 			continue
 		}
-		pair := [2]string{key, text}
-		if b.Move {
-			move.Pairs = append(move.Pairs, pair)
-		} else {
-			review.Pairs = append(review.Pairs, pair)
+		key := m.keyLabel(action.name, "/", mode)
+		section := &review
+		if action.move {
+			section = &move
 		}
+		section.Pairs = append(section.Pairs, [2]string{key, text})
+		section.Actions = append(section.Actions, action.name)
 	}
 	move.Pairs = append(move.Pairs, quitPair)
+	move.Actions = append(move.Actions, "")
 	return []LegendSection{review, move}
 }
 

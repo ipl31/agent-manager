@@ -7,6 +7,7 @@ import "github.com/YoanWai/agent-manager/internal/keybind"
 type Tables struct {
 	Session      keybind.Table
 	List         keybind.Table
+	ReviewHelp   keybind.Binding
 	ArrowStep    bool
 	ArrowAttach  bool
 	AttachedBack bool
@@ -29,6 +30,7 @@ func ContextFor(reads Reads, width int) Context {
 	return Context{
 		SessionKeys:  tables.Session,
 		ListKeys:     tables.List,
+		ReviewHelp:   tables.ReviewHelp,
 		ArrowStep:    tables.ArrowStep,
 		ArrowAttach:  tables.ArrowAttach,
 		AttachedBack: tables.AttachedBack,

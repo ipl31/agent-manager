@@ -165,11 +165,11 @@ A CLI that is not on the list above is a feature request; the `CLIs` row in Sett
 
 ## Key bindings
 
-The **keybindings** row in Settings opens one picker with two tables: the keys the manager keeps inside a session, and the keys of its own list. Each action takes one key or several, and an action can be turned off. One key serves one action within a table.
+The **keybindings** row in Settings opens one picker with three tables: the keys the manager keeps inside a session, the keys of its own list, and the keys of full-screen diff review. Each action takes one key or several, and an action can be turned off. One key serves one action within a table.
 
 ### The picker
 
-The session keys come first and the manager's below them. `↵` binds the key you press next, `a` adds a second key to an action, `d` turns the action off, and `r` names what would move and asks, then puts the shipped keys back on every action. A key its table cannot take is refused there with the reason. Leaving the picker stores each table you changed and puts the keys to work at once, so no restart is needed.
+The picker lists session keys first, then list keys and diff review keys. `↵` binds the key you press next, `a` adds a second key to an action, `d` turns the action off, and `r` names what would move and asks, then puts the shipped keys back on every action. A key its table cannot take is refused there with the reason. Leaving the picker stores each table you changed and puts the keys to work at once, so no restart is needed.
 
 Only a key you moved is stored. An action at its shipped default follows that default, so a release that changes one reaches you, and a key you move back to its default follows it again. When a release adds an action whose default key you already gave to another action, your choice stays and the new action starts without a key, ready for you to give it one.
 
@@ -188,6 +188,17 @@ A session key is `ctrl+<letter>` (the symbols `@ \ ] ^ _` too), `alt+<letter or 
 Every key the list answers to is an action in the picker: `up`, `down`, `open`, `attach`, `step_in`, `step_out`, `reorder_up`, `reorder_down`, `new_session`, `terminal`, `new_group`, `fork`, `prompt`, `copy_reply`, `review`, `mark_idle`, `rename`, `move`, `editor`, `restart`, `kill`, `kill_all`, `revive`, `revive_all`, `archive`, `cancel_end`, `restore`, `delete`, `search`, `filter`, `archived`, `empty_groups`, `fold_all`, `resize`, `settings`, `messages`, `help` and `quit`.
 
 A list key is a plain character (`n`, `N`, `?`, `|`), a key name (`space`, `enter`, `tab`, `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pgup`, `pgdn`), `shift+` an arrow or tab, or the `ctrl+`, `alt+` and `f1` to `f12` forms above. `esc` and `ctrl+c` stay as they are. `esc` cancels everywhere. `ctrl+c` quits the manager even with `quit` turned off, and a focused session sends it to the agent. With saved prompts open over that session, `ctrl+c` closes the list. `settings` keeps at least one key, so the picker stays reachable. The footer, the `?` key map and the empty-list hints all read the table, so a moved key is named where it moved to.
+
+### In diff review
+
+Diff review has its own actions in the picker, including `layout`, `next_file`, `comment`, `send`, `help` and `close`. It accepts the same keys as the list. The header, footer and key map show the active review bindings. Turning a binding off leaves its mouse control available. Escape always closes review or cancels the open prompt. Draft editing, send confirmation and the review pickers have their own controls.
+
+From a shell, `agent-manager settings get keybindings.review` reads the stored overrides. Set them with a JSON object whose values are key names, arrays of key names or `"none"`. The command replaces the overrides for this scope. Omitted actions take their defaults, except when an override claims that key. Restart an open manager to load changes made from the shell.
+
+```bash
+agent-manager settings set keybindings.review '{"layout":["f8","alt+l"],"comment":"none"}'
+agent-manager settings set keybindings.review '{}'
+```
 
 ### Where the keys apply
 

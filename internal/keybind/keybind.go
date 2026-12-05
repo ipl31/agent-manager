@@ -65,6 +65,9 @@ func Parse(spec string) (Key, error) {
 	// The bare space bar is named before trimming would erase it.
 	name := Normalize(strings.TrimSpace(Normalize(spec)))
 	lower := strings.ToLower(name)
+	if lower == "pgdown" {
+		lower = "pgdn"
+	}
 	switch {
 	case name == "":
 		return Key{}, errors.New("a key is empty; write a character, a key name, ctrl+<key>, alt+<key> or f1..f12")
@@ -275,11 +278,46 @@ const (
 	Help        = "help"
 )
 
+const (
+	ReviewComment      = "comment"
+	ReviewDiscard      = "discard"
+	ReviewSend         = "send"
+	ReviewReviewed     = "reviewed"
+	ReviewMarkAll      = "mark_all"
+	ReviewScope        = "scope"
+	ReviewRepo         = "repo"
+	ReviewBranch       = "branch"
+	ReviewTarget       = "target"
+	ReviewCommitPicker = "commit"
+	ReviewOlderCommit  = "older_commit"
+	ReviewNewerCommit  = "newer_commit"
+	ReviewOldestCommit = "oldest_commit"
+	ReviewNewestCommit = "newest_commit"
+	ReviewLineUp       = "line_up"
+	ReviewLineDown     = "line_down"
+	ReviewHalfDown     = "half_down"
+	ReviewHalfUp       = "half_up"
+	ReviewPageUp       = "page_up"
+	ReviewPageDown     = "page_down"
+	ReviewTop          = "top"
+	ReviewBottom       = "bottom"
+	ReviewNextFile     = "next_file"
+	ReviewPrevFile     = "prev_file"
+	ReviewNextChange   = "next_change"
+	ReviewPrevChange   = "prev_change"
+	ReviewLayout       = "layout"
+	ReviewCodeOnly     = "code_only"
+	ReviewOpenFile     = "open_file"
+	ReviewClose        = "close"
+)
+
 const NewConnection = "new_connection"
 
 const (
-	ScopeSession = "session"
-	ScopeList    = "list"
+	ScopeSession  = "session"
+	ScopeList     = "list"
+	ScopeReview   = "review"
+	ReviewSetting = "keybindings." + ScopeReview
 )
 
 var sessionActions = []Action{
@@ -333,6 +371,40 @@ var listActions = []Action{
 	{Quit, "quit (sessions keep running)", keys("q")},
 }
 
+var reviewActions = []Action{
+	{ReviewComment, "comment on the line", keys("c")},
+	{ReviewDiscard, "remove a draft, or mark sent feedback handled / open", keys("d")},
+	{ReviewSend, "send drafts to the agent as the next review round", keys("C")},
+	{ReviewReviewed, "mark the file reviewed", keys("space")},
+	{ReviewMarkAll, "mark every listed file reviewed, or clear them all", keys("A")},
+	{ReviewScope, "cycle the scope (uncommitted / vs target / commit / staged)", keys("s")},
+	{ReviewRepo, "pick the repo when the session dir holds several", keys("r")},
+	{ReviewBranch, "switch to another worktree, listed by branch", keys("b")},
+	{ReviewTarget, "pick the target branch, bounding the branch diff and commit list", keys("B")},
+	{ReviewCommitPicker, "pick the commit the commit scope shows", keys("L")},
+	{ReviewOlderCommit, "older commit", keys("[")},
+	{ReviewNewerCommit, "newer commit", keys("]")},
+	{ReviewOldestCommit, "oldest commit", keys("{")},
+	{ReviewNewestCommit, "newest commit", keys("}")},
+	{ReviewLineUp, "move a line up", keys("up", "k")},
+	{ReviewLineDown, "move a line down", keys("down", "j")},
+	{ReviewHalfDown, "move half a page down", keys("ctrl+d")},
+	{ReviewHalfUp, "move half a page up", keys("ctrl+u")},
+	{ReviewPageUp, "move a page up", keys("pgup")},
+	{ReviewPageDown, "move a page down", keys("pgdn")},
+	{ReviewTop, "top of the file", keys("g")},
+	{ReviewBottom, "bottom of the file", keys("G")},
+	{ReviewNextFile, "next file", keys("tab", "J")},
+	{ReviewPrevFile, "previous file", keys("shift+tab", "K")},
+	{ReviewNextChange, "next change", keys("n")},
+	{ReviewPrevChange, "previous change", keys("N")},
+	{ReviewLayout, "unified / split layout", keys("u")},
+	{ReviewCodeOnly, "code files only (hides images, assets, lock files)", keys("f")},
+	{ReviewOpenFile, "open the current file in your editor", keys("o", "f3")},
+	{Help, "this key map", keys("?")},
+	{ReviewClose, "close the review", keys("q")},
+}
+
 func keys(specs ...string) Binding {
 	parsed := make([]Key, 0, len(specs))
 	for _, spec := range specs {
@@ -361,6 +433,15 @@ func DefaultSession() Table {
 func DefaultList() Table {
 	table, _ := build(ScopeList, listActions, nil)
 	return table
+}
+
+func DefaultReview() Table {
+	table, _ := ReviewTable(nil)
+	return table
+}
+
+func ReviewTable(written map[string]Binding) (Table, error) {
+	return build(ScopeReview, reviewActions, written)
 }
 
 // SessionTable is the session table over what was written for it: an

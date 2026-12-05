@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/YoanWai/agent-manager/internal/diff"
-	"github.com/YoanWai/agent-manager/internal/keybind"
 	uiframe "github.com/YoanWai/agent-manager/internal/ui/frame"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	uireview "github.com/YoanWai/agent-manager/internal/ui/review"
@@ -220,8 +219,16 @@ func (m *Model) viewDiffFooter() string { return m.diffFooter().Text }
 
 func (m *Model) diffFooter() legend {
 	var sections []legendSection
-	for _, section := range m.review.Legend(m.services.listKeys.Binding(keybind.Help), m.prefs.glyphMode) {
-		sections = append(sections, legendSection{Title: section.Title, Quiet: section.Quiet, Pairs: section.Pairs})
+	for _, section := range m.review.Legend(m.prefs.glyphMode) {
+		sections = append(sections, legendSection{Title: section.Title, Quiet: section.Quiet, Pairs: section.Pairs, PairActions: section.Actions})
 	}
-	return paintLegend(sections, m.layout.width, m.prefs.glyphMode)
+	footer := paintLegend(sections, m.layout.width, m.prefs.glyphMode)
+	actions := 0
+	for _, section := range sections {
+		actions += len(section.Pairs)
+	}
+	if len(footer.Hits) < actions {
+		return uiframe.PaintNarrowLegend(sections, m.layout.width, uiframe.LiveCap(m.prefs.glyphMode), uiframe.Worded, max(uiframe.MaxRows, m.layout.height/4))
+	}
+	return footer
 }

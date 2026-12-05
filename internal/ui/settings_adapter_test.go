@@ -1874,6 +1874,18 @@ func TestSettingSpecsCoverEveryKeySettingsWrites(t *testing.T) {
 	m.applyCmd(t, m.openSettings())
 	m.openSettingsCLIPicker(t)
 	m.handleSettingsKey(tea.KeyMsg{Type: tea.KeyEsc})
+	m.settingsCard().State().Field = uisettings.FieldKeybindings
+	m.handleSettingsKey(tea.KeyMsg{Type: tea.KeyEnter})
+	d := m.settingsCard().State()
+	d.Tables[2] = d.Tables[2].With(keybind.ReviewLayout, bindingOf(t, "f8"))
+	_, keysSave := m.handleSettingsKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if keysSave != nil {
+		m.applyTestMsg(t, keysSave())
+	}
+	m.drainEffects(t)
+	if got := m.review.KeyBindings().Binding(keybind.ReviewLayout).Label(); got != "f8" {
+		t.Fatalf("live review layout key = %q", got)
+	}
 	// A save writes only the rows that changed; with no baseline every row
 	// counts as changed, as on a fresh profile's first save.
 	m.settingsCard().State().Baseline = nil
@@ -2776,7 +2788,7 @@ func TestListPickerRefusesWhatWouldStrandTheUser(t *testing.T) {
 
 // Thirty-odd rows do not fit a short terminal: the picker shows a window
 // around the cursor and says how many rows lie beyond it.
-func TestListPickerScrollsAroundTheCursor(t *testing.T) {
+func TestKeyPickerScrollsAroundTheCursor(t *testing.T) {
 	m := keyPickerModel(t)
 	m.layout.height = 20
 	below, above := regexp.MustCompile(`↓ \d+ more`), regexp.MustCompile(`↑ \d+ more`)
@@ -2786,7 +2798,7 @@ func TestListPickerScrollsAroundTheCursor(t *testing.T) {
 	}
 	m.settingsCard().State().KeyCursor = len(uisettings.KeyRows(m.settingsCard().State().Tables)) - 1
 	bottom := ansi.Strip(m.viewSettings())
-	if !strings.Contains(bottom, "quit") || !above.MatchString(bottom) || below.MatchString(bottom) {
+	if !strings.Contains(bottom, "close the review") || !above.MatchString(bottom) || below.MatchString(bottom) {
 		t.Fatalf("at the bottom the last row shows and only the rows above are counted:\n%s", bottom)
 	}
 }

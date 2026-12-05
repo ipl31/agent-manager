@@ -12,7 +12,8 @@ import (
 
 func TestReviewUsesConfiguredHelpBinding(t *testing.T) {
 	m := reviewModel(t)
-	m.services.listKeys = m.services.listKeys.With(keybind.Help, bindingOf(t, "H"))
+	m.services.listKeys = m.services.listKeys.With(keybind.Help, bindingOf(t, "z"))
+	m.review.SetKeyBindings(m.review.KeyBindings().With(keybind.Help, bindingOf(t, "H")))
 	m.handleDiffKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("?")})
 	if m.helpOpen() || m.base != baseReview {
 		t.Fatal("old Help alias still opens Help")
@@ -29,66 +30,58 @@ func TestReviewUsesConfiguredHelpBinding(t *testing.T) {
 	if !strings.Contains(footer, "H keys") || strings.Contains(footer, "? keys") {
 		t.Fatalf("footer=%q", footer)
 	}
-	m.services.listKeys = m.services.listKeys.With(keybind.Help, keybind.Binding{})
-	for _, key := range []string{"?", "H"} {
+	m.review.SetKeyBindings(m.review.KeyBindings().With(keybind.Help, keybind.Binding{}))
+	for _, key := range []string{"?", "H", "z"} {
 		m.handleDiffKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
 		if m.helpOpen() || m.base != baseReview {
 			t.Fatalf("disabled Help opens via %s", key)
 		}
 	}
-	if footer = strings.Join(strings.Fields(ansi.Strip(m.viewDiffFooter())), " "); strings.Contains(footer, " keys") {
+	if footer = strings.Join(strings.Fields(ansi.Strip(m.viewDiffFooter())), " "); strings.Contains(footer, "H keys") || strings.Contains(footer, "? keys") {
 		t.Fatalf("disabled Help footer=%q", footer)
 	}
 }
 
-func TestReviewMixedHelpBindingsMatchCatalogAndModalHints(t *testing.T) {
+func TestReviewHelpClickWhenKeyboardBindingIsOff(t *testing.T) {
 	m := reviewModel(t)
-	keys, err := keybind.ListTable(map[string]keybind.Binding{keybind.Help: bindingOf(t, "b", "H")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.services.listKeys = keys
-	footer := strings.Join(strings.Fields(ansi.Strip(m.viewDiffFooter())), " ")
-	if !strings.Contains(footer, "b branch") || !strings.Contains(footer, "H keys") || strings.Contains(footer, "b/H keys") {
-		t.Fatalf("Review footer disagrees: %s", footer)
-	}
-	for _, closeKey := range []string{"b", "H"} {
-		m.handleDiffKey(runeKey("H"))
-		if !m.helpOpen() {
-			t.Fatal("H did not open Help")
-		}
-		content := helpSurfaceOf(m).State().Content(uihelp.ContextFor(helpHost{m}, 100))
-		body := strings.Join(strings.Fields(ansi.Strip(strings.Join(content.Lines, "\n"))), " ")
-		if !strings.Contains(body, "H this key map") || strings.Contains(body, "b / H this key map") {
-			t.Fatalf("Review catalog: %s", body)
-		}
-		foundClose := false
-		for _, pair := range content.Hints {
-			if pair[1] == "close" {
-				foundClose = strings.Contains(pair[0], "b") && strings.Contains(pair[0], "H")
+	m.review.SetKeyBindings(m.review.KeyBindings().With(keybind.Help, keybind.Binding{}))
+	preparedView(m)
+	for _, painted := range m.layout.keyHits {
+		if painted.Action == keybind.Help {
+			m = leftClick(m, painted.X0, painted.Y)
+			if !m.helpOpen() {
+				t.Fatal("click did not open Help")
 			}
-		}
-		if !foundClose {
-			t.Fatalf("modal close keys not advertised: %+v", content.Hints)
-		}
-		m.handleKey(runeKey(closeKey))
-		if m.helpOpen() || m.base != baseReview {
-			t.Fatalf("advertised %s did not close Help", closeKey)
+			return
 		}
 	}
-	m.services.listKeys = keys.With(keybind.Help, bindingOf(t, "c", "H"))
-	m = clickLabel(t, m, "c comment")
-	if !m.review.Snapshot().Annotating || m.helpOpen() {
-		t.Fatal("comment footer opened Help")
-	}
-	m.handleDiffKey(namedKey(tea.KeyEsc))
-	m = clickLabel(t, m, "H keys")
-	if !m.helpOpen() {
-		t.Fatal("Help footer did not open Help")
-	}
+	t.Fatal("disabled Help is missing its mouse control")
 }
 
 func (m *Model) helpOpen() bool {
 	_, ok := surfaceOf[*uihelp.Surface](m)
 	return ok
+}
+
+func TestRemappedReviewLayoutUsesTheSameKeyboardAndMouseAction(t *testing.T) {
+	m := reviewModel(t)
+	m.review.SetKeyBindings(m.review.KeyBindings().With(keybind.ReviewLayout, bindingOf(t, "f8", "alt+l")))
+	before := m.review.Snapshot().SideBySide
+	m.handleDiffKey(runeKey("u"))
+	if m.review.Snapshot().SideBySide != before {
+		t.Fatal("old layout key still works")
+	}
+	m.handleDiffKey(namedKey(tea.KeyF8))
+	if m.review.Snapshot().SideBySide == before {
+		t.Fatal("F8 did not switch layout")
+	}
+	header := ansi.Strip(strings.Split(preparedView(m), "\n")[0])
+	col := strings.Index(header, "f8/alt+l")
+	if col < 0 {
+		t.Fatalf("header has no layout aliases: %s", header)
+	}
+	m = leftClick(m, ansi.StringWidth(header[:col]), 0)
+	if m.review.Snapshot().SideBySide != before {
+		t.Fatal("click did not switch layout back")
+	}
 }

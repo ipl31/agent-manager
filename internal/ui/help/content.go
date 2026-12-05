@@ -57,6 +57,7 @@ func CurrentStyles() Styles {
 type Context struct {
 	SessionKeys  keybind.Table
 	ListKeys     keybind.Table
+	ReviewHelp   keybind.Binding
 	ArrowStep    bool
 	ArrowAttach  bool
 	AttachedBack bool
@@ -177,7 +178,7 @@ func (s State) Content(ctx Context) Content {
 		Title:  title,
 		Head:   head,
 		Lines:  lines,
-		Hints:  s.hints(ctx.ListKeys.Binding(keybind.Help), ctx.Glyphs.Mode),
+		Hints:  s.hints(s.toggleBinding(ctx), ctx.Glyphs.Mode),
 		Offset: s.scroll,
 	}
 }
@@ -195,6 +196,13 @@ func (s State) searchLine(sections []helpSection, ctx Context) string {
 		label = " key"
 	}
 	return line + ctx.Styles.Subtle.Render(fmt.Sprintf("   %d%s", count, label))
+}
+
+func (s State) toggleBinding(ctx Context) keybind.Binding {
+	if s.scope == Review {
+		return ctx.ReviewHelp
+	}
+	return ctx.ListKeys.Binding(keybind.Help)
 }
 
 func (s State) hints(binding keybind.Binding, mode presentation.GlyphMode) [][2]string {

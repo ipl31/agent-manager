@@ -7,7 +7,6 @@ import (
 
 	"github.com/YoanWai/agent-manager/internal/deps"
 	"github.com/YoanWai/agent-manager/internal/git"
-	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/lifecyclehook"
 	"github.com/YoanWai/agent-manager/internal/store"
 	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
@@ -292,13 +291,21 @@ func (m *Model) handleReviewPreferences(msg uireviewsource.PreferencesMsg) (tea.
 }
 
 func (m *Model) handleDiffKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	ctx := uireview.KeyContext{CodeHeight: m.diffCodeHeight(), PersistenceAvailable: m.services.store != nil, HelpKey: m.services.listKeys.Binding(keybind.Help)}
+	return m.runReviewInput(func(ctx uireview.KeyContext) uireview.KeyResult { return m.review.Key(msg, ctx) })
+}
+
+func (m *Model) handleReviewAction(action string) (tea.Model, tea.Cmd) {
+	return m.runReviewInput(func(ctx uireview.KeyContext) uireview.KeyResult { return m.review.RunAction(action, ctx) })
+}
+
+func (m *Model) runReviewInput(run func(uireview.KeyContext) uireview.KeyResult) (tea.Model, tea.Cmd) {
+	ctx := uireview.KeyContext{CodeHeight: m.diffCodeHeight(), PersistenceAvailable: m.services.store != nil}
 	if sess, ok := m.diffSession(); ok && m.isShell(sess.Tool) {
 		ctx.IsShell = true
 		ctx.SendError = uisession.ShellPromptHint(sess.Name)
 	}
 	scope := m.review.Scope()
-	result := m.review.Key(msg, ctx)
+	result := run(ctx)
 	m.saveReviewScope(scope)
 	if result.Error != "" {
 		m.reportErr(result.Error)

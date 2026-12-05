@@ -555,11 +555,11 @@ func TestCommitScopeClicksReachEveryControl(t *testing.T) {
 	dir := gitRepoWithCommitStack(t)
 	openCommitScope(t, m, dir)
 	commits := m.review.Snapshot().Commits
-	x, y := paintedCell(t, m, "[/]")
+	x, y := paintedCell(t, m, "[ older commit")
 	m, cmd := leftClickCmd(m, x, y)
 	m.drainCmds(t, cmd)
 	if got, want := m.review.Snapshot().CommitPin, (uireview.CommitPin{SHA: commits[1].SHA, Index: 1}); got != want {
-		t.Fatalf("a click on [/] should step one older, pin = %+v, want %+v", got, want)
+		t.Fatalf("a click on older commit should step one older, pin = %+v, want %+v", got, want)
 	}
 	x, y = paintedCell(t, m, "b.go")
 	if m = leftPress(m, x, y); m.currentFileDiff().File.Path != "b.go" {

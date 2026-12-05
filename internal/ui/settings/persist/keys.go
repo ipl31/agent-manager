@@ -7,74 +7,50 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// KeySaver writes one key table; tests script a failing write through it.
 type KeySaver func(table keybind.Table) error
 
-// KeysRequest is the key picker's tables at dispatch, with which of them the
-// picker changed.
 type KeysRequest struct {
-	List, Session  keybind.Table
-	ListChanged    bool
-	SessionChanged bool
+	Tables []keybind.Table
 }
 
-// KeysResult reports which tables landed; a partial failure commits the
-// first and stops.
 type KeysResult struct {
-	ListCommitted    bool
-	SessionCommitted bool
+	Committed int
 }
 
 type KeysRoot interface {
 	ReportErr(text string)
-	SaveKeys(list, session keybind.Table, listChanged, sessionChanged bool) tea.Cmd
+	SaveKeys(tables []keybind.Table) tea.Cmd
 }
 
 func RunKeys(request KeysRequest, save KeySaver) (KeysResult, error) {
 	result := KeysResult{}
-	tot := 0
-	if request.ListChanged {
-		tot++
-	}
-	if request.SessionChanged {
-		tot++
-	}
-	committed := 0
-	if request.ListChanged {
-		if err := save(request.List); err != nil {
-			return result, fmt.Errorf("key save committed %d of %d writes: %w", committed, tot, err)
+	for _, table := range request.Tables {
+		if err := save(table); err != nil {
+			return result, fmt.Errorf("key save committed %d of %d writes: %w", result.Committed, len(request.Tables), err)
 		}
-		result.ListCommitted = true
-		committed++
-	}
-	if request.SessionChanged {
-		if err := save(request.Session); err != nil {
-			return result, fmt.Errorf("key save committed %d of %d writes: %w", committed, tot, err)
-		}
-		result.SessionCommitted = true
+		result.Committed++
 	}
 	return result, nil
 }
 
 func ApplyKeys(root KeysRoot, request KeysRequest, result KeysResult, err error) tea.Cmd {
-	cmd := root.SaveKeys(request.List, request.Session, result.ListCommitted, result.SessionCommitted)
+	cmd := root.SaveKeys(request.Tables[:result.Committed])
 	if err != nil {
 		root.ReportErr(err.Error())
-		return nil
 	}
 	return cmd
 }
 
-// Expected is the tables the store will hold once the queued key saves
-// land, running first, so a picker submits only what is still different.
-func Expected(list, session keybind.Table, queued []KeysRequest) (keybind.Table, keybind.Table) {
-	for _, pending := range queued {
-		if pending.ListChanged {
-			list = pending.List
-		}
-		if pending.SessionChanged {
-			session = pending.Session
+// Expected updates the tables with pending writes in lane order.
+func Expected(tables []keybind.Table, queued []KeysRequest) {
+	for _, request := range queued {
+		for _, pending := range request.Tables {
+			for i, keys := range tables {
+				if pending.Scope() == keys.Scope() {
+					tables[i] = pending
+					break
+				}
+			}
 		}
 	}
-	return list, session
 }

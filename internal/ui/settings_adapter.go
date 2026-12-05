@@ -30,9 +30,9 @@ func SettingSpecs() ([]store.SettingSpec, error) {
 	specs := uisettings.Specs(cfg.AgentToolNames())
 	out := make([]store.SettingSpec, len(specs))
 	for i, spec := range specs {
-		out[i] = store.SettingSpec(spec)
+		out[i] = store.SettingSpec{Key: spec.Key, Values: spec.Values, Default: spec.Default, List: spec.List, Row: spec.Row}
 	}
-	return out, nil
+	return append(out, store.SettingSpec{Key: keybind.ReviewSetting, Default: "{}", Row: "keybindings", Validate: store.CheckReviewKeys}), nil
 }
 
 func (m *Model) openSettings() tea.Cmd {
@@ -192,17 +192,18 @@ func (m *Model) captureHiddenSave(d *uisettings.State) tea.Cmd {
 // writes happen off the update path and a partial commit reconciles the
 // runtime to the store.
 func (m *Model) saveSettingsKeys(d *uisettings.State) tea.Cmd {
-	expectedSession, expectedList := m.settingsKeyTables()
-	request, ok := uipersist.KeysToSubmit(d.KeysToSave(expectedSession, expectedList))
-	if !ok {
+	session, list, review := m.settingsKeyTables()
+	tables := d.KeysToSave([]keybind.Table{session, list, review})
+	if len(tables) == 0 {
 		return nil
 	}
-	return m.submitKeys(request)
+	return m.submitKeys(uipersist.KeysRequest{Tables: tables})
 }
 
-func (m *Model) settingsKeyTables() (keybind.Table, keybind.Table) {
-	expectedList, expectedSession := uipersist.Expected(m.services.listKeys, m.services.keys, m.queuedKeys())
-	return expectedSession, expectedList
+func (m *Model) settingsKeyTables() (keybind.Table, keybind.Table, keybind.Table) {
+	tables := []keybind.Table{m.services.keys, m.services.listKeys, m.review.KeyBindings()}
+	uipersist.Expected(tables, m.queuedKeys())
+	return tables[0], tables[1], tables[2]
 }
 
 // queuedKeys lists the key saves on the lane, running first, in the order
@@ -494,6 +495,7 @@ func (m *Model) paintSettings(d *uisettings.State) string {
 		GlyphMode:  m.prefs.glyphMode,
 		Session:    m.services.keys,
 		List:       m.services.listKeys,
+		Review:     m.review.KeyBindings(),
 		Envs:       m.settingsEnvs(),
 		Version:    m.release.Version,
 		Latest:     m.release.Latest,
@@ -532,13 +534,14 @@ var _ columnClicker = (*uisettings.Surface)(nil)
 type settingsHost struct{ m *Model }
 
 func (h settingsHost) Context() uisettings.Context {
-	session, list := h.m.settingsKeyTables()
+	session, list, review := h.m.settingsKeyTables()
 	return uisettings.Context{
 		Tools:       uipersist.Tools(h.m.services.cfg),
 		Hidden:      h.m.settings.Cache.Hidden(),
 		DefaultTool: h.m.settings.Cache.Value(uisettings.DefaultToolSetting),
 		Session:     session,
 		List:        list,
+		Review:      review,
 		UpdateReady: h.m.release.Latest != "",
 	}
 }
@@ -643,16 +646,21 @@ func (h settingsSaveHost) Update(staged bool) tea.Cmd {
 	return h.m.release.Apply()
 }
 
-// SaveKeys re-applies the saved tables to the sessions already running.
-func (h settingsSaveHost) SaveKeys(list, session keybind.Table, listChanged, sessionChanged bool) tea.Cmd {
+// SaveKeys mirrors the tables that committed and refreshes tmux if needed.
+func (h settingsSaveHost) SaveKeys(tables []keybind.Table) tea.Cmd {
 	m := h.m
-	if listChanged {
-		m.services.listKeys = list
+	var refresh tea.Cmd
+	for _, table := range tables {
+		switch table.Scope() {
+		case keybind.ScopeList:
+			m.services.listKeys = table
+		case keybind.ScopeSession:
+			m.services.keys = table
+			m.services.tmux.SetSessionKeys(table)
+			refresh = func() tea.Msg { return m.refreshExistingSessionUX() }
+		case keybind.ScopeReview:
+			m.review.SetKeyBindings(table)
+		}
 	}
-	if sessionChanged {
-		m.services.keys = session
-		m.services.tmux.SetSessionKeys(session)
-		return func() tea.Msg { return m.refreshExistingSessionUX() }
-	}
-	return nil
+	return refresh
 }

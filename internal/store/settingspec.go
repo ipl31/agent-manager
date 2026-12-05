@@ -16,12 +16,16 @@ type SettingSpec struct {
 	List bool
 	// Row is the label of the Settings row that steps this key, empty for a
 	// key the shell alone sets.
-	Row string
+	Row      string
+	Validate func(string) error
 }
 
 // Check reports whether value is one the key takes. A key with no Values
 // takes any text.
 func (s SettingSpec) Check(value string) error {
+	if s.Validate != nil {
+		return s.Validate(value)
+	}
 	if len(s.Values) == 0 {
 		return nil
 	}
