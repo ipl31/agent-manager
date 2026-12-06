@@ -100,9 +100,10 @@ func conflictSides(conflict *keybind.ConflictError, moved []string) (held, refus
 // runtime picks up another writer's change to an action the picker left
 // alone, and a partial or refused save still leaves the runtime on the
 // store. Every table the request wrote then becomes the picker's base as
-// the runtime holds it: one the save failed on, or never reached, goes
-// back to the keys that last committed, so a retry of the same key writes
-// it rather than matching the save that never landed.
+// the store will hold it once the key saves still queued land: one the
+// save failed on, or never reached, goes back to the keys that last
+// committed plus those queued saves, so a retry of the same key writes it
+// rather than matching the save that never landed.
 func ApplyKeys(root KeysRoot, request KeysRequest, result KeysResult, err error) tea.Cmd {
 	cmd := root.SaveKeys(result.Tables)
 	root.AdoptKeys(request.Scopes())

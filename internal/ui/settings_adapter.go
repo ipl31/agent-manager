@@ -675,15 +675,17 @@ func (h settingsSaveHost) SaveKeys(tables []keybind.Table) tea.Cmd {
 	return refresh
 }
 
-// AdoptKeys makes the runtime tables of the scopes a key save wrote the
-// base of an open key picker.
+// AdoptKeys makes the tables of the scopes a key save wrote the base of an
+// open key picker, as the store will hold them once the key saves still on
+// the lane land: the rule a picker opens on, so a failed save never moves
+// the base off a key a later save is still writing.
 func (h settingsSaveHost) AdoptKeys(scopes []string) {
 	card, open := surfaceOf[*uisettings.Surface](h.m)
 	if !open {
 		return
 	}
 	var tables []keybind.Table
-	for _, keys := range h.m.runtimeKeyTables() {
+	for _, keys := range h.m.settingsKeyTables() {
 		if slices.Contains(scopes, keys.Scope()) {
 			tables = append(tables, keys)
 		}

@@ -3226,6 +3226,64 @@ func TestUnsavedKeyLeavesAReopenedPickerOnTheCommittedKeys(t *testing.T) {
 	}
 }
 
+// A failed save that completes while a later save is still queued leaves
+// the picker's base on the queued key, not the one committed before both:
+// moving the key back to the committed one then queues a save, so the
+// queued key does not land over the user's last choice.
+func TestFailedKeySaveKeepsThePickerOnAKeyStillQueued(t *testing.T) {
+	m := keyPickerModel(t)
+	reopen := func() {
+		m.settingsCard().State().Field = uisettings.FieldKeybindings
+		m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
+	}
+	m.pickKey(t, keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF9))
+	m.applyCmd(t, m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc}))
+	m.drainEffects(t)
+	if got := m.services.keys.Binding(keybind.Detach).Label(); got != "f9" {
+		t.Fatalf("runtime detach = %q, want the committed f9", got)
+	}
+
+	save := storeKeySaver(m.services.store)
+	m.services.saveKeys = func(uisettings.KeyChange) (keybind.Table, error) {
+		return keybind.Table{}, errors.New("scripted f8 write failure")
+	}
+	reopen()
+	m.pickKey(t, keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF8))
+	failing := m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
+	m.services.saveKeys = save
+	reopen()
+	m.pickKey(t, keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF10))
+	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
+	reopen()
+	if got := pickerTable(t, m, keybind.ScopeSession).Binding(keybind.Detach).Label(); got != "f10" {
+		t.Fatalf("the reopened picker shows detach on %q, want the queued f10", got)
+	}
+
+	m.applyTestMsg(t, failing())
+	if m.errBar.text == "" {
+		t.Fatal("the failed f8 save should report why")
+	}
+	if len(m.queuedKeys()) != 1 {
+		t.Fatalf("queued key saves = %d after the f8 failure, want the f10 save still queued", len(m.queuedKeys()))
+	}
+	if got := pickerTable(t, m, keybind.ScopeSession).Binding(keybind.Detach).Label(); got != "f10" {
+		t.Fatalf("the open picker shows detach on %q after the f8 failure, want the queued f10", got)
+	}
+
+	m.pickKey(t, keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF9))
+	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
+	if len(m.queuedKeys()) != 2 {
+		t.Fatalf("queued key saves = %d, want the move back to f9 queued behind f10", len(m.queuedKeys()))
+	}
+	m.drainEffects(t)
+	if row := storedKeyRow(t, m, keybind.ScopeSession); row != `{"detach":["f9"]}` {
+		t.Fatalf("stored session row = %s, want the user's last choice f9", row)
+	}
+	if got := m.services.keys.Binding(keybind.Detach).Label(); got != "f9" {
+		t.Fatalf("runtime detach = %q, want f9", got)
+	}
+}
+
 func TestBlockedKeySaveLeavesNavigationAndResizeRunning(t *testing.T) {
 	m := keyPickerModel(t)
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
