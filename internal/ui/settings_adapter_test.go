@@ -3112,6 +3112,41 @@ func TestRefusedKeySaveMovesAPickerReopenedBehindIt(t *testing.T) {
 	}
 }
 
+// A refusal that reaches a picker reopened behind it puts back only the
+// move that clashes with the stored row; an unrelated move made in the
+// reopened picker stays for the next save.
+func TestRefusedKeySaveKeepsTheReopenedPickersOtherMoves(t *testing.T) {
+	m := keyPickerModel(t)
+	row := `{"filter":["Z"],"quit":["N"]}`
+	if err := m.services.store.SetSetting("keybindings."+keybind.ScopeList, row); err != nil {
+		t.Fatal(err)
+	}
+	m.pickKey(t, keybind.ScopeList, keybind.NewSession, runeKey("N"))
+	cmd := m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
+	m.settingsCard().State().Field = uisettings.FieldKeybindings
+	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
+	m.pickKey(t, keybind.ScopeList, keybind.Help, namedKey(tea.KeyF10))
+	m.pickKey(t, keybind.ScopeList, keybind.Search, runeKey("Z"))
+	m.applyCmd(t, cmd)
+	m.drainEffects(t)
+
+	table := pickerTable(t, m, keybind.ScopeList)
+	if got := table.Binding(keybind.Help).Label(); got != "f10" {
+		t.Fatalf("help = %q, want the unrelated move to f10 kept", got)
+	}
+	if got := table.Binding(keybind.Search).Label(); got != "/" {
+		t.Fatalf("search = %q, want the move clashing with the stored Z put back on /", got)
+	}
+	if got := table.Binding(keybind.Filter).Label(); got != "Z" {
+		t.Fatalf("filter = %q, want the stored Z", got)
+	}
+	m.applyCmd(t, m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc}))
+	m.drainEffects(t)
+	if got := storedKeyRow(t, m, keybind.ScopeList); got != `{"filter":["Z"],"help":["f10"],"quit":["N"]}` {
+		t.Fatalf("the next save stored %s, want help on f10 over the other writer's row", got)
+	}
+}
+
 func TestBlockedKeySaveLeavesNavigationAndResizeRunning(t *testing.T) {
 	m := keyPickerModel(t)
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})

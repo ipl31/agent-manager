@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -227,24 +228,52 @@ func (s *State) AdvanceKeyBase() {
 // the base the next save measures from, so a save the store refused is
 // measured against the keys that stand, and a retry writes what it needs.
 // An action the picker has not moved from its base shows what the store
-// holds; one it has moved keeps the move, unless that leaves the table
-// with a clash, which the picker could then never clear.
+// holds; one it has moved keeps the move, unless the move clashes with a
+// key the store holds, which the picker could then never clear. Only the
+// clashing move goes back to the stored key; the rest stay.
 func (s *State) AdoptStoredKeys(stored []keybind.Table) {
 	for _, table := range stored {
 		for i, keys := range s.Tables {
 			if keys.Scope() != table.Scope() {
 				continue
 			}
+			moved := map[string]bool{}
 			adopted := table
 			for _, action := range keys.Actions() {
 				if keys.Binding(action.Name).Label() != s.KeyBase[i].Binding(action.Name).Label() {
+					moved[action.Name] = true
 					adopted = adopted.With(action.Name, keys.Binding(action.Name))
 				}
 			}
-			if adopted.Validate() != nil {
-				adopted = table
-			}
-			s.Tables[i], s.KeyBase[i] = adopted, table
+			s.Tables[i], s.KeyBase[i] = withoutClashingMoves(adopted, table, moved), table
 		}
+	}
+}
+
+// withoutClashingMoves puts each moved action that clashes back on its
+// stored key, one at a time, since a move put back can clash in turn with
+// another move that took its old key. A clash between two keys the store
+// holds, or a table refused for another reason, leaves the stored table.
+func withoutClashingMoves(adopted, stored keybind.Table, moved map[string]bool) keybind.Table {
+	for {
+		err := adopted.Validate()
+		if err == nil {
+			return adopted
+		}
+		var conflict *keybind.ConflictError
+		if !errors.As(err, &conflict) {
+			return stored
+		}
+		var back string
+		switch {
+		case moved[conflict.Action]:
+			back = conflict.Action
+		case moved[conflict.Owner]:
+			back = conflict.Owner
+		default:
+			return stored
+		}
+		delete(moved, back)
+		adopted = adopted.With(back, stored.Binding(back))
 	}
 }
