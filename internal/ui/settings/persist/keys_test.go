@@ -118,7 +118,7 @@ func TestRunKeysAdoptsNothingFromAFailedWrite(t *testing.T) {
 // A refusal of one table fits an 80-column error bar, after its mark and
 // a space, for the longest action names and default key each table holds.
 func TestKeyRefusalFitsEightyColumns(t *testing.T) {
-	for _, table := range []keybind.Table{keybind.DefaultSession(), keybind.DefaultList()} {
+	for _, table := range []keybind.Table{keybind.DefaultSession(), keybind.DefaultList(), keybind.DefaultReview()} {
 		var names []string
 		var key keybind.Key
 		for _, action := range table.Actions() {

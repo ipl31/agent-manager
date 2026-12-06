@@ -3041,6 +3041,7 @@ func refusedKeySaves() []refusedKeySave {
 	return []refusedKeySave{
 		{keybind.ScopeList, keybind.Quit, keybind.NewSession, `{"quit":["Q"]}`, runeKey("Q"), runeKey("q"), "Q", "q"},
 		{keybind.ScopeSession, keybind.Review, keybind.Detach, `{"review":["f8"]}`, namedKey(tea.KeyF8), namedKey(tea.KeyCtrlR), "f8", "ctrl+r"},
+		{keybind.ScopeReview, keybind.ReviewLayout, keybind.ReviewClose, `{"layout":["f8"]}`, namedKey(tea.KeyF8), runeKey("u"), "f8", "u"},
 	}
 }
 
@@ -3075,8 +3076,11 @@ func pickerTable(t *testing.T, m *Model, scope string) keybind.Table {
 }
 
 func runtimeKeys(m *Model, scope string) keybind.Table {
-	if scope == keybind.ScopeList {
+	switch scope {
+	case keybind.ScopeList:
 		return m.services.listKeys
+	case keybind.ScopeReview:
+		return m.review.KeyBindings()
 	}
 	return m.services.keys
 }
