@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/YoanWai/agent-manager/internal/keybind"
+	"github.com/YoanWai/agent-manager/internal/store"
 	uisettings "github.com/YoanWai/agent-manager/internal/ui/settings"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -55,7 +56,7 @@ func TestRunKeysNamesARefusalByItsKeyAndActions(t *testing.T) {
 		if change.Table.Scope() == keybind.ScopeSession {
 			return keybind.DefaultSession(), nil
 		}
-		return stored, stored.With(keybind.NewSession, change.Table.Binding(keybind.NewSession)).Validate()
+		return keybind.Table{}, &store.KeysRefused{Stored: stored, Err: stored.With(keybind.NewSession, change.Table.Binding(keybind.NewSession)).Validate()}
 	}
 	listChange := uisettings.KeyChange{Table: clash, Actions: []string{keybind.NewSession}}
 	sessionChange := uisettings.KeyChange{Table: keybind.DefaultSession(), Actions: []string{keybind.Detach}}
@@ -77,6 +78,19 @@ func TestRunKeysNamesARefusalByItsKeyAndActions(t *testing.T) {
 				t.Fatalf("tables = %d, want %d ending on the stored list", len(result.Tables), tc.tables)
 			}
 		})
+	}
+}
+
+// A failure that is not a refusal adopts nothing, even with a table beside
+// it: the store kept none of the write.
+func TestRunKeysAdoptsNothingFromAFailedWrite(t *testing.T) {
+	failed := func(change uisettings.KeyChange) (keybind.Table, error) {
+		return change.Table, errors.New("commit failed")
+	}
+	moved := keybind.DefaultList().With(keybind.Quit, keybind.Keys(mustKey(t, "f12")))
+	result, err := RunKeys(KeysRequest{Changes: []uisettings.KeyChange{{Table: moved, Actions: []string{keybind.Quit}}}}, failed)
+	if err == nil || len(result.Tables) != 0 {
+		t.Fatalf("tables = %d, err = %v; want none adopted and the error", len(result.Tables), err)
 	}
 }
 

@@ -46,9 +46,10 @@ func (s *Store) ListKeys() (keybind.Table, error) {
 // before another writer changed the row puts back only what it moved. An
 // action on its shipped default is dropped from the row, so it follows the
 // default a later release gives it. A name the table does not hold was
-// stored by a release with more actions, and stays for that release. A
-// write the row refuses returns the table the row loads as, unchanged, with
-// the refusal, so the caller can show the keys that stand.
+// stored by a release with more actions, and stays for that release. The
+// table comes back only once the write commits. A write the row refuses
+// fails with a *KeysRefused carrying the table the row loads as, so the
+// caller can show the keys that stand; any other failure carries no table.
 func (s *Store) SaveKeyActions(keys keybind.Table, names []string) (keybind.Table, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -72,7 +73,7 @@ func (s *Store) SaveKeyActions(keys keybind.Table, names []string) (keybind.Tabl
 		return keybind.Table{}, fmt.Errorf("stored %w", err)
 	}
 	if err := requestedOver(now, keys, names); err != nil {
-		return now, err
+		return keybind.Table{}, &KeysRefused{Stored: now, Err: err}
 	}
 	defaults := keys.Defaults()
 	for _, name := range names {
@@ -104,8 +105,22 @@ func (s *Store) SaveKeyActions(keys keybind.Table, names []string) (keybind.Tabl
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, keysSetting(keys.Scope()), string(encoded)); err != nil {
 		return keybind.Table{}, err
 	}
-	return merged, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return keybind.Table{}, err
+	}
+	return merged, nil
 }
+
+// KeysRefused is a key save the stored row refused. Stored is the table
+// the row loads as, read in the refused write, so it is what stands.
+type KeysRefused struct {
+	Stored keybind.Table
+	Err    error
+}
+
+func (r *KeysRefused) Error() string { return r.Err.Error() }
+
+func (r *KeysRefused) Unwrap() error { return r.Err }
 
 // requestedOver refuses the named actions on the keys they asked for when
 // the row as it is now gives one of those keys to another action. It runs

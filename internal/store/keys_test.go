@@ -173,7 +173,7 @@ func TestSaveKeyActionsRefusesAClashWithAnotherWriter(t *testing.T) {
 	if err := st.SetSetting(keysSetting(keybind.ScopeList), `{"quit":["Q"]}`); err != nil {
 		t.Fatal(err)
 	}
-	standing, err := st.SaveKeyActions(opened.With(keybind.NewSession, bindingOf(t, "Q")), []string{keybind.NewSession})
+	returned, err := st.SaveKeyActions(opened.With(keybind.NewSession, bindingOf(t, "Q")), []string{keybind.NewSession})
 	var conflict *keybind.ConflictError
 	if !errors.As(err, &conflict) || conflict.Key.String() != "Q" || conflict.Owner != keybind.NewSession || conflict.Action != keybind.Quit {
 		t.Fatalf("err = %v, want Q on new_session and quit", err)
@@ -181,8 +181,44 @@ func TestSaveKeyActionsRefusesAClashWithAnotherWriter(t *testing.T) {
 	if raw, _ := st.Setting(keysSetting(keybind.ScopeList)); raw != `{"quit":["Q"]}` {
 		t.Fatalf("a refused save changed the row to %s", raw)
 	}
-	if !sameTable(standing, listKeys(t, st)) {
-		t.Fatal("a refused save should return the table the row loads as")
+	if returned.Scope() != "" {
+		t.Fatal("a refused save returned a table besides the refusal")
+	}
+	var refused *KeysRefused
+	if !errors.As(err, &refused) || !sameTable(refused.Stored, listKeys(t, st)) {
+		t.Fatalf("err = %#v, want a refusal carrying the table the row loads as", err)
+	}
+}
+
+// A write that fails at commit returns no table, so a caller cannot put
+// keys to work that the store never kept.
+func TestSaveKeyActionsReturnsNoTableWhenTheCommitFails(t *testing.T) {
+	st := newTestStore(t)
+	for _, stmt := range []string{
+		`PRAGMA foreign_keys = ON`,
+		`CREATE TABLE commit_guard_parent (id INTEGER PRIMARY KEY)`,
+		`CREATE TABLE commit_guard (parent INTEGER REFERENCES commit_guard_parent(id) DEFERRABLE INITIALLY DEFERRED)`,
+		`CREATE TRIGGER commit_guard_insert AFTER INSERT ON settings BEGIN INSERT INTO commit_guard VALUES (1); END`,
+		`CREATE TRIGGER commit_guard_update AFTER UPDATE ON settings BEGIN INSERT INTO commit_guard VALUES (1); END`,
+	} {
+		if _, err := st.db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	opened := listKeys(t, st)
+	returned, err := st.SaveKeyActions(opened.With(keybind.Quit, bindingOf(t, "f12")), []string{keybind.Quit})
+	if err == nil {
+		t.Fatal("the commit should fail on the deferred constraint")
+	}
+	var refused *KeysRefused
+	if errors.As(err, &refused) {
+		t.Fatalf("a failed commit reads as a refusal: %v", err)
+	}
+	if returned.Scope() != "" {
+		t.Fatalf("a failed commit returned quit %q", returned.Binding(keybind.Quit).Label())
+	}
+	if got := listKeys(t, st).Binding(keybind.Quit).Label(); got != "q" {
+		t.Fatalf("quit = %q after the failed commit, want q", got)
 	}
 }
 
