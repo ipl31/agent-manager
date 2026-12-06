@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"github.com/YoanWai/agent-manager/internal/keybind"
+	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	uiconnections "github.com/YoanWai/agent-manager/internal/ui/connections"
 	uiframe "github.com/YoanWai/agent-manager/internal/ui/frame"
@@ -151,6 +152,32 @@ func TestListFooterKeepsPaneHeightAcrossSessionStatuses(t *testing.T) {
 					t.Errorf("%s/%d/%s pane height=%d, want %d", glyph, width, state, height, want)
 				}
 			}
+		}
+	}
+}
+
+func TestRemappedStatusFooterKeepsPreviewHeight(t *testing.T) {
+	m := shotModel()
+	m.prefs.glyphMode = presentation.GlyphModeAdvanced
+	m.layout.width, m.layout.height = 63, 67
+	for _, action := range m.services.listKeys.Actions() {
+		m.services.listKeys = m.services.listKeys.With(action.Name, keybind.Keys())
+	}
+	for _, binding := range []struct{ action, key string }{
+		{keybind.Open, "enter"}, {keybind.Attach, "A"}, {keybind.MarkIdle, "z"},
+		{keybind.Settings, "s"}, {keybind.Help, "?"}, {keybind.Quit, "q"},
+	} {
+		m.services.listKeys = m.services.listKeys.With(binding.action, bindingOf(t, binding.key))
+	}
+	m.selectSessionRow(t, "db-migrations")
+	m.workspace.sessions[0].Status = status.Finished
+	m.rebuildRows()
+	want := m.previewPaneHeight()
+	for _, state := range []string{status.Waiting, status.Idle} {
+		m.workspace.sessions[0].Status = state
+		m.rebuildRows()
+		if got := m.previewPaneHeight(); got != want {
+			t.Errorf("%s preview height = %d, want %d", state, got, want)
 		}
 	}
 }

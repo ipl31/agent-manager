@@ -110,8 +110,12 @@ func (m *Model) applyEffect(job *uieffects.Job, result uieffects.Result, err err
 		return m.applyRailEffect(as[uirailpersist.Result](result), request, job.Chain, err)
 	case focusruntime.ProbeRequest:
 		return m.applyFocusEffect(request, err)
-	case focusruntime.AckRequest:
-		m.applyAckEffect(err)
+	case uilifecycle.ToggleFinishedRequest:
+		if err != nil {
+			m.reportErr(err.Error())
+		} else {
+			m.requestRefresh()
+		}
 		return nil
 	case focusruntime.DetachRequest:
 		return m.applyDetachEffect(request, as[focusruntime.Detach](result), err)

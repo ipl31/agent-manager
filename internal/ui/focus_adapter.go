@@ -419,14 +419,6 @@ func (m *Model) applyInputEffect(result focusruntime.Result, err error) {
 	focusruntime.ApplyInput(focusInputHost{m}, result, err)
 }
 
-func (m *Model) applyAckEffect(err error) {
-	if err != nil {
-		m.reportErr(err.Error())
-		return
-	}
-	m.requestRefresh()
-}
-
 // dispatchInput queues one write to a focused session's pane.
 func (m *Model) dispatchInput(request focusruntime.Request) {
 	request = request.Copied()

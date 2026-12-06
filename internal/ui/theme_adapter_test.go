@@ -228,7 +228,7 @@ func TestGlyphModesCoverEveryBuiltinTool(t *testing.T) {
 						want := g.StatusGlyph(state)
 						if state == status.Starting {
 							want = g.StartupFrames[phase%len(g.StartupFrames)]
-						} else if tool.Shell && state != status.Errored && state != status.Dead {
+						} else if tool.Shell && (state == status.Idle || state == status.Working) {
 							want = g.ShellGlyph
 						}
 						if got := ansi.Strip(m.sessionGlyph(sess)); got != want {

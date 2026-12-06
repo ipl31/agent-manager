@@ -436,7 +436,7 @@ func (p palette) sessionGlyph(g presentation.GlyphSet, session Session, startupP
 		return lipgloss.NewStyle().Foreground(p.statusColor("starting")).
 			Render(g.StartupFrame(startupPhase))
 	}
-	if session.IsShell && session.Status != "dead" && session.Status != "errored" {
+	if session.IsShell && session.Status != "finished" && session.Status != "waiting" && session.Status != "dead" && session.Status != "errored" {
 		return p.subtle.Render(g.ShellGlyph)
 	}
 	return lipgloss.NewStyle().Foreground(p.statusColor(session.Status)).Render(g.StatusGlyph(session.Status))

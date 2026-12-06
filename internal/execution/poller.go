@@ -98,9 +98,6 @@ type Runner struct {
 	// flag travels with the timer so a rule classification change restarts
 	// the grace instead of inheriting the previous one.
 	quietSince map[string]quietTimer
-	// waitingScreens is the screen each session last derived waiting on,
-	// which an acknowledgement holds idle until the screen changes.
-	waitingScreens map[string]uint64
 	// heartbeatAt is when this manager last tried to claim the store and
 	// stamp its liveness row.
 	heartbeatAt time.Time
@@ -449,11 +446,12 @@ func (p *Runner) step(ctx context.Context) Result {
 		if err := p.applyPendingReviewScope(&sessions[i]); err != nil {
 			return Result{Err: err}
 		}
-		newStatus := status.Dead
+		newStatus, waitingFingerprint, acked := status.Dead, "", sess.Acked
 		if !live {
 			followFailures[sess.ID] = followDuringPoll(p, &sessions[i], false, true)
 		}
-		if pid := panes[sess.ID].PID; pid > 0 {
+		if live {
+			pid := panes[sess.ID].PID
 			stat := trees[pid]
 			if stat.OK {
 				nextTreeCPU[pid] = stat.CPUSeconds
@@ -499,13 +497,16 @@ func (p *Runner) step(ctx context.Context) Result {
 				pane, readable = current, err == nil
 				delete(histories, sess.ID)
 			}
-			if readable {
+			if !readable {
+				// The pane still exists, so this pass has no new status to publish.
+				newStatus, waitingFingerprint = sess.Status, sess.WaitingFingerprint
+			} else {
 				paneLastLines[sess.ID], panePrompts[sess.ID] = p.rowLines(ctx, sess, pane, panes[sess.ID].Path, histories)
-				derived, err := p.derivePaneStatus(sess, pane, agentAlive, paneHashes)
+				derived, fingerprint, err := p.derivePaneStatus(sess, pane, agentAlive, paneHashes)
 				if err != nil {
 					return Result{Err: err}
 				}
-				newStatus = derived
+				newStatus, waitingFingerprint = derived, fingerprint
 				if p.unseenTurn(sess, pane, panes[sess.ID].Width, derived, turnMarks) {
 					newStatus = status.Working
 				}
@@ -548,11 +549,9 @@ func (p *Runner) step(ctx context.Context) Result {
 					}
 				}
 				// Any real transition re-arms the finished alert.
-				if sess.Acked && newStatus != status.Idle && newStatus != status.Finished {
-					if err := ignoreDeletedSession(p.store.SetAcked(sess.ID, false)); err != nil {
-						return Result{Err: err}
-					}
-					sessions[i].Acked = false
+				acked = sess.Acked && rested(newStatus)
+				if newStatus != status.Waiting && !rested(newStatus) {
+					waitingFingerprint = ""
 				}
 				if sess.ID == selectedID {
 					preview = pane
@@ -562,21 +561,28 @@ func (p *Runner) step(ctx context.Context) Result {
 				}
 			}
 		}
+		if sess.ManualFinished && newStatus == status.Idle {
+			newStatus = status.Finished
+		}
 		// A row claimed on this pass is written even when the status did not
 		// move, because the row was anyone's until the claim: a manager that
 		// cannot see this pane may have stamped it dead since this pass read
 		// the list, and that stamp is corrected here rather than a poll later.
 		// A delivery rewrites it too, stamping the status after the message.
-		if newStatus != sess.Status || claimed || delivered {
+		if newStatus != sess.Status || acked != sess.Acked || waitingFingerprint != sess.WaitingFingerprint || claimed || delivered {
+			next := sess
+			next.Status, next.Acked, next.WaitingFingerprint = newStatus, acked, waitingFingerprint
+			next.ManualFinished = sess.ManualFinished && newStatus == status.Finished
 			// The row can be claimed by the manager that can see its pane
 			// between this pass listing it and reaching here, and a status
 			// derived without that pane must not land on top of the claim.
-			written, changed, previous, err := p.store.UpdateStatusOnSocket(sess.ID, newStatus, socket)
+			written, changed, previous, err := p.store.UpdateStatusOnSocket(sess, next, socket)
 			if err != nil {
 				return Result{Err: err}
 			}
-			if written && newStatus != sess.Status {
-				sessions[i].Status = newStatus
+			if written {
+				sessions[i].Status, sessions[i].Acked = next.Status, next.Acked
+				sessions[i].ManualFinished, sessions[i].WaitingFingerprint = next.ManualFinished, next.WaitingFingerprint
 			}
 			// Managers sharing a server derive the same transition; only
 			// the one whose write moved the stored status announces it.

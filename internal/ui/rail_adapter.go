@@ -323,7 +323,7 @@ func (m *Model) legendReference() [][]legendSection {
 	session, group := ctx, ctx
 	session.RowOK, group.RowOK = true, true
 	session.Row = uirail.Selection{Kind: uirail.SessionRow}
-	session.Session = uirail.Session{Status: "finished", AfterTurn: store.AfterTurnArchive}
+	session.Session = uirail.Session{Status: status.Waiting, AfterTurn: store.AfterTurnArchive}
 	group.Row = uirail.Selection{Kind: uirail.GroupRow, Group: "reference"}
 	groupTier := legendOf(m.rail.RowLegendInView(group, false))
 	groupTier.Pairs = slices.Clone(groupTier.Pairs)
@@ -508,7 +508,7 @@ func (m *Model) runRailIntent(intent uirail.Intent) (tea.Model, tea.Cmd) {
 	case uirail.Revive:
 		return m.reviveSelected()
 	case uirail.MarkIdle:
-		return m.acknowledgeSelected()
+		return m.toggleSelectedFinished()
 	case uirail.ReviveAll:
 		return m.reviveAllDead()
 	case uirail.Restart:

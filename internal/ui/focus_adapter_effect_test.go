@@ -116,7 +116,7 @@ func TestAckDefersTheStoreWrite(t *testing.T) {
 	m.workspace.sessions[0].Status = status.Finished
 	m.rebuildRows()
 	m.selectSessionRow(t, "alert-me")
-	_, cmd := m.acknowledgeSelected()
+	_, cmd := m.toggleSelectedFinished()
 	if cmd == nil {
 		t.Fatalf("the acknowledgement should be accepted, err = %q", m.errBar.text)
 	}
@@ -137,7 +137,7 @@ func TestAckDefersTheStoreWrite(t *testing.T) {
 	}
 }
 
-func TestAckIgnoresGoneSession(t *testing.T) {
+func TestToggleFinishedReportsGoneSession(t *testing.T) {
 	t.Parallel()
 	m := buildModel(t)
 	createSession(t, m, "gone", t.TempDir(), "")
@@ -145,7 +145,7 @@ func TestAckIgnoresGoneSession(t *testing.T) {
 	if err := m.services.store.Delete(sess.ID); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	result, err := m.bindEffect(focusruntime.AckRequest{SessionID: sess.ID})()
+	result, err := m.bindEffect(uilifecycle.ToggleFinishedRequest{ID: sess.ID, Previous: status.Finished})()
 	if err == nil {
 		t.Fatal("acknowledging a gone session should report the missing row")
 	}
@@ -341,7 +341,7 @@ func TestAcknowledgementCompletionFencesOlderPolls(t *testing.T) {
 	m.workspace.sessions[0].Status = status.Finished
 	before := time.Now()
 	m.effects.latestObservation = before
-	_, cmd := m.acknowledgeSelected()
+	_, cmd := m.toggleSelectedFinished()
 	m.applyCmd(t, cmd)
 	if !m.effects.latestObservation.After(before) {
 		t.Fatal("acknowledgment did not fence an older finished-status poll")

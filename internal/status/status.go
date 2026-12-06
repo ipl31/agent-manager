@@ -226,3 +226,7 @@ func (tr toolRules) isLimit(pane string) bool {
 	}
 	return false
 }
+
+func CanToggleFinished(current string) bool {
+	return current == Idle || current == Finished || current == Waiting
+}

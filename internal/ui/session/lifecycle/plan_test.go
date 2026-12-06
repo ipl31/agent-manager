@@ -99,17 +99,17 @@ func TestAfterTurnClearsTheRowAndNamesWhatItKept(t *testing.T) {
 	}
 }
 
-func TestAcknowledgeKeepsAnArchivedRowsPreservedStatus(t *testing.T) {
+func TestPlanToggleFinishedKeepsAnArchivedRowsPreservedStatus(t *testing.T) {
 	t.Parallel()
-	if _, ok := Acknowledge(store.Session{ID: "a", Archived: true, Status: "finished"}, true); ok {
+	if _, ok := PlanToggleFinished(store.Session{ID: "a", Archived: true, Status: "finished"}, true); ok {
 		t.Fatal("an archived row keeps its preserved status")
 	}
-	if _, ok := Acknowledge(store.Session{ID: "a", Status: "working"}, true); ok {
-		t.Fatal("only a finished or waiting row is acknowledged")
+	if _, ok := PlanToggleFinished(store.Session{ID: "a", Status: "working"}, true); ok {
+		t.Fatal("a working row cannot be toggled")
 	}
-	for _, st := range []string{"finished", "waiting"} {
-		if id, ok := Acknowledge(store.Session{ID: "a", Status: st}, true); !ok || id != "a" {
-			t.Fatalf("acknowledge %s = %q %v, want the row", st, id, ok)
+	for _, st := range []string{"idle", "finished", "waiting"} {
+		if request, ok := PlanToggleFinished(store.Session{ID: "a", Status: st}, true); !ok || request.ID != "a" || request.Previous != st {
+			t.Fatalf("toggle %s = %+v %v, want the row", st, request, ok)
 		}
 	}
 }
