@@ -403,7 +403,7 @@ func (s *Store) Acknowledge(id string) error {
 }
 
 // ToggleFinished applies the status action to the row the user saw.
-func (s *Store) ToggleFinished(id, previous string) error {
+func (s *Store) ToggleFinished(id, previous, waitingFingerprint string) error {
 	if !status.CanToggleFinished(previous) {
 		return nil
 	}
@@ -414,8 +414,9 @@ func (s *Store) ToggleFinished(id, previous string) error {
 	}
 	res, err := s.db.Exec(`UPDATE sessions
         SET status = ?, manual_finished = ?, acked = CASE WHEN ? THEN acked ELSE 1 END, last_status_at = ?
-		WHERE id = ? AND status = ? AND archived = 0`,
-		next, boolToInt(marking), marking, encodeTime(time.Now()), id, previous)
+		WHERE id = ? AND status = ? AND archived = 0
+		AND (status <> ? OR waiting_fingerprint = ?)`,
+		next, boolToInt(marking), marking, encodeTime(time.Now()), id, previous, status.Waiting, waitingFingerprint)
 	if err != nil {
 		return err
 	}

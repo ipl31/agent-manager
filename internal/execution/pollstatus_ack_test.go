@@ -98,7 +98,7 @@ func TestManualFinishedSurvivesRepeatedIdlePolls(t *testing.T) {
 	if err := m.store.UpdateStatus(sess.ID, status.Idle); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.store.ToggleFinished(sess.ID, status.Idle); err != nil {
+	if err := m.store.ToggleFinished(sess.ID, status.Idle, ""); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
@@ -108,7 +108,7 @@ func TestManualFinishedSurvivesRepeatedIdlePolls(t *testing.T) {
 			t.Fatalf("idle poll lost the manual flag: status %q, manual %v", got.Status, got.ManualFinished)
 		}
 	}
-	if err := m.store.ToggleFinished(sess.ID, status.Finished); err != nil {
+	if err := m.store.ToggleFinished(sess.ID, status.Finished, ""); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -141,7 +141,7 @@ func TestManualFinishedOnDismissedQuestionSurvivesRunnerRestart(t *testing.T) {
 		t.Fatalf("waiting observation = %q with fingerprint %q", got.Status, got.WaitingFingerprint)
 	}
 	for _, previous := range []string{status.Waiting, status.Idle} {
-		if err := m.store.ToggleFinished(id, previous); err != nil {
+		if err := m.store.ToggleFinished(id, previous, m.sessionRows()[0].WaitingFingerprint); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -172,7 +172,7 @@ func TestUnreadableLivePaneKeepsManualFinished(t *testing.T) {
 	if err := m.store.UpdateStatus(id, status.Idle); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.store.ToggleFinished(id, status.Idle); err != nil {
+	if err := m.store.ToggleFinished(id, status.Idle, ""); err != nil {
 		t.Fatal(err)
 	}
 	binary, err := exec.LookPath(tmux.Binary)

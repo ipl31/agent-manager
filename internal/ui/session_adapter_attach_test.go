@@ -159,6 +159,48 @@ func TestDotTogglesCurrentIdleFinishedOrWaitingStatus(t *testing.T) {
 	}
 }
 
+func TestQueuedWaitingDismissalKeepsReplacementQuestion(t *testing.T) {
+	t.Parallel()
+	m := buildModel(t)
+	sess := store.Session{ID: "prompt", Name: "prompt", Tool: "claude", Cwd: t.TempDir(), Status: status.Idle}
+	if err := m.services.store.CreateSession(sess); err != nil {
+		t.Fatal(err)
+	}
+	poll := func(before, after store.Session) {
+		t.Helper()
+		if written, _, _, err := m.services.store.UpdateStatusOnSocket(before, after, ""); err != nil || !written {
+			t.Fatalf("publish waiting question: written %v, err %v", written, err)
+		}
+	}
+	first := sess
+	first.Status, first.WaitingFingerprint = status.Waiting, "question-a"
+	poll(sess, first)
+	loadStoredRows(t, m)
+	m.selectSessionRow(t, sess.Name)
+
+	dot := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'.'}}
+	m.handleKey(dot)
+	next := first
+	next.WaitingFingerprint = "question-b"
+	poll(first, next)
+	m.drainEffects(t)
+
+	got, err := m.services.store.Get(sess.ID)
+	if err != nil || got.Status != status.Waiting || got.Acked || got.WaitingFingerprint != next.WaitingFingerprint {
+		t.Fatalf("replacement question after queued dismissal: status %q, acked %v, fingerprint %q, err %v",
+			got.Status, got.Acked, got.WaitingFingerprint, err)
+	}
+
+	loadStoredRows(t, m)
+	m.handleKey(dot)
+	m.drainEffects(t)
+	got, err = m.services.store.Get(sess.ID)
+	if err != nil || got.Status != status.Idle || !got.Acked || got.WaitingFingerprint != next.WaitingFingerprint {
+		t.Fatalf("dismissal of the displayed replacement: status %q, acked %v, fingerprint %q, err %v",
+			got.Status, got.Acked, got.WaitingFingerprint, err)
+	}
+}
+
 func TestRemappedStatusToggleShowsInAttentionFilter(t *testing.T) {
 	t.Parallel()
 	m := buildModel(t)

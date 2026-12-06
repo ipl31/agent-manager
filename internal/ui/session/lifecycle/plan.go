@@ -237,7 +237,7 @@ func PlanToggleFinished(sess store.Session, ok bool) (ToggleFinishedRequest, boo
 	if !ok || sess.Archived || !status.CanToggleFinished(sess.Status) {
 		return ToggleFinishedRequest{}, false
 	}
-	return ToggleFinishedRequest{ID: sess.ID, Previous: sess.Status}, true
+	return ToggleFinishedRequest{ID: sess.ID, Previous: sess.Status, WaitingFingerprint: sess.WaitingFingerprint}, true
 }
 
 // ArchiveRows flags the rows an archive wrote, in the order the list holds

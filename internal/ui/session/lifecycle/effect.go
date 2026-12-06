@@ -38,11 +38,11 @@ func (AttachRequest) EffectName() string { return "focus or attach" }
 func (r AttachRequest) Run(s Services) (uieffects.Result, error) { return RunAttach(s, r) }
 
 type ToggleFinishedRequest struct {
-	ID, Previous string
+	ID, Previous, WaitingFingerprint string
 }
 
 func (ToggleFinishedRequest) EffectName() string { return "session status toggle" }
 
 func (r ToggleFinishedRequest) Run(s Services) (uieffects.Result, error) {
-	return nil, s.Store.ToggleFinished(r.ID, r.Previous)
+	return nil, s.Store.ToggleFinished(r.ID, r.Previous, r.WaitingFingerprint)
 }

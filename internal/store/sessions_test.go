@@ -98,7 +98,7 @@ func TestToggleFinishedFencesStalePollsAndFocusClearsTheFlag(t *testing.T) {
 	if err := st.CreateSession(sample("a", "g1")); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ToggleFinished("a", "idle"); err != nil {
+	if err := st.ToggleFinished("a", "idle", ""); err != nil {
 		t.Fatal(err)
 	}
 	if written, _, _, err := st.UpdateStatusOnSocket(Session{ID: "a"}, Session{Status: "waiting"}, ""); err != nil || written {
@@ -130,7 +130,7 @@ func TestWaitingFingerprintSurvivesAcknowledgementAndRejectsStalePolls(t *testin
 	if written, _, _, err := st.UpdateStatusOnSocket(before, waiting, ""); err != nil || !written {
 		t.Fatalf("waiting observation: written %v, err %v", written, err)
 	}
-	if err := st.ToggleFinished(before.ID, "waiting"); err != nil {
+	if err := st.ToggleFinished(before.ID, "waiting", waiting.WaitingFingerprint); err != nil {
 		t.Fatal(err)
 	}
 	stale := Session{Status: "waiting", WaitingFingerprint: "older"}
