@@ -6,14 +6,15 @@ import (
 	"slices"
 
 	"github.com/YoanWai/agent-manager/internal/keybind"
+	"github.com/YoanWai/agent-manager/internal/store"
 	uisettings "github.com/YoanWai/agent-manager/internal/ui/settings"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 // KeySaver writes the moved actions of one table over what the store holds
-// and returns the table the store holds after, which is the table as it
-// stands when the store refuses the write; tests script a failing write
-// through it.
+// and returns the table the store holds once the write commits. A refusal
+// is a *store.KeysRefused carrying the table as it stands; any other error
+// leaves nothing to adopt. Tests script a failing write through it.
 type KeySaver func(change uisettings.KeyChange) (keybind.Table, error)
 
 // KeysRequest is the actions the picker moved, per table, in the order they
@@ -40,9 +41,9 @@ func RunKeys(request KeysRequest, save KeySaver) (KeysResult, error) {
 		stored, err := save(change)
 		if err != nil {
 			saved := len(result.Tables)
-			// A refusal comes back with the row it read, which is what stands.
-			if stored.Scope() != "" {
-				result.Tables = append(result.Tables, stored)
+			var refused *store.KeysRefused
+			if errors.As(err, &refused) {
+				result.Tables = append(result.Tables, refused.Stored)
 			}
 			return result, keySaveError(change, err, saved, len(request.Changes))
 		}
