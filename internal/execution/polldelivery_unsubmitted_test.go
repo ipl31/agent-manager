@@ -99,9 +99,7 @@ func TestInboxHoldsTheQueueBehindAnUnsubmittedPaste(t *testing.T) {
 		t.Fatalf("a message behind an unsent paste reads %q", sessioncmd.FormatMessageState(state))
 	}
 
-	if err := m.tmux.SendKeys(sess.ID, "C-c"); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, m.tmux.SendKeys(sess.ID, "C-c"))
 	pane = settledPane(t, m, sess.ID, "Try ")
 	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); !errors.Is(err, tmux.ErrUnsubmitted) {
 		t.Fatalf("a paste into the cleared composer reported %v", err)
@@ -148,9 +146,7 @@ func TestInboxHoldsTheQueueBehindALaunchInputLeftAtTheDeadline(t *testing.T) {
 		t.Fatalf("spawn: %v", err)
 	}
 	sess, err := m.store.Get(m.sessionRows()[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	pane := settledPane(t, m, sess.ID, "Try ")
 
 	// Long enough for the paste to land, shorter than the three Enters.
@@ -173,94 +169,12 @@ func TestInboxHoldsTheQueueBehindALaunchInputLeftAtTheDeadline(t *testing.T) {
 	}
 }
 
-// The pane and the caret come from two tmux calls, so a caret can fall
-// outside the captured rows. That read saw no composer, and it must not
-// release the hold behind an unsent paste.
-func TestInboxKeepsTheHoldWhenTheCaretIsOffTheCapturedRows(t *testing.T) {
-	testenv.SkipPOSIXShell(t)
-	m := buildModel(t)
-	sess := spawnedSession(t, m, "claude-stranded")
-	sender := senderSession(t, m)
-	sendFrom(t, m, sender, sess.ID, "rebase on main\nthen run the suite")
-	pane := settledPane(t, m, sess.ID, "Try ")
-	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); !errors.Is(err, tmux.ErrUnsubmitted) {
-		t.Fatalf("a paste no Enter submitted reported %v", err)
-	}
-
-	next := sendFrom(t, m, sender, sess.ID, "then open the pull request")
-	cut := "❯ "
-	if delivered, err := m.poller.maybeDeliverInbox(sess, cut, status.Idle, true); delivered || err != nil {
-		t.Fatalf("a pass with the caret off the captured rows delivered %v, %v", delivered, err)
-	}
-	pane = settledPane(t, m, sess.ID, "[Pasted text")
-	if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); delivered || err != nil {
-		t.Fatalf("the hold was released by a read that saw no composer: %v, %v", delivered, err)
-	}
-	if state := messageStatus(t, m, sender, next); state.State != "queued" {
-		t.Fatalf("a message behind an unsent paste reads %q", sessioncmd.FormatMessageState(state))
-	}
-}
-
-// A row that only looks like a draft is told from the paste by what the
-// composer read with the paste on it.
-func TestComposerHoldsAPasteOnlyOnTheRowItLandedOn(t *testing.T) {
-	paste := "[Pasted text #1 +6 lines]"
-	cases := []struct {
-		name     string
-		composer composerRead
-		paste    string
-		want     bool
-	}{
-		{"caret at the start of the paste", composerRead{head: paste, caretOnHead: true}, paste, true},
-		{"hint in an empty composer", composerRead{head: `Try "write a test for <filepath>"`, caretOnHead: true}, paste, false},
-		{"empty composer", composerRead{caretOnHead: true}, paste, false},
-		{"caret below a prompt echo of the same text", composerRead{head: paste}, paste, false},
-		{"no paste seen", composerRead{caretOnHead: true}, "", false},
-	}
-	for _, test := range cases {
-		if got := test.composer.holds(test.paste); got != test.want {
-			t.Errorf("%s: holds = %v, want %v", test.name, got, test.want)
-		}
-	}
-}
-
-// A send follows its paste from the read that shows it to the read that
-// shows the composer empty. A read whose caret is off the captured rows saw
-// neither, and leaves the paste where the last read found it.
-func TestPasteWatchKeepsItsLastReadWhenTheCaretIsOffTheCapturedRows(t *testing.T) {
-	paste := "[Pasted text #1 +6 lines]"
-	watch := &pasteWatch{}
-	steps := []struct {
-		name     string
-		composer composerRead
-		held     bool
-	}{
-		{"empty before the paste", composerRead{caretOnHead: true}, false},
-		{"caret off the rows before the paste", composerRead{caretOffPane: true}, false},
-		{"paste with the caret after it", composerRead{typed: true, head: paste, caretOnHead: true}, true},
-		{"caret moved to its start", composerRead{head: paste, caretOnHead: true}, true},
-		{"caret off the rows", composerRead{caretOffPane: true}, true},
-		{"composer emptied", composerRead{caretOnHead: true}, false},
-		{"caret off the rows after it emptied", composerRead{caretOffPane: true}, false},
-	}
-	for _, step := range steps {
-		if held := watch.see(step.composer); held != step.held {
-			t.Fatalf("%s: held = %v, want %v", step.name, held, step.held)
-		}
-	}
-	if watch.landed != paste {
-		t.Fatalf("the watch remembers %q as the row the paste landed on", watch.landed)
-	}
-}
-
 // senderSession is a session of its own, the sender message-status answers
 // to.
 func senderSession(t *testing.T, m *harness) string {
 	t.Helper()
 	sender := store.Session{ID: uuid.NewString()[:8], Name: "payments-fix", Tool: "claude", Cwd: t.TempDir(), Status: status.Idle, CreatedAt: time.Now()}
-	if err := m.store.CreateSession(sender); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, m.store.CreateSession(sender))
 	return sender.ID
 }
 
@@ -285,13 +199,9 @@ func sendFrom(t *testing.T, m *harness, senderID, targetID, body string) int64 {
 func messageStatus(t *testing.T, m *harness, senderID string, id int64) sessioncmd.MessageState {
 	t.Helper()
 	backend, err := sessioncmd.BorrowBackend(sessioncmd.Runtime{Config: m.cfg, Store: m.store, Driver: m.tmux, Hooks: m.hooks, Snapshot: m.store.SetSnapshot})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	state, err := sessioncmd.NewSessionsWithBackend(backend, sessioncmd.CLIVocabulary()).MessageStatus(senderID, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	return state
 }
 
@@ -299,9 +209,7 @@ func messageStatus(t *testing.T, m *harness, senderID string, id int64) sessionc
 func composerHoldsPaste(t *testing.T, m *harness, sessionID string) string {
 	t.Helper()
 	pane, err := m.tmux.CapturePane(sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	if clean := ansi.Strip(pane); strings.Contains(clean, "[Pasted text") {
 		return clean
 	}

@@ -531,10 +531,32 @@ func (w *Watcher) watch(ctx context.Context, id string, stop <-chan struct{}, in
 		}
 		return pane, true
 	}
+	lostClient := w.captureLoop(paneSignals{
+		stop: stop, input: input, output: control.Events(), done: control.Done(), clipboard: clipboardWrites,
+	}, capture, func(write tmux.ClipboardWrite) { w.passClipboard(ctx, control, id, stop, write) })
+	w.clearIfCurrent(id, stop)
+	if lostClient {
+		lost := fmt.Errorf("preview client for %s exited", id)
+		if err := control.Err(); err != nil {
+			lost = fmt.Errorf("%w: %w", lost, err)
+		}
+		w.report(stop, lost)
+	}
+}
+
+// paneSignals are what the capture loop waits on: its own stop, input sent
+// to the pane, pane output, the control client exiting and clipboard writes.
+type paneSignals struct {
+	stop, input, output, done <-chan struct{}
+	clipboard                 <-chan tmux.ClipboardWrite
+}
+
+// captureLoop paces captures of a watched pane until it is stopped or a
+// capture fails, reporting whether it ended because the client exited.
+func (w *Watcher) captureLoop(signals paneSignals, capture func() (string, bool), passClipboard func(tmux.ClipboardWrite)) bool {
 	previous, ok := capture()
 	if !ok {
-		w.clearIfCurrent(id, stop)
-		return
+		return false
 	}
 	lastCapture := time.Now()
 	changed := false
@@ -551,21 +573,15 @@ func (w *Watcher) watch(ctx context.Context, id string, stop <-chan struct{}, in
 	defer timer.Stop()
 	for {
 		select {
-		case <-stop:
-			return
-		case <-control.Done():
-			w.clearIfCurrent(id, stop)
-			lost := fmt.Errorf("preview client for %s exited", id)
-			if err := control.Err(); err != nil {
-				lost = fmt.Errorf("%w: %w", lost, err)
-			}
-			w.report(stop, lost)
-			return
-		case <-control.Events():
-		case write := <-clipboardWrites:
-			w.passClipboard(ctx, control, id, stop, write)
+		case <-signals.stop:
+			return false
+		case <-signals.done:
+			return true
+		case <-signals.output:
+		case write := <-signals.clipboard:
+			passClipboard(write)
 			continue
-		case <-input:
+		case <-signals.input:
 			inputUntil = time.Now().Add(frameBudget)
 			continue
 		}
@@ -574,9 +590,9 @@ func (w *Watcher) watch(ctx context.Context, id string, stop <-chan struct{}, in
 		for wait := time.Until(captureAt); wait > 0; wait = time.Until(captureAt) {
 			timer.Reset(wait)
 			select {
-			case <-stop:
-				return
-			case <-input:
+			case <-signals.stop:
+				return false
+			case <-signals.input:
 				inputUntil = time.Now().Add(frameBudget)
 				captureAt = due()
 			case <-w.paced:
@@ -587,7 +603,7 @@ func (w *Watcher) watch(ctx context.Context, id string, stop <-chan struct{}, in
 		}
 		for {
 			select {
-			case <-control.Events():
+			case <-signals.output:
 				continue
 			default:
 			}
@@ -595,8 +611,7 @@ func (w *Watcher) watch(ctx context.Context, id string, stop <-chan struct{}, in
 		}
 		pane, ok := capture()
 		if !ok {
-			w.clearIfCurrent(id, stop)
-			return
+			return false
 		}
 		changed = pane != previous
 		previous = pane

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -28,6 +29,8 @@ import (
 	uifocus "github.com/YoanWai/agent-manager/internal/ui/focus"
 	uiterminal "github.com/YoanWai/agent-manager/internal/ui/terminal"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/YoanWai/agent-manager/internal/testenv"
 )
 
 func TestMain(m *testing.M) {
@@ -89,6 +92,60 @@ func testCoverDir() string {
 	return ""
 }
 
+func TestHelpReadsCoordinationWithoutUpdatingTheProfile(t *testing.T) {
+	if prepareMainProcess() {
+		main()
+		return
+	}
+	const proactive = `CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+		INSERT INTO settings VALUES ('coordination', 'proactive')`
+	for _, tc := range []struct {
+		name      string
+		setup     string
+		onRequest bool
+	}{
+		{name: "before settings", setup: "CREATE TABLE legacy (id INTEGER PRIMARY KEY)", onRequest: true},
+		{name: "minimal profile", setup: proactive},
+		{name: "live WAL", setup: "PRAGMA journal_mode=WAL; " + proactive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The read-only SQLite URI must preserve the literal %20 in this path.
+			dir := filepath.Join(t.TempDir(), "profile %20 #1")
+			testenv.Must(t, os.Mkdir(dir, 0o700))
+			testenv.Must(t, os.WriteFile(filepath.Join(dir, "config.toml"), []byte("editor = 'vim'\n"), 0o600))
+			db, err := sql.Open("sqlite", filepath.Join(dir, "state.db"))
+			testenv.Must(t, err)
+			// Keep the writer open so the WAL case has uncheckpointed settings.
+			defer db.Close()
+			_, err = db.Exec(tc.setup)
+			testenv.Must(t, err)
+
+			cmd := mainTestCommand(t, "help")
+			cmd.Env = replaceEnv(cmd.Env, "AGENT_MANAGER_CONFIG_DIR", dir)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("help: %v\n%s", err, out)
+			}
+			onRequest := bytes.Contains(out, []byte("only when the user asks"))
+			if !bytes.Contains(out, []byte("Usage: agent-manager")) || onRequest != tc.onRequest {
+				t.Fatalf("wrong coordination instructions for this profile:\n%s", out)
+			}
+			var tables int
+			testenv.Must(t, db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE type = 'table'").Scan(&tables))
+			if tables != 1 {
+				t.Errorf("help migrated the profile: got %d tables, want 1", tables)
+			}
+			if !tc.onRequest {
+				var rows int
+				testenv.Must(t, db.QueryRow("SELECT count(*) FROM settings").Scan(&rows))
+				if rows != 1 {
+					t.Errorf("help imported config.toml: got %d settings, want just coordination", rows)
+				}
+			}
+		})
+	}
+}
+
 func TestPrintHelpDoesNotRequireATerminal(t *testing.T) {
 	var out bytes.Buffer
 	if err := printHelp(&out, t.TempDir()); err != nil {
@@ -147,9 +204,7 @@ func TestMainNonInteractiveStartDoesNotNeedMultiplexer(t *testing.T) {
 				"Path", empty,
 			)
 			devNull, err := os.Open(os.DevNull)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testenv.Must(t, err)
 			t.Cleanup(func() { devNull.Close() })
 			cmd.Stdin = devNull
 			var stdout, stderr bytes.Buffer
@@ -191,12 +246,8 @@ func TestMainNonInteractiveStartReportsHelpFailures(t *testing.T) {
 	t.Run("state db", func(t *testing.T) {
 		root := t.TempDir()
 		env, configDir := nonInteractiveConfigDir(root)
-		if err := os.MkdirAll(configDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(configDir, "state.db"), []byte("not a database"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		testenv.Must(t, os.MkdirAll(configDir, 0o755))
+		testenv.Must(t, os.WriteFile(filepath.Join(configDir, "state.db"), []byte("not a database"), 0o644))
 		// An empty AGENT_MANAGER_CONFIG_DIR makes the child test binary plant its own config dir.
 		assertNonInteractiveFailure(t, append(env, "AGENT_MANAGER_CONFIG_DIR", configDir), "not a database")
 	})
@@ -232,9 +283,7 @@ func assertNonInteractiveFailure(t *testing.T, env []string, wantErr string) {
 	empty := t.TempDir()
 	cmd.Env = replaceEnv(cmd.Env, append(env, "PATH", empty, "Path", empty)...)
 	devNull, err := os.Open(os.DevNull)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	t.Cleanup(func() { devNull.Close() })
 	cmd.Stdin = devNull
 	var stdout, stderr bytes.Buffer
@@ -308,9 +357,7 @@ func TestRestartHandsOffArgumentsStreamsAndExitStatus(t *testing.T) {
 	case "start":
 		t.Setenv(stage, "replacement")
 		exe, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testenv.Must(t, err)
 		t.Fatalf("restart returned to the old process: %v", restart(exe))
 	case "replacement":
 		if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
@@ -768,12 +815,8 @@ func TestServeSendsTerminalSequencesToStderr(t *testing.T) {
 	defer release()
 	out, errs := &bytes.Buffer{}, &bytes.Buffer{}
 	start := func([]string, string) (int, error) { t.Fatal("serve started a manager"); return 0, nil }
-	if err := runServe(out, errs, nil, dir, start); err != nil {
-		t.Fatal(err)
-	}
-	if err := termseq.Emit("\a"); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, runServe(out, errs, nil, dir, start))
+	testenv.Must(t, termseq.Emit("\a"))
 	if strings.Contains(out.String(), "\a") || !strings.Contains(errs.String(), "\a") {
 		t.Fatalf("serve stdout %q, stderr %q: the bell belongs on stderr", out.String(), errs.String())
 	}
@@ -789,7 +832,5 @@ func TestACommandSendsTerminalSequencesToStderr(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 }
