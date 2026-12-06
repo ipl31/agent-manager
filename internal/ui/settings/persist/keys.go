@@ -33,6 +33,16 @@ type KeysResult struct {
 type KeysRoot interface {
 	ReportErr(text string)
 	SaveKeys(tables []keybind.Table) tea.Cmd
+	AdoptKeys(scopes []string)
+}
+
+// Scopes is the tables the request writes, in the order they commit.
+func (r KeysRequest) Scopes() []string {
+	scopes := make([]string, 0, len(r.Changes))
+	for _, change := range r.Changes {
+		scopes = append(scopes, change.Table.Scope())
+	}
+	return scopes
 }
 
 func RunKeys(request KeysRequest, save KeySaver) (KeysResult, error) {
@@ -88,10 +98,14 @@ func conflictSides(conflict *keybind.ConflictError, moved []string) (held, refus
 
 // ApplyKeys puts the tables to work as the store holds them, so the
 // runtime picks up another writer's change to an action the picker left
-// alone, and a partial or refused save still leaves the runtime, and the
-// picker's base, on the store.
-func ApplyKeys(root KeysRoot, result KeysResult, err error) tea.Cmd {
+// alone, and a partial or refused save still leaves the runtime on the
+// store. Every table the request wrote then becomes the picker's base as
+// the runtime holds it: one the save failed on, or never reached, goes
+// back to the keys that last committed, so a retry of the same key writes
+// it rather than matching the save that never landed.
+func ApplyKeys(root KeysRoot, request KeysRequest, result KeysResult, err error) tea.Cmd {
 	cmd := root.SaveKeys(result.Tables)
+	root.AdoptKeys(request.Scopes())
 	if err != nil {
 		root.ReportErr(err.Error())
 	}
