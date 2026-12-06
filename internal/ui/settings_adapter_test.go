@@ -3080,7 +3080,7 @@ func TestRefusedKeySaveShowsTheStoredKeysAndARetryLands(t *testing.T) {
 			m.pickKey(t, tc.scope, tc.moved, tc.take)
 			m.applyCmd(t, m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc}))
 			m.drainEffects(t)
-			want := fmt.Sprintf("%s has %s; %s not saved (keybindings.%s)", tc.held, tc.taken, tc.moved, tc.scope)
+			want := fmt.Sprintf("%s has %s; %s not saved (%s keys)", tc.held, tc.taken, tc.moved, tc.scope)
 			if m.errBar.text != want {
 				t.Fatalf("refusal = %q, want %q", m.errBar.text, want)
 			}
