@@ -46,7 +46,9 @@ func (s *Store) ListKeys() (keybind.Table, error) {
 // before another writer changed the row puts back only what it moved. An
 // action on its shipped default is dropped from the row, so it follows the
 // default a later release gives it. A name the table does not hold was
-// stored by a release with more actions, and stays for that release.
+// stored by a release with more actions, and stays for that release. A
+// write the row refuses returns the table the row loads as, unchanged, with
+// the refusal, so the caller can show the keys that stand.
 func (s *Store) SaveKeyActions(keys keybind.Table, names []string) (keybind.Table, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -65,8 +67,12 @@ func (s *Store) SaveKeyActions(keys keybind.Table, names []string) (keybind.Tabl
 	if err != nil {
 		return keybind.Table{}, fmt.Errorf("stored %w", err)
 	}
-	if err := requestedOver(keys, names, current); err != nil {
-		return keybind.Table{}, err
+	now, err := keys.Over(current)
+	if err != nil {
+		return keybind.Table{}, fmt.Errorf("stored %w", err)
+	}
+	if err := requestedOver(now, keys, names); err != nil {
+		return now, err
 	}
 	defaults := keys.Defaults()
 	for _, name := range names {
@@ -106,11 +112,8 @@ func (s *Store) SaveKeyActions(keys keybind.Table, names []string) (keybind.Tabl
 // before an action on its default is dropped from the row: once dropped,
 // that default would give way to the other action's key, and the action
 // the user just put back would be left with none.
-func requestedOver(keys keybind.Table, names []string, current map[string]keybind.Binding) error {
-	proposed, err := keys.Over(current)
-	if err != nil {
-		return fmt.Errorf("stored %w", err)
-	}
+func requestedOver(now, keys keybind.Table, names []string) error {
+	proposed := now
 	for _, name := range names {
 		proposed = proposed.With(name, keys.Binding(name))
 	}

@@ -3014,6 +3014,129 @@ func TestSaveKeysAppliesEveryPickerTable(t *testing.T) {
 	}
 }
 
+// refusedKeySave is a key another writer stores while the picker is open,
+// which the picker then moves another action onto.
+type refusedKeySave struct {
+	scope, held, moved string
+	row                string     // the row the other writer leaves
+	take, restore      tea.KeyMsg // the key it took, and held's key before
+	taken, restored    string
+}
+
+func refusedKeySaves() []refusedKeySave {
+	return []refusedKeySave{
+		{keybind.ScopeList, keybind.Quit, keybind.NewSession, `{"quit":["Q"]}`, runeKey("Q"), runeKey("q"), "Q", "q"},
+		{keybind.ScopeSession, keybind.Review, keybind.Detach, `{"review":["f8"]}`, namedKey(tea.KeyF8), namedKey(tea.KeyCtrlR), "f8", "ctrl+r"},
+	}
+}
+
+func pickerRow(t *testing.T, m *Model, scope, name string) int {
+	t.Helper()
+	tables := m.settingsCard().State().Tables
+	for i, row := range uisettings.KeyRows(tables) {
+		if tables[row.Table].Scope() == scope && row.Action.Name == name {
+			return i
+		}
+	}
+	t.Fatalf("no %s action %q", scope, name)
+	return -1
+}
+
+func (m *Model) pickKey(t *testing.T, scope, name string, key tea.KeyMsg) {
+	t.Helper()
+	m.settingsCard().State().KeyCursor = pickerRow(t, m, scope, name)
+	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
+	m.pressInPicker(t, key)
+}
+
+func pickerTable(t *testing.T, m *Model, scope string) keybind.Table {
+	t.Helper()
+	for _, table := range m.settingsCard().State().Tables {
+		if table.Scope() == scope {
+			return table
+		}
+	}
+	t.Fatalf("the picker holds no %s table", scope)
+	return keybind.Table{}
+}
+
+func runtimeKeys(m *Model, scope string) keybind.Table {
+	if scope == keybind.ScopeList {
+		return m.services.listKeys
+	}
+	return m.services.keys
+}
+
+// A save the store refuses leaves the runtime and the picker on the keys
+// that stand: the reopened picker shows the other writer's key, and a retry
+// that moves it back writes both actions.
+func TestRefusedKeySaveShowsTheStoredKeysAndARetryLands(t *testing.T) {
+	for _, tc := range refusedKeySaves() {
+		t.Run(tc.scope, func(t *testing.T) {
+			m := keyPickerModel(t)
+			if err := m.services.store.SetSetting("keybindings."+tc.scope, tc.row); err != nil {
+				t.Fatal(err)
+			}
+			m.pickKey(t, tc.scope, tc.moved, tc.take)
+			m.applyCmd(t, m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc}))
+			m.drainEffects(t)
+			want := fmt.Sprintf("%s has %s; %s not saved (keybindings.%s)", tc.held, tc.taken, tc.moved, tc.scope)
+			if m.errBar.text != want {
+				t.Fatalf("refusal = %q, want %q", m.errBar.text, want)
+			}
+			if row := storedKeyRow(t, m, tc.scope); row != tc.row {
+				t.Fatalf("a refused save changed the row to %s", row)
+			}
+			if got := runtimeKeys(m, tc.scope).Binding(tc.held).Label(); got != tc.taken {
+				t.Fatalf("runtime %s = %q after the refusal, want the stored %s", tc.held, got, tc.taken)
+			}
+
+			m.settingsCard().State().Field = uisettings.FieldKeybindings
+			m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
+			if got := pickerTable(t, m, tc.scope).Binding(tc.held).Label(); got != tc.taken {
+				t.Fatalf("the reopened picker shows %s on %q, want the stored %s", tc.held, got, tc.taken)
+			}
+			m.pickKey(t, tc.scope, tc.held, tc.restore)
+			m.pickKey(t, tc.scope, tc.moved, tc.take)
+			m.applyCmd(t, m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc}))
+			m.drainEffects(t)
+			stored := runtimeKeys(m, tc.scope)
+			if got := stored.Binding(tc.held).Label(); got != tc.restored {
+				t.Fatalf("runtime %s = %q after the retry, want %s", tc.held, got, tc.restored)
+			}
+			if got := stored.Binding(tc.moved).Label(); got != tc.taken {
+				t.Fatalf("runtime %s = %q after the retry, want %s; row %s", tc.moved, got, tc.taken, storedKeyRow(t, m, tc.scope))
+			}
+		})
+	}
+}
+
+// A picker reopened while the refused save was on its way opened on the
+// save's keys; the refusal moves it to the keys that stand.
+func TestRefusedKeySaveMovesAPickerReopenedBehindIt(t *testing.T) {
+	for _, tc := range refusedKeySaves() {
+		t.Run(tc.scope, func(t *testing.T) {
+			m := keyPickerModel(t)
+			if err := m.services.store.SetSetting("keybindings."+tc.scope, tc.row); err != nil {
+				t.Fatal(err)
+			}
+			m.pickKey(t, tc.scope, tc.moved, tc.take)
+			cmd := m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
+			m.settingsCard().State().Field = uisettings.FieldKeybindings
+			m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
+			m.applyCmd(t, cmd)
+			m.drainEffects(t)
+			table := pickerTable(t, m, tc.scope)
+			if got := table.Binding(tc.held).Label(); got != tc.taken {
+				t.Fatalf("the open picker shows %s on %q, want the stored %s", tc.held, got, tc.taken)
+			}
+			if got, want := table.Binding(tc.moved).Label(), runtimeKeys(m, tc.scope).Binding(tc.moved).Label(); got != want {
+				t.Fatalf("the open picker shows the refused %s on %q, want the stored %q", tc.moved, got, want)
+			}
+		})
+	}
+}
+
 func TestBlockedKeySaveLeavesNavigationAndResizeRunning(t *testing.T) {
 	m := keyPickerModel(t)
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})

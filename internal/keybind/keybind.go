@@ -473,6 +473,17 @@ func (t Table) ActionFor(key string) (string, bool) {
 	return "", false
 }
 
+// ConflictError is one key on two actions of a table: Owner is the one
+// that comes first in the table.
+type ConflictError struct {
+	Scope, Owner, Action string
+	Key                  Key
+}
+
+func (e *ConflictError) Error() string {
+	return fmt.Sprintf("keybindings.%s: %s is bound to both %s and %s", e.Scope, e.Key, e.Owner, e.Action)
+}
+
 // Validate refuses a table with one key on two actions, and one with no
 // way back: a focused session with no detach key has no exit, and a list
 // with no settings key has no way to the picker. Inside a session every
@@ -503,7 +514,7 @@ func (t Table) Validate() error {
 	for _, action := range t.actions {
 		for _, key := range t.bound[action.Name].keys {
 			if owner, taken := owners[key.tea]; taken {
-				return fmt.Errorf("keybindings.%s: %s is bound to both %s and %s", t.scope, key, owner, action.Name)
+				return &ConflictError{Scope: t.scope, Key: key, Owner: owner, Action: action.Name}
 			}
 			owners[key.tea] = action.Name
 		}

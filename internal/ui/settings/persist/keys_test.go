@@ -2,6 +2,7 @@ package persist
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/YoanWai/agent-manager/internal/keybind"
@@ -69,6 +70,73 @@ func TestRunKeysCommitsInRequestOrder(t *testing.T) {
 	if len(order) != 2 || order[0] != keybind.ScopeSession || order[1] != keybind.ScopeList {
 		t.Fatalf("write order %v, want session then list, then stop", order)
 	}
+}
+
+// A refusal leads with both actions and the key, keeps the table the store
+// read, and counts the tables only when some of the save landed.
+func TestRunKeysNamesARefusalByItsKeyAndActions(t *testing.T) {
+	list := keybind.DefaultList()
+	stored := list.With(keybind.Quit, keybind.Keys(mustKey(t, "Q")))
+	clash := list.With(keybind.NewSession, keybind.Keys(mustKey(t, "Q")))
+	refuse := func(change uisettings.KeyChange) (keybind.Table, error) {
+		if change.Table.Scope() == keybind.ScopeSession {
+			return keybind.DefaultSession(), nil
+		}
+		return stored, stored.With(keybind.NewSession, change.Table.Binding(keybind.NewSession)).Validate()
+	}
+	listChange := uisettings.KeyChange{Table: clash, Actions: []string{keybind.NewSession}}
+	sessionChange := uisettings.KeyChange{Table: keybind.DefaultSession(), Actions: []string{keybind.Detach}}
+	for _, tc := range []struct {
+		name    string
+		changes []uisettings.KeyChange
+		want    string
+		tables  int
+	}{
+		{"alone", []uisettings.KeyChange{listChange}, "quit has Q; new_session not saved (keybindings.list)", 1},
+		{"after a landed table", []uisettings.KeyChange{sessionChange, listChange}, "quit has Q; new_session not saved (keybindings.list; 1 of 2 tables saved)", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := RunKeys(KeysRequest{Changes: tc.changes}, refuse)
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if len(result.Tables) != tc.tables || !sameTable(result.Tables[len(result.Tables)-1], stored) {
+				t.Fatalf("tables = %d, want %d ending on the stored list", len(result.Tables), tc.tables)
+			}
+		})
+	}
+}
+
+// A refusal of one table fits an 80-column error bar, after its mark and
+// a space, for the longest action names and default key each table holds.
+func TestKeyRefusalFitsEightyColumns(t *testing.T) {
+	for _, table := range []keybind.Table{keybind.DefaultSession(), keybind.DefaultList()} {
+		var names []string
+		var key keybind.Key
+		for _, action := range table.Actions() {
+			names = append(names, action.Name)
+			for _, bound := range table.Binding(action.Name).Keys() {
+				if len(bound.String()) > len(key.String()) {
+					key = bound
+				}
+			}
+		}
+		slices.SortFunc(names, func(a, b string) int { return len(b) - len(a) })
+		conflict := &keybind.ConflictError{Scope: table.Scope(), Key: key, Owner: names[0], Action: names[1]}
+		text := keySaveError(uisettings.KeyChange{Actions: names[1:2]}, conflict, 0, 1).Error()
+		if len(text) > 78 {
+			t.Fatalf("%q is %d columns", text, len(text))
+		}
+	}
+}
+
+func mustKey(t *testing.T, spec string) keybind.Key {
+	t.Helper()
+	key, err := keybind.Parse(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
 }
 
 func sameTable(a, b keybind.Table) bool {
