@@ -3313,6 +3313,48 @@ func TestFailedKeySaveKeepsThePickerOnAKeyStillQueued(t *testing.T) {
 	}
 }
 
+// A queued key save the store will refuse moves nothing in the picker's
+// base, so a completion that lands ahead of it does not re-base the picker
+// on a table with one key on two actions and drop an unrelated edit.
+func TestQueuedKeySaveTheStoreWillRefuseKeepsAnOpenEdit(t *testing.T) {
+	m := keyPickerModel(t)
+	reopen := func() {
+		m.settingsCard().State().Field = uisettings.FieldKeybindings
+		m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
+	}
+	if err := m.services.store.SetSetting("keybindings."+keybind.ScopeSession, `{"review":["f10"]}`); err != nil {
+		t.Fatal(err)
+	}
+	m.pickKey(t, keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF8))
+	first := m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
+	reopen()
+	m.pickKey(t, keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF10))
+	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
+	reopen()
+	m.pickKey(t, keybind.ScopeSession, keybind.TmuxPrefix, namedKey(tea.KeyF12))
+
+	m.applyTestMsg(t, first())
+	table := pickerTable(t, m, keybind.ScopeSession)
+	if got := table.Binding(keybind.TmuxPrefix).Label(); got != "f12" {
+		t.Fatalf("the open picker shows tmux_prefix on %q after the f8 save landed, want the unsaved f12 kept", got)
+	}
+	if err := table.Validate(); err != nil {
+		t.Fatalf("the open picker holds an invalid table: %v", err)
+	}
+	if got := table.Binding(keybind.Detach).Label(); got != "f8" {
+		t.Fatalf("the open picker shows detach on %q, want the committed f8 the f10 save cannot move", got)
+	}
+
+	m.applyCmd(t, m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc}))
+	m.drainEffects(t)
+	if !strings.Contains(m.errBar.text, "f10") {
+		t.Fatalf("err = %q, want the f10 save refused", m.errBar.text)
+	}
+	if row := storedKeyRow(t, m, keybind.ScopeSession); row != `{"detach":["f8"],"review":["f10"],"tmux_prefix":["f12"]}` {
+		t.Fatalf("stored session row = %s, want detach on f8, review on f10 and tmux_prefix on f12", row)
+	}
+}
+
 func TestBlockedKeySaveLeavesNavigationAndResizeRunning(t *testing.T) {
 	m := keyPickerModel(t)
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
