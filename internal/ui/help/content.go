@@ -222,6 +222,8 @@ func (s State) toggleBinding(ctx Context) keybind.Binding {
 	return ctx.ListKeys.Binding(keybind.Help)
 }
 
+// hints is the card's foot. The close keys name the user's Help keys as the
+// table spells them, so the painter takes them as spelled.
 func (s State) hints(binding keybind.Binding, mode presentation.GlyphMode) [][2]string {
 	closeKeys := "q"
 	for _, key := range closeBinding(binding).Keys() {
@@ -234,10 +236,10 @@ func (s State) hints(binding keybind.Binding, mode presentation.GlyphMode) [][2]
 	}
 	docs := [2]string{"o", "docs"}
 	if s.query != "" {
-		return [][2]string{{presentation.NavigationLabel(mode, "↑↓/jk"), "scroll"}, {"/", "search"}, docs, {"esc", "clear search"}, {closeKeys, "close"}}
+		return [][2]string{{presentation.NavigationLabel(mode, "↑↓/jk"), "scroll"}, {"/", "search"}, docs, {"esc", "clear search"}, {presentation.Spelled(closeKeys), "close"}}
 	}
 	return [][2]string{
 		{presentation.NavigationLabel(mode, "↑↓/jk"), "scroll"}, {"pgup/pgdn", "page"}, {"g/G", "top/bottom"},
-		{"/", "search"}, docs, {"esc/" + closeKeys, "close"},
+		{"/", "search"}, docs, {presentation.Spelled("esc/" + closeKeys), "close"},
 	}
 }
