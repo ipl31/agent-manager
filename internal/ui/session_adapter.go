@@ -422,16 +422,14 @@ func (m *Model) attachSelected() (tea.Model, tea.Cmd) {
 	return m, m.attachCmd(sess.ID)
 }
 
-// acknowledgeSelected marks the selected finished session idle and acked
-// without entering it.
-func (m *Model) acknowledgeSelected() (tea.Model, tea.Cmd) {
+func (m *Model) toggleSelectedFinished() (tea.Model, tea.Cmd) {
 	sess, ok := m.selected()
-	id, apply := uilifecycle.Acknowledge(sess, ok)
+	request, apply := uilifecycle.PlanToggleFinished(sess, ok)
 	if !apply {
 		return m, nil
 	}
 	m.clearErr()
-	m.enqueueEffect(focusruntime.AckRequest{SessionID: id}, 0, false)
+	m.enqueueEffect(request, 0, false)
 	return m, m.nextEffectCmd()
 }
 

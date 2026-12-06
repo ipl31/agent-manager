@@ -18,16 +18,17 @@ import (
 var ErrSessionGone = errors.New("session no longer exists")
 
 type Session struct {
-	ID           string
-	Name         string
-	Tool         string
-	Cwd          string
-	Group        string
-	Status       string
-	Archived     bool
-	Acked        bool
-	CreatedAt    time.Time
-	LastStatusAt time.Time
+	ID             string
+	Name           string
+	Tool           string
+	Cwd            string
+	Group          string
+	Status         string
+	Archived       bool
+	Acked          bool
+	ManualFinished bool
+	CreatedAt      time.Time
+	LastStatusAt   time.Time
 	// AgentSessionID is the agent CLI's own conversation id (claude/grok/
 	// gemini/pi session UUID, codex rollout id, opencode/hermes session id).
 	// Revive resumes this exact conversation instead of the cwd's most recent one.
@@ -181,7 +182,7 @@ func (s *Store) createSession(sess Session, anchorID string, requireActive bool)
 }
 
 func (s *Store) ListSessions(includeArchived bool) ([]Session, error) {
-	query := `SELECT id, name, tool, cwd, group_name, status, archived, acked, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, agent_launched_at, retired_agent_session_id, relaunch_snapshot, pending_inputs, pending_claimed, parent_id, launch_prompt, last_prompt, tmux_socket, model_provider, model, effort, profile, after_turn, after_turn_at, opened_without_session, environment, spawned_by
+	query := `SELECT id, name, tool, cwd, group_name, status, archived, acked, manual_finished, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, agent_launched_at, retired_agent_session_id, relaunch_snapshot, pending_inputs, pending_claimed, parent_id, launch_prompt, last_prompt, tmux_socket, model_provider, model, effort, profile, after_turn, after_turn_at, opened_without_session, environment, spawned_by
 	          FROM sessions`
 	if !includeArchived {
 		query += ` WHERE archived = 0`
@@ -196,11 +197,11 @@ func (s *Store) ListSessions(includeArchived bool) ([]Session, error) {
 	var sessions []Session
 	for rows.Next() {
 		var sess Session
-		var archived, acked, pendingClaimed, openedWithoutSession int
+		var archived, acked, manualFinished, pendingClaimed, openedWithoutSession int
 		var created, lastStatus, agentLaunched, afterTurnAt int64
 		var pendingInputs, relaunchSnapshot string
 		if err := rows.Scan(&sess.ID, &sess.Name, &sess.Tool, &sess.Cwd,
-			&sess.Group, &sess.Status, &archived, &acked, &created, &lastStatus,
+			&sess.Group, &sess.Status, &archived, &acked, &manualFinished, &created, &lastStatus,
 			&sess.AgentSessionID, &sess.WorktreeRepo, &sess.WorktreeBranch,
 			&agentLaunched, &sess.RetiredAgentSessionID, &relaunchSnapshot, &pendingInputs, &pendingClaimed,
 			&sess.ParentID, &sess.LaunchPrompt, &sess.LastPrompt, &sess.TmuxSocket,
@@ -215,6 +216,7 @@ func (s *Store) ListSessions(includeArchived bool) ([]Session, error) {
 		}
 		sess.Archived = archived != 0
 		sess.Acked = acked != 0
+		sess.ManualFinished = manualFinished != 0
 		sess.PendingInputClaimed = pendingClaimed != 0
 		sess.CreatedAt = decodeTime(created)
 		sess.LastStatusAt = decodeTime(lastStatus)
@@ -228,14 +230,14 @@ func (s *Store) ListSessions(includeArchived bool) ([]Session, error) {
 
 func (s *Store) Get(id string) (Session, error) {
 	var sess Session
-	var archived, acked, pendingClaimed, openedWithoutSession int
+	var archived, acked, manualFinished, pendingClaimed, openedWithoutSession int
 	var created, lastStatus, agentLaunched, afterTurnAt int64
 	var pendingInputs, relaunchSnapshot string
 	err := s.db.QueryRow(
-		`SELECT id, name, tool, cwd, group_name, status, archived, acked, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, agent_launched_at, retired_agent_session_id, relaunch_snapshot, pending_inputs, pending_claimed, parent_id, launch_prompt, last_prompt, tmux_socket, model_provider, model, effort, profile, after_turn, after_turn_at, opened_without_session, environment, spawned_by
+		`SELECT id, name, tool, cwd, group_name, status, archived, acked, manual_finished, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, agent_launched_at, retired_agent_session_id, relaunch_snapshot, pending_inputs, pending_claimed, parent_id, launch_prompt, last_prompt, tmux_socket, model_provider, model, effort, profile, after_turn, after_turn_at, opened_without_session, environment, spawned_by
 		 FROM sessions WHERE id = ?`, id,
 	).Scan(&sess.ID, &sess.Name, &sess.Tool, &sess.Cwd, &sess.Group,
-		&sess.Status, &archived, &acked, &created, &lastStatus, &sess.AgentSessionID,
+		&sess.Status, &archived, &acked, &manualFinished, &created, &lastStatus, &sess.AgentSessionID,
 		&sess.WorktreeRepo, &sess.WorktreeBranch, &agentLaunched, &sess.RetiredAgentSessionID, &relaunchSnapshot, &pendingInputs, &pendingClaimed,
 		&sess.ParentID, &sess.LaunchPrompt, &sess.LastPrompt, &sess.TmuxSocket,
 		&sess.Choice.Provider, &sess.Choice.Model, &sess.Choice.Effort, &sess.Choice.Profile, &sess.AfterTurn, &afterTurnAt, &openedWithoutSession, &sess.Environment, &sess.SpawnedBy)
@@ -250,6 +252,7 @@ func (s *Store) Get(id string) (Session, error) {
 	}
 	sess.Archived = archived != 0
 	sess.Acked = acked != 0
+	sess.ManualFinished = manualFinished != 0
 	sess.PendingInputClaimed = pendingClaimed != 0
 	sess.CreatedAt = decodeTime(created)
 	sess.LastStatusAt = decodeTime(lastStatus)
@@ -323,7 +326,7 @@ func (s *Store) SetRelaunchSnapshot(id string, snapshot map[string]int64) error 
 
 func (s *Store) UpdateStatus(id, newStatus string) error {
 	res, err := s.db.Exec(
-		`UPDATE sessions SET status = ?, last_status_at = ? WHERE id = ?`,
+		`UPDATE sessions SET status = ?, manual_finished = 0, last_status_at = ? WHERE id = ?`,
 		newStatus, encodeTime(time.Now()), id)
 	if err != nil {
 		return err
@@ -346,7 +349,7 @@ func (s *Store) SwapStatus(id, newStatus string) (previous string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(`UPDATE sessions SET status = ?, last_status_at = ? WHERE id = ?`,
+	if _, err := tx.Exec(`UPDATE sessions SET status = ?, manual_finished = 0, last_status_at = ? WHERE id = ?`,
 		newStatus, encodeTime(time.Now()), id); err != nil {
 		return "", err
 	}
@@ -360,21 +363,23 @@ func (s *Store) SwapStatus(id, newStatus string) (previous string, err error) {
 // announcing what it derived from a pane it cannot see. It also reports
 // whether this write is what moved the stored status: managers sharing a
 // server derive the same transition, and only one of them may announce it.
-func (s *Store) UpdateStatusOnSocket(id, newStatus, socket string) (written, changed bool, previous string, err error) {
+// A manual flag changed since the poll read the row also invalidates the write.
+func (s *Store) UpdateStatusOnSocket(id, newStatus, socket string, manualFinished bool) (written, changed bool, previous string, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, false, "", err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRow(`SELECT status FROM sessions WHERE id = ? AND tmux_socket IN ('', ?)`, id, socket).Scan(&previous)
+	err = tx.QueryRow(`SELECT status FROM sessions WHERE id = ? AND tmux_socket IN ('', ?) AND manual_finished = ?`,
+		id, socket, boolToInt(manualFinished)).Scan(&previous)
 	if err == sql.ErrNoRows {
 		return false, false, "", nil
 	}
 	if err != nil {
 		return false, false, "", err
 	}
-	if _, err := tx.Exec(`UPDATE sessions SET status = ?, last_status_at = ? WHERE id = ?`,
-		newStatus, encodeTime(time.Now()), id); err != nil {
+	if _, err := tx.Exec(`UPDATE sessions SET status = ?, manual_finished = ?, last_status_at = ? WHERE id = ?`,
+		newStatus, boolToInt(manualFinished && newStatus == status.Finished), encodeTime(time.Now()), id); err != nil {
 		return false, false, "", err
 	}
 	return true, previous != newStatus, previous, tx.Commit()
@@ -385,8 +390,28 @@ func (s *Store) UpdateStatusOnSocket(id, newStatus, socket string) (written, cha
 // no-op.
 func (s *Store) Acknowledge(id string) error {
 	res, err := s.db.Exec(
-		`UPDATE sessions SET status = ?, acked = 1, last_status_at = ? WHERE id = ? AND status IN (?, ?)`,
+		`UPDATE sessions SET status = ?, acked = 1, manual_finished = 0, last_status_at = ? WHERE id = ? AND status IN (?, ?)`,
 		status.Idle, encodeTime(time.Now()), id, status.Finished, status.Waiting)
+	if err != nil {
+		return err
+	}
+	return s.requireRowOrNoop(res, id)
+}
+
+// ToggleFinished applies the status action to the row the user saw.
+func (s *Store) ToggleFinished(id, previous string) error {
+	if !status.CanToggleFinished(previous) {
+		return nil
+	}
+	marking := previous == status.Idle
+	next := status.Idle
+	if marking {
+		next = status.Finished
+	}
+	res, err := s.db.Exec(`UPDATE sessions
+        SET status = ?, manual_finished = ?, acked = CASE WHEN ? THEN acked ELSE 1 END, last_status_at = ?
+		WHERE id = ? AND status = ? AND archived = 0`,
+		next, boolToInt(marking), marking, encodeTime(time.Now()), id, previous)
 	if err != nil {
 		return err
 	}
@@ -650,7 +675,7 @@ func (s *Store) Snapshot(id string) (string, error) {
 // end of a turn still running.
 func (s *Store) RequestAfterTurn(id, action string, at time.Time) error {
 	res, err := s.db.Exec(
-		`UPDATE sessions SET after_turn = ?, after_turn_at = ?, status = ?, last_status_at = ? WHERE id = ?`,
+		`UPDATE sessions SET after_turn = ?, after_turn_at = ?, status = ?, manual_finished = 0, last_status_at = ? WHERE id = ?`,
 		action, encodeTime(at), status.Working, encodeTime(at), id)
 	if err != nil {
 		return err

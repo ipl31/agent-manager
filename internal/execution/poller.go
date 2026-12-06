@@ -562,6 +562,9 @@ func (p *Runner) step(ctx context.Context) Result {
 				}
 			}
 		}
+		if sess.ManualFinished && newStatus == status.Idle {
+			newStatus = status.Finished
+		}
 		// A row claimed on this pass is written even when the status did not
 		// move, because the row was anyone's until the claim: a manager that
 		// cannot see this pane may have stamped it dead since this pass read
@@ -571,12 +574,13 @@ func (p *Runner) step(ctx context.Context) Result {
 			// The row can be claimed by the manager that can see its pane
 			// between this pass listing it and reaching here, and a status
 			// derived without that pane must not land on top of the claim.
-			written, changed, previous, err := p.store.UpdateStatusOnSocket(sess.ID, newStatus, socket)
+			written, changed, previous, err := p.store.UpdateStatusOnSocket(sess.ID, newStatus, socket, sess.ManualFinished)
 			if err != nil {
 				return Result{Err: err}
 			}
 			if written && newStatus != sess.Status {
 				sessions[i].Status = newStatus
+				sessions[i].ManualFinished = sess.ManualFinished && newStatus == status.Finished
 			}
 			// Managers sharing a server derive the same transition; only
 			// the one whose write moved the stored status announces it.

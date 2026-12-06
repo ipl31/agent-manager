@@ -68,3 +68,34 @@ func TestAckedWaitingHoldsIdleThroughStatusLineTicks(t *testing.T) {
 		t.Fatalf("a new dialog below the input box should derive waiting again, got %q", got)
 	}
 }
+
+func TestManualFinishedSurvivesRepeatedIdlePolls(t *testing.T) {
+	m := buildModel(t)
+	createSessionOn(t, m, "flagged", "ready-tool", t.TempDir())
+	sess := m.sessionRows()[0]
+	settledPane(t, m, sess.ID, "❯")
+	m.applyCmd(t, nil)
+	if err := m.store.UpdateStatus(sess.ID, status.Idle); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.store.ToggleFinished(sess.ID, status.Idle); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		m.applyCmd(t, nil)
+		got := m.sessionRows()[0]
+		if got.Status != status.Finished || !got.ManualFinished {
+			t.Fatalf("idle poll lost the manual flag: status %q, manual %v", got.Status, got.ManualFinished)
+		}
+	}
+	if err := m.store.ToggleFinished(sess.ID, status.Finished); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		m.applyCmd(t, nil)
+		got := m.sessionRows()[0]
+		if got.Status != status.Idle || got.ManualFinished || !got.Acked {
+			t.Fatalf("idle poll lost acknowledgement: status %q, manual %v, acked %v", got.Status, got.ManualFinished, got.Acked)
+		}
+	}
+}

@@ -48,7 +48,7 @@ var Refusals = map[uirail.ActionKind]string{
 	uirail.OpenReview:  "review",
 	uirail.OpenEditor:  "the editor",
 	uirail.CopyReply:   "copy reply",
-	uirail.MarkIdle:    "mark idle",
+	uirail.MarkIdle:    "change session status",
 	uirail.CancelEnd:   "cancel end",
 	uirail.KillAll:     "kill all",
 	uirail.ReviveAll:   "revive all",

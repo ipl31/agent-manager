@@ -508,7 +508,7 @@ func (m *Model) runRailIntent(intent uirail.Intent) (tea.Model, tea.Cmd) {
 	case uirail.Revive:
 		return m.reviveSelected()
 	case uirail.MarkIdle:
-		return m.acknowledgeSelected()
+		return m.toggleSelectedFinished()
 	case uirail.ReviveAll:
 		return m.reviveAllDead()
 	case uirail.Restart:

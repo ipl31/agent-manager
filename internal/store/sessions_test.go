@@ -93,6 +93,33 @@ func TestAcknowledgeTakesFinishedAndWaitingOnly(t *testing.T) {
 	}
 }
 
+func TestToggleFinishedFencesStalePollsAndFocusClearsTheFlag(t *testing.T) {
+	st := newTestStore(t)
+	if err := st.CreateSession(sample("a", "g1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ToggleFinished("a", "idle"); err != nil {
+		t.Fatal(err)
+	}
+	if written, _, _, err := st.UpdateStatusOnSocket("a", "waiting", "", false); err != nil || written {
+		t.Fatalf("poll predating manual flag wrote status: written %v, err %v", written, err)
+	}
+	listed, err := st.ListSessions(false)
+	if err != nil || len(listed) != 1 || listed[0].Status != "finished" || !listed[0].ManualFinished {
+		t.Fatalf("manual flag missing from list: %+v, %v", listed, err)
+	}
+	if err := st.Acknowledge("a"); err != nil {
+		t.Fatal(err)
+	}
+	if written, _, _, err := st.UpdateStatusOnSocket("a", "finished", "", true); err != nil || written {
+		t.Fatalf("poll predating focus acknowledgement wrote status: written %v, err %v", written, err)
+	}
+	got, err := st.Get("a")
+	if err != nil || got.Status != "idle" || !got.Acked || got.ManualFinished {
+		t.Fatalf("focus acknowledgement: %+v, %v", got, err)
+	}
+}
+
 func TestUpdateTool(t *testing.T) {
 	st := newTestStore(t)
 	sess := sample("a", "g1")
@@ -1053,7 +1080,7 @@ func TestUpdateStatusOnSocketWritesOnlyWhatThisServerOwns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	written, _, previous, err := st.UpdateStatusOnSocket(sess.ID, "idle", mine)
+	written, _, previous, err := st.UpdateStatusOnSocket(sess.ID, "idle", mine, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1067,7 +1094,7 @@ func TestUpdateStatusOnSocketWritesOnlyWhatThisServerOwns(t *testing.T) {
 	if err := st.SetTmuxSocket(sess.ID, theirs); err != nil {
 		t.Fatal(err)
 	}
-	written, _, _, err = st.UpdateStatusOnSocket(sess.ID, "dead", mine)
+	written, _, _, err = st.UpdateStatusOnSocket(sess.ID, "dead", mine, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1082,7 +1109,7 @@ func TestUpdateStatusOnSocketWritesOnlyWhatThisServerOwns(t *testing.T) {
 		t.Fatalf("status = %q, want the claim to have held it at idle", got.Status)
 	}
 
-	written, _, _, err = st.UpdateStatusOnSocket(sess.ID, "dead", theirs)
+	written, _, _, err = st.UpdateStatusOnSocket(sess.ID, "dead", theirs, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1124,7 +1151,7 @@ func TestUpdateStatusOnSocketReportsWhichWriteMovedTheStatus(t *testing.T) {
 	results := make(chan result, len(managers))
 	for _, manager := range managers {
 		go func() {
-			written, changed, _, err := manager.UpdateStatusOnSocket(sess.ID, "waiting", socket)
+			written, changed, _, err := manager.UpdateStatusOnSocket(sess.ID, "waiting", socket, false)
 			results <- result{written, changed, err}
 		}()
 	}

@@ -32,12 +32,13 @@ type Rename struct {
 // Line is one prepared rail row. Root composes these lines with its edge,
 // seam, footer, and active content column without re-running Rail layout.
 type Line struct {
-	Text  string
-	Tone  string
-	Rule  bool
-	Raw   bool
-	Hit   Selection
-	HitOK bool
+	Text       string
+	Tone       string
+	Rule       bool
+	Raw        bool
+	Hit        Selection
+	HitOK      bool
+	statusMark Range
 }
 
 type Range struct {

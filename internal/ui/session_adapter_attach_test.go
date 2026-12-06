@@ -108,7 +108,7 @@ func TestAttachAcknowledgesFinished(t *testing.T) {
 	}
 }
 
-func TestDotAcknowledgesOnlyCurrentFinishedOrWaitingStatus(t *testing.T) {
+func TestDotTogglesCurrentIdleFinishedOrWaitingStatus(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name       string
@@ -116,11 +116,13 @@ func TestDotAcknowledgesOnlyCurrentFinishedOrWaitingStatus(t *testing.T) {
 		stored     string
 		wantStatus string
 		wantAcked  bool
-		wantOffer  bool
+		wantOffer  string
+		wantManual bool
 	}{
-		{name: "finished", listed: status.Finished, stored: status.Finished, wantStatus: status.Idle, wantAcked: true, wantOffer: true},
-		{name: "waiting", listed: status.Waiting, stored: status.Waiting, wantStatus: status.Idle, wantAcked: true, wantOffer: true},
-		{name: "stale snapshot", listed: status.Finished, stored: status.Working, wantStatus: status.Working, wantOffer: true},
+		{name: "idle", listed: status.Idle, stored: status.Idle, wantStatus: status.Finished, wantManual: true, wantOffer: "mark finished"},
+		{name: "finished", listed: status.Finished, stored: status.Finished, wantStatus: status.Idle, wantAcked: true, wantOffer: "mark idle"},
+		{name: "waiting", listed: status.Waiting, stored: status.Waiting, wantStatus: status.Idle, wantAcked: true, wantOffer: "dismiss waiting"},
+		{name: "stale snapshot", listed: status.Finished, stored: status.Working, wantStatus: status.Working, wantOffer: "mark idle"},
 		{name: "working", listed: status.Working, stored: status.Working, wantStatus: status.Working},
 	}
 	for _, tc := range cases {
@@ -134,8 +136,11 @@ func TestDotAcknowledgesOnlyCurrentFinishedOrWaitingStatus(t *testing.T) {
 			m.workspace.sessions[0].Status = tc.listed
 			m.rebuildRows()
 			m.selectSessionRow(t, "alert-me")
-			if offered := strings.Contains(m.viewFooter(), "mark idle"); offered != tc.wantOffer {
-				t.Fatalf("dot footer offered = %v, want %v", offered, tc.wantOffer)
+			footer := m.viewFooter()
+			for _, offer := range []string{"mark finished", "mark idle", "dismiss waiting"} {
+				if strings.Contains(footer, offer) != (offer == tc.wantOffer) {
+					t.Fatalf("footer = %q, want status action %q", footer, tc.wantOffer)
+				}
 			}
 
 			m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'.'}})
@@ -144,13 +149,53 @@ func TestDotAcknowledgesOnlyCurrentFinishedOrWaitingStatus(t *testing.T) {
 			if err != nil {
 				t.Fatalf("get: %v", err)
 			}
-			if got.Status != tc.wantStatus || got.Acked != tc.wantAcked {
-				t.Fatalf("after dot, status = %q acked = %v", got.Status, got.Acked)
+			if got.Status != tc.wantStatus || got.Acked != tc.wantAcked || got.ManualFinished != tc.wantManual {
+				t.Fatalf("after dot, status = %q, acked = %v, manual finished = %v", got.Status, got.Acked, got.ManualFinished)
 			}
 			if !m.onList() {
 				t.Fatalf("dot left list mode: %v", m.screenID())
 			}
 		})
+	}
+}
+
+func TestRemappedStatusToggleShowsInAttentionFilter(t *testing.T) {
+	t.Parallel()
+	m := buildModel(t)
+	for _, sess := range []store.Session{
+		{ID: "flag", Name: "flag", Tool: "claude", Cwd: t.TempDir(), Status: status.Idle},
+		{ID: "other", Name: "other", Tool: "claude", Cwd: t.TempDir(), Status: status.Finished},
+	} {
+		if err := m.services.store.CreateSession(sess); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key, err := keybind.Parse("z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.services.listKeys = m.services.listKeys.With(keybind.MarkIdle, keybind.Keys(key))
+	loadStoredRows(t, m)
+	m.selectSessionRow(t, "flag")
+	m.pressRune(t, '.')
+	loadStoredRows(t, m)
+	if got, _ := m.selected(); got.Status != status.Idle {
+		t.Fatalf("old binding changed status to %q", got.Status)
+	}
+	m.pressRune(t, 'z')
+	loadStoredRows(t, m)
+	m.selectSessionRow(t, "other")
+	m.rail.SetFilteringAttention(true)
+	if !slices.Contains(sessionNames(m), "flag") {
+		t.Fatal("manually finished row is missing from attention filter")
+	}
+	m.selectSessionRow(t, "flag")
+	m.pressRune(t, 'z')
+	loadStoredRows(t, m)
+	m.selectSessionRow(t, "other")
+	loadStoredRows(t, m)
+	if slices.Contains(sessionNames(m), "flag") {
+		t.Fatal("acknowledged row stayed in attention filter after moving away")
 	}
 }
 

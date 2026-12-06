@@ -233,15 +233,11 @@ func AfterTurn(request AfterTurnRequest, result AfterTurnResult, err error) Afte
 	return apply
 }
 
-// Acknowledge decides whether the mark-idle key applies: a finished row, or a
-// waiting one whose prompt the user means to leave. Archived rows keep their
-// preserved status, since the poller never re-derives it for them, so an ack
-// would stick forever.
-func Acknowledge(sess store.Session, ok bool) (string, bool) {
-	if !ok || sess.Archived || (sess.Status != status.Finished && sess.Status != status.Waiting) {
-		return "", false
+func PlanToggleFinished(sess store.Session, ok bool) (ToggleFinishedRequest, bool) {
+	if !ok || sess.Archived || !status.CanToggleFinished(sess.Status) {
+		return ToggleFinishedRequest{}, false
 	}
-	return sess.ID, true
+	return ToggleFinishedRequest{ID: sess.ID, Previous: sess.Status}, true
 }
 
 // ArchiveRows flags the rows an archive wrote, in the order the list holds
@@ -310,6 +306,7 @@ func BindRestart(sessions []store.Session, id, agentSessionID string, launchedAt
 		sessions[i].AgentLaunchedAt = launchedAt
 		sessions[i].Status = status.Starting
 		sessions[i].Acked = false
+		sessions[i].ManualFinished = false
 	}
 }
 
@@ -324,5 +321,6 @@ func BindRevive(sessions []store.Session, id string, launchedAt time.Time) {
 		sessions[i].AgentLaunchedAt = launchedAt
 		sessions[i].Status = status.Starting
 		sessions[i].Acked = false
+		sessions[i].ManualFinished = false
 	}
 }

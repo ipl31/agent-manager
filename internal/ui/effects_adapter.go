@@ -144,7 +144,7 @@ func (m *Model) handleEffectCompleted(msg uieffects.Completed) (tea.Model, tea.C
 		return m, m.nextEffectCmd()
 	}
 	switch job.Request.(type) {
-	case focusruntime.InputRequest, uiquicksend.SendRequest, uiinstall.StartRequest, uilifecycle.Request, uilifecycle.AfterTurnRequest, uirailpersist.Request, uiapply.ForkEffect, uilaunch.Request, uilaunch.GroupRequest, uiapply.RenameEffect, focusruntime.ProbeRequest, focusruntime.AckRequest, uilifecycle.AttachRequest:
+	case focusruntime.InputRequest, uiquicksend.SendRequest, uiinstall.StartRequest, uilifecycle.Request, uilifecycle.AfterTurnRequest, uirailpersist.Request, uiapply.ForkEffect, uilaunch.Request, uilaunch.GroupRequest, uiapply.RenameEffect, focusruntime.ProbeRequest, uilifecycle.ToggleFinishedRequest, uilifecycle.AttachRequest:
 		if msg.FinishedAt.After(m.effects.latestObservation) {
 			m.effects.latestObservation = msg.FinishedAt
 		}

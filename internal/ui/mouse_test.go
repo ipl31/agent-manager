@@ -22,6 +22,7 @@ import (
 
 	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/remote"
+	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/testfixture"
 	"github.com/YoanWai/agent-manager/internal/tmux"
@@ -361,6 +362,52 @@ func TestClickSelectsRow(t *testing.T) {
 	}
 	if !m.onList() {
 		t.Fatalf("first click should select, not focus, screen = %v", m.screenID())
+	}
+}
+
+func TestClickStatusMarkTogglesWithoutFocusing(t *testing.T) {
+	for _, comfortable := range []bool{false, true} {
+		for _, mode := range []presentation.GlyphMode{presentation.GlyphModeBasic, presentation.GlyphModeAdvanced} {
+			t.Run(fmt.Sprintf("%s/comfortable=%v", mode, comfortable), func(t *testing.T) {
+				m := buildModel(t)
+				m.prefs.comfortableRows, m.prefs.glyphMode = comfortable, mode
+				for _, sess := range []store.Session{
+					{ID: "flag", Name: "flag", Tool: "claude", Group: "work", Cwd: t.TempDir(), Status: status.Idle},
+					{ID: "question", Name: "question", Tool: "claude", Group: "work", Cwd: t.TempDir(), Status: status.Waiting},
+				} {
+					if err := m.services.store.CreateSession(sess); err != nil {
+						t.Fatal(err)
+					}
+				}
+				loadStoredRows(t, m)
+				m.selectSessionRow(t, "question")
+				for _, tc := range []struct{ id, from, to string }{
+					{"flag", status.Idle, status.Finished},
+					{"flag", status.Finished, status.Idle},
+					{"question", status.Waiting, status.Idle},
+				} {
+					line := paintedRailLines(t, m, tc.id)[0]
+					y0, _ := m.bodyYRange()
+					frame := strings.Split(ansi.Strip(m.View()), "\n")
+					head := frame[y0+line]
+					glyph := m.glyphs().StatusGlyph(tc.from)
+					offset := strings.Index(head, glyph+" ")
+					if offset < 0 {
+						t.Fatalf("status glyph %q missing from %q", glyph, head)
+					}
+					click := tea.MouseMsg{X: ansi.StringWidth(head[:offset]), Y: y0 + line, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}
+					m.handleMouse(click)
+					click.Action = tea.MouseActionRelease
+					m.handleMouse(click)
+					m.drainEffects(t)
+					loadStoredRows(t, m)
+					got, ok := m.selected()
+					if !m.onList() || !ok || got.ID != tc.id || got.Status != tc.to {
+						t.Fatalf("click left screen %v, row %q, status %q, want list row %q status %q", m.screenID(), got.ID, got.Status, tc.id, tc.to)
+					}
+				}
+			})
+		}
 	}
 }
 

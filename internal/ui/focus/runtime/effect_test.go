@@ -4,7 +4,6 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/tmux"
 )
 
@@ -26,25 +25,6 @@ func TestProbeRequestRefusesADroppedWindow(t *testing.T) {
 	}
 	if result != nil {
 		t.Fatalf("result = %T, want nothing", result)
-	}
-}
-
-// The acknowledgement clears the unread mark the finished status left.
-func TestAckRequestClearsTheUnreadMark(t *testing.T) {
-	t.Parallel()
-	st, current := storeWith(t)
-	if err := st.UpdateStatus(current.ID, status.Finished); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := (AckRequest{SessionID: current.ID}).Run(Services{Store: st}); err != nil {
-		t.Fatalf("ack: %v", err)
-	}
-	acked, err := st.Get(current.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if acked.Status != status.Idle || !acked.Acked {
-		t.Fatalf("after the ack, status = %q acked = %v", acked.Status, acked.Acked)
 	}
 }
 

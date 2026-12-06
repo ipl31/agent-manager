@@ -61,6 +61,11 @@ func (p *Runner) waitingScreen(tool, pane string) string {
 }
 
 func (p *Runner) paneVerdict(sess store.Session, pane string, agentAlive bool, paneHashes map[string]uint64) (string, error) {
+	// A manual flag is a reminder on a resting row, so it cannot seed
+	// inference that a turn has just ended.
+	if sess.ManualFinished {
+		sess.Status = status.Idle
+	}
 	text := p.engine.Plain(sess.Tool, pane)
 	region, hasRegion := p.engine.ActivityRegion(sess.Tool, text)
 	var regionHash uint64
