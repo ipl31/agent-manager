@@ -46,7 +46,7 @@ func TestKeyLabelLeavesASpelledLabelAsItIs(t *testing.T) {
 			t.Fatalf("%s: %q", mode, got)
 		}
 	}
-	if got := Unspelled(Spelled("↵")); got != "↵" {
+	if got, spelled := Unspelled(Spelled("↵")); got != "↵" || !spelled {
 		t.Fatalf("Unspelled = %q", got)
 	}
 }

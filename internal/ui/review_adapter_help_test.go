@@ -180,3 +180,35 @@ func (m *Model) helpOpen() bool {
 	_, ok := surfaceOf[*uihelp.Surface](m)
 	return ok
 }
+
+// Help bound to a literal arrow names it in the close hint, and the hint
+// still closes the card on a click: the arrow is the user's key, not
+// navigation, so it does not turn the hint into a scroll control.
+func TestReviewHelpCloseHintClicksWithALiteralArrowKey(t *testing.T) {
+	for _, arrow := range []string{"↑", "↓"} {
+		for _, mode := range []presentation.GlyphMode{presentation.GlyphModeBasic, presentation.GlyphModeAdvanced} {
+			t.Run(arrow+"/"+string(mode), func(t *testing.T) {
+				m := reviewModel(t)
+				m.layout.width, m.layout.height = 80, 24
+				m.prefs.glyphMode = mode
+				m.review.SetKeyBindings(m.review.KeyBindings().With(keybind.Help, bindingOf(t, arrow)))
+				m.handleDiffKey(runeKey(arrow))
+				if !m.helpOpen() {
+					t.Fatalf("a literal %s did not open Help", arrow)
+				}
+				if hint := "esc/q/" + arrow + " close"; !strings.Contains(ansi.Strip(preparedView(m)), hint) {
+					t.Fatalf("close hint should read %q:\n%s", hint, ansi.Strip(preparedView(m)))
+				}
+				m = clickLabel(t, m, "close")
+				if m.helpOpen() || m.base != baseReview {
+					t.Fatal("a click on the close hint did not return to Review")
+				}
+				m.handleDiffKey(runeKey(arrow))
+				m.handleKey(runeKey(arrow))
+				if m.helpOpen() || m.base != baseReview {
+					t.Fatalf("a literal %s did not close Help", arrow)
+				}
+			})
+		}
+	}
+}

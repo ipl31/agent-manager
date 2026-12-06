@@ -11,9 +11,13 @@ import (
 // LegendKey is the key a click on a pair presses: the first key its label
 // names. A pair that moves a cursor or a field stays with the keyboard, since
 // the rows and the wheel answer for it, and a pair naming a gesture presses
-// nothing.
+// nothing. A spelled label names keys as written, which may be a user's
+// literal ↑, so its click presses its first key as written and nothing in
+// the rest of the label is read as navigation.
 func LegendKey(label string) (tea.KeyMsg, bool) {
-	label = presentation.Unspelled(label)
+	if spelled, ok := presentation.Unspelled(label); ok {
+		return pressWritten(firstKey(spelled))
+	}
 	if strings.ContainsAny(label, "↑↓←→") || strings.Contains(label, "pgup") {
 		return tea.KeyMsg{}, false
 	}
@@ -41,12 +45,22 @@ func firstKey(label string) string {
 }
 
 func pressKey(name string) (tea.KeyMsg, bool) {
+	if rest, ok := strings.CutPrefix(name, "alt+"); ok && rest != "" {
+		if key, drawn := legendGlyphKeys[rest]; drawn {
+			name = "alt+" + key
+		}
+	} else if key, drawn := legendGlyphKeys[name]; drawn {
+		name = key
+	}
+	return pressWritten(name)
+}
+
+// pressWritten is the key a name presses as written: a named key, or the
+// one rune it is, so a literal glyph presses that rune.
+func pressWritten(name string) (tea.KeyMsg, bool) {
 	alt := false
 	if rest, ok := strings.CutPrefix(name, "alt+"); ok && rest != "" {
 		alt, name = true, rest
-	}
-	if key, drawn := legendGlyphKeys[name]; drawn {
-		name = key
 	}
 	if keyType, ok := namedKeyTypes[name]; ok {
 		key := tea.KeyMsg{Type: keyType, Alt: alt}

@@ -12,8 +12,9 @@ const spelledMark = "\u2060"
 // would read a literal ↵ key as enter.
 func Spelled(label string) string { return spelledMark + label }
 
-// Unspelled is the label without the mark Spelled gives it.
-func Unspelled(label string) string { return strings.TrimPrefix(label, spelledMark) }
+// Unspelled is the label without the mark Spelled gives it, and whether
+// it had the mark.
+func Unspelled(label string) (string, bool) { return strings.CutPrefix(label, spelledMark) }
 
 // KeyLabel formats manager-owned key hints, separately from user content
 // and the one-cell marks used by rows and loaders.
