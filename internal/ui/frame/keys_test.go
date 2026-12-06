@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/YoanWai/agent-manager/internal/ui/presentation"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -105,3 +107,18 @@ func TestPaintedInlineHitsCoverTheirPairs(t *testing.T) {
 
 // ansiTextRows is a painted block's rows, in display cells.
 func ansiTextRows(text string) []string { return strings.Split(text, "\n") }
+
+// A spelled label names keys as written: a literal arrow anywhere in it is
+// a key, not navigation, and one written first presses that rune.
+func TestLegendKeyPressesASpelledLabelsFirstKeyAsWritten(t *testing.T) {
+	for label, want := range map[string]tea.KeyMsg{
+		"esc/q/↑": {Type: tea.KeyEscape},
+		"q/↓":     {Type: tea.KeyRunes, Runes: []rune("q")},
+		"↑/q":     {Type: tea.KeyRunes, Runes: []rune("↑")},
+	} {
+		got, ok := LegendKey(presentation.Spelled(label))
+		if !ok || got.String() != want.String() || got.Type != want.Type {
+			t.Fatalf("LegendKey(%q) = %v %v, want %v", label, got, ok, want)
+		}
+	}
+}
