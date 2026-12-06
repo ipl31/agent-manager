@@ -3190,82 +3190,88 @@ func TestRefusedKeySaveKeepsTheReopenedPickersOtherMoves(t *testing.T) {
 	}
 }
 
-// A session key the save never wrote, because its write failed or a list
-// refusal stopped the save first, leaves a picker reopened behind it on
-// the keys that committed, so picking the same key again saves it.
+// A key the save never wrote, because its write failed or a list refusal
+// stopped the save first, leaves a picker reopened behind it on the keys
+// that committed, so picking the same key again saves it.
 func TestUnsavedKeyLeavesAReopenedPickerOnTheCommittedKeys(t *testing.T) {
-	cases := []struct {
+	targets := []struct{ scope, action string }{
+		{keybind.ScopeSession, keybind.Detach},
+		{keybind.ScopeReview, keybind.ReviewClose},
+	}
+	causes := []struct {
 		name  string
-		setup func(t *testing.T, m *Model)
+		setup func(t *testing.T, m *Model, scope string)
 	}{
-		{"session write fails", func(t *testing.T, m *Model) {
+		{"write fails", func(t *testing.T, m *Model, scope string) {
 			save := storeKeySaver(m.services.store)
 			m.services.saveKeys = func(change uisettings.KeyChange) (keybind.Table, error) {
-				if change.Table.Scope() == keybind.ScopeSession {
-					return keybind.Table{}, errors.New("scripted session write failure")
+				if change.Table.Scope() == scope {
+					return keybind.Table{}, errors.New("scripted write failure")
 				}
 				return save(change)
 			}
 		}},
-		{"list refusal stops the save", func(t *testing.T, m *Model) {
+		{"list refusal stops the save", func(t *testing.T, m *Model, _ string) {
 			if err := m.services.store.SetSetting("keybindings."+keybind.ScopeList, `{"quit":["Q"]}`); err != nil {
 				t.Fatal(err)
 			}
 			m.pickKey(t, keybind.ScopeList, keybind.NewSession, runeKey("Q"))
 		}},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			m := keyPickerModel(t)
-			committed := m.services.keys.Binding(keybind.Detach).Label()
-			tc.setup(t, m)
-			m.pickKey(t, keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF9))
-			cmd := m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
-			m.settingsCard().State().Field = uisettings.FieldKeybindings
-			m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
-			if got := pickerTable(t, m, keybind.ScopeSession).Binding(keybind.Detach).Label(); got != "f9" {
-				t.Fatalf("the picker reopened behind the save shows detach on %q, want the queued f9", got)
-			}
-			m.applyCmd(t, cmd)
-			m.drainEffects(t)
-			if m.errBar.text == "" {
-				t.Fatal("the unsaved session table should report why")
-			}
-			if row := storedKeyRow(t, m, keybind.ScopeSession); strings.Contains(row, "f9") {
-				t.Fatalf("the unsaved f9 reached the store: %s", row)
-			}
-			if got := m.services.keys.Binding(keybind.Detach).Label(); got != committed {
-				t.Fatalf("runtime detach = %q, want the committed %q", got, committed)
-			}
-			if got := pickerTable(t, m, keybind.ScopeSession).Binding(keybind.Detach).Label(); got != committed {
-				t.Fatalf("the open picker shows detach on %q, want the committed %q", got, committed)
-			}
-
-			writes := 0
-			save := storeKeySaver(m.services.store)
-			m.services.saveKeys = func(change uisettings.KeyChange) (keybind.Table, error) {
-				if change.Table.Scope() == keybind.ScopeSession {
-					writes++
+	for _, target := range targets {
+		for _, cause := range causes {
+			t.Run(target.scope+"/"+cause.name, func(t *testing.T) {
+				m := keyPickerModel(t)
+				committed := runtimeKeys(m, target.scope).Binding(target.action).Label()
+				cause.setup(t, m, target.scope)
+				m.pickKey(t, target.scope, target.action, namedKey(tea.KeyF9))
+				cmd := m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
+				m.settingsCard().State().Field = uisettings.FieldKeybindings
+				m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
+				if got := pickerTable(t, m, target.scope).Binding(target.action).Label(); got != "f9" {
+					t.Fatalf("the picker reopened behind the save shows %s on %q, want the queued f9", target.action, got)
 				}
-				return save(change)
-			}
-			m.pickKey(t, keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF9))
-			cmd = m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
-			if len(m.queuedKeys()) != 1 {
-				t.Fatal("picking f9 again queued no key save")
-			}
-			m.applyCmd(t, cmd)
-			m.drainEffects(t)
-			if writes != 1 {
-				t.Fatalf("the retry wrote the session table %d times, want once", writes)
-			}
-			if row := storedKeyRow(t, m, keybind.ScopeSession); row != `{"detach":["f9"]}` {
-				t.Fatalf("stored session row = %s, want detach on f9", row)
-			}
-			if got := m.services.keys.Binding(keybind.Detach).Label(); got != "f9" {
-				t.Fatalf("runtime detach = %q after the retry, want f9", got)
-			}
-		})
+				m.applyCmd(t, cmd)
+				m.drainEffects(t)
+				if m.errBar.text == "" {
+					t.Fatal("the unsaved table should report why")
+				}
+				if row := storedKeyRow(t, m, target.scope); strings.Contains(row, "f9") {
+					t.Fatalf("the unsaved f9 reached the store: %s", row)
+				}
+				if got := runtimeKeys(m, target.scope).Binding(target.action).Label(); got != committed {
+					t.Fatalf("runtime %s = %q, want the committed %q", target.action, got, committed)
+				}
+				if got := pickerTable(t, m, target.scope).Binding(target.action).Label(); got != committed {
+					t.Fatalf("the open picker shows %s on %q, want the committed %q", target.action, got, committed)
+				}
+
+				writes := 0
+				save := storeKeySaver(m.services.store)
+				m.services.saveKeys = func(change uisettings.KeyChange) (keybind.Table, error) {
+					if change.Table.Scope() == target.scope {
+						writes++
+					}
+					return save(change)
+				}
+				m.pickKey(t, target.scope, target.action, namedKey(tea.KeyF9))
+				cmd = m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
+				if len(m.queuedKeys()) != 1 {
+					t.Fatal("picking f9 again queued no key save")
+				}
+				m.applyCmd(t, cmd)
+				m.drainEffects(t)
+				if writes != 1 {
+					t.Fatalf("the retry wrote the %s table %d times, want once", target.scope, writes)
+				}
+				if row := storedKeyRow(t, m, target.scope); !strings.Contains(row, `"`+target.action+`":["f9"]`) {
+					t.Fatalf("stored %s row = %s, want %s on f9", target.scope, row, target.action)
+				}
+				if got := runtimeKeys(m, target.scope).Binding(target.action).Label(); got != "f9" {
+					t.Fatalf("runtime %s = %q after the retry, want f9", target.action, got)
+				}
+			})
+		}
 	}
 }
 
