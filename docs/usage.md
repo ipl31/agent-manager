@@ -35,7 +35,7 @@ Tell your agent what you want to review in Agent Manager. Your agent will set up
 | `[…]` / right click | The row's actions |
 | click the list / mouse back | Focused: back to the list |
 | `A` | Attach session full screen (Settings can swap it with `enter`) |
-| `.` | Mark an idle session finished, or return a finished or waiting session to idle without entering it. A dismissed question stays idle until the pane changes |
+| `.` / click the status mark | Mark an idle session finished, or return a finished or waiting session to idle without entering it. A dismissed question stays idle until the pane changes |
 | `ctrl+q` / `ctrl+\` | Inside a session: back to the manager when the terminal and tmux leave the key available. `ctrl+r`, `F3`, `ctrl+]` and this pair move in the **keybindings** row of Settings, and so does every key of the list itself (see [Key bindings](configuration.md#key-bindings)) |
 | tmux prefix, then `d` | Inside a full-screen attach: back to the manager when the prefix reaches the inner tmux |
 | `F3` | Inside a session: open its directory in your editor |

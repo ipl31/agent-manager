@@ -81,6 +81,14 @@ func (m *Model) mousePress(msg tea.MouseMsg, frame Frame, ctx MouseContext) Deci
 	double := !m.listClickAt.IsZero() && m.listClickKey == key && now.Sub(m.listClickAt) < multiClickWindow
 	m.listClickAt, m.listClickKey = now, key
 	localY := msg.Y - ctx.BodyOriginY
+	mark := frame.Lines[localY].statusMark
+	if msg.X >= mark.Start && msg.X < mark.End {
+		m.cursor = index
+		m.listClickAt = time.Time{}
+		decision := previewSelectionDecision(previous != index, selection)
+		decision.Intent = Intent{Kind: MarkIdle, Target: selection}
+		return decision
+	}
 	if m.onHandle(msg.X, localY, selection, frame) {
 		m.cursor = index
 		m.listClickAt = time.Time{}
