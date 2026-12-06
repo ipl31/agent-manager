@@ -60,7 +60,7 @@ func keySaveError(change uisettings.KeyChange, err error, saved, total int) erro
 	var conflict *keybind.ConflictError
 	if errors.As(err, &conflict) {
 		if held, refused, ok := conflictSides(conflict, change.Actions); ok {
-			where := "keybindings." + conflict.Scope
+			where := conflict.Scope + " keys"
 			if saved > 0 {
 				where += fmt.Sprintf("; %d of %d tables saved", saved, total)
 			}

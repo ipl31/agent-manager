@@ -66,8 +66,8 @@ func TestRunKeysNamesARefusalByItsKeyAndActions(t *testing.T) {
 		want    string
 		tables  int
 	}{
-		{"alone", []uisettings.KeyChange{listChange}, "quit has Q; new_session not saved (keybindings.list)", 1},
-		{"after a landed table", []uisettings.KeyChange{sessionChange, listChange}, "quit has Q; new_session not saved (keybindings.list; 1 of 2 tables saved)", 2},
+		{"alone", []uisettings.KeyChange{listChange}, "quit has Q; new_session not saved (list keys)", 1},
+		{"after a landed table", []uisettings.KeyChange{sessionChange, listChange}, "quit has Q; new_session not saved (list keys; 1 of 2 tables saved)", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := RunKeys(KeysRequest{Changes: tc.changes}, refuse)
