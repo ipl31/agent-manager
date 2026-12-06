@@ -18,17 +18,18 @@ import (
 var ErrSessionGone = errors.New("session no longer exists")
 
 type Session struct {
-	ID             string
-	Name           string
-	Tool           string
-	Cwd            string
-	Group          string
-	Status         string
-	Archived       bool
-	Acked          bool
-	ManualFinished bool
-	CreatedAt      time.Time
-	LastStatusAt   time.Time
+	ID                 string
+	Name               string
+	Tool               string
+	Cwd                string
+	Group              string
+	Status             string
+	Archived           bool
+	Acked              bool
+	ManualFinished     bool
+	WaitingFingerprint string
+	CreatedAt          time.Time
+	LastStatusAt       time.Time
 	// AgentSessionID is the agent CLI's own conversation id (claude/grok/
 	// gemini/pi session UUID, codex rollout id, opencode/hermes session id).
 	// Revive resumes this exact conversation instead of the cwd's most recent one.
@@ -182,7 +183,7 @@ func (s *Store) createSession(sess Session, anchorID string, requireActive bool)
 }
 
 func (s *Store) ListSessions(includeArchived bool) ([]Session, error) {
-	query := `SELECT id, name, tool, cwd, group_name, status, archived, acked, manual_finished, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, agent_launched_at, retired_agent_session_id, relaunch_snapshot, pending_inputs, pending_claimed, parent_id, launch_prompt, last_prompt, tmux_socket, model_provider, model, effort, profile, after_turn, after_turn_at, opened_without_session, environment, spawned_by
+	query := `SELECT id, name, tool, cwd, group_name, status, archived, acked, manual_finished, waiting_fingerprint, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, agent_launched_at, retired_agent_session_id, relaunch_snapshot, pending_inputs, pending_claimed, parent_id, launch_prompt, last_prompt, tmux_socket, model_provider, model, effort, profile, after_turn, after_turn_at, opened_without_session, environment, spawned_by
 	          FROM sessions`
 	if !includeArchived {
 		query += ` WHERE archived = 0`
@@ -201,7 +202,7 @@ func (s *Store) ListSessions(includeArchived bool) ([]Session, error) {
 		var created, lastStatus, agentLaunched, afterTurnAt int64
 		var pendingInputs, relaunchSnapshot string
 		if err := rows.Scan(&sess.ID, &sess.Name, &sess.Tool, &sess.Cwd,
-			&sess.Group, &sess.Status, &archived, &acked, &manualFinished, &created, &lastStatus,
+			&sess.Group, &sess.Status, &archived, &acked, &manualFinished, &sess.WaitingFingerprint, &created, &lastStatus,
 			&sess.AgentSessionID, &sess.WorktreeRepo, &sess.WorktreeBranch,
 			&agentLaunched, &sess.RetiredAgentSessionID, &relaunchSnapshot, &pendingInputs, &pendingClaimed,
 			&sess.ParentID, &sess.LaunchPrompt, &sess.LastPrompt, &sess.TmuxSocket,
@@ -234,10 +235,10 @@ func (s *Store) Get(id string) (Session, error) {
 	var created, lastStatus, agentLaunched, afterTurnAt int64
 	var pendingInputs, relaunchSnapshot string
 	err := s.db.QueryRow(
-		`SELECT id, name, tool, cwd, group_name, status, archived, acked, manual_finished, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, agent_launched_at, retired_agent_session_id, relaunch_snapshot, pending_inputs, pending_claimed, parent_id, launch_prompt, last_prompt, tmux_socket, model_provider, model, effort, profile, after_turn, after_turn_at, opened_without_session, environment, spawned_by
+		`SELECT id, name, tool, cwd, group_name, status, archived, acked, manual_finished, waiting_fingerprint, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, agent_launched_at, retired_agent_session_id, relaunch_snapshot, pending_inputs, pending_claimed, parent_id, launch_prompt, last_prompt, tmux_socket, model_provider, model, effort, profile, after_turn, after_turn_at, opened_without_session, environment, spawned_by
 		 FROM sessions WHERE id = ?`, id,
 	).Scan(&sess.ID, &sess.Name, &sess.Tool, &sess.Cwd, &sess.Group,
-		&sess.Status, &archived, &acked, &manualFinished, &created, &lastStatus, &sess.AgentSessionID,
+		&sess.Status, &archived, &acked, &manualFinished, &sess.WaitingFingerprint, &created, &lastStatus, &sess.AgentSessionID,
 		&sess.WorktreeRepo, &sess.WorktreeBranch, &agentLaunched, &sess.RetiredAgentSessionID, &relaunchSnapshot, &pendingInputs, &pendingClaimed,
 		&sess.ParentID, &sess.LaunchPrompt, &sess.LastPrompt, &sess.TmuxSocket,
 		&sess.Choice.Provider, &sess.Choice.Model, &sess.Choice.Effort, &sess.Choice.Profile, &sess.AfterTurn, &afterTurnAt, &openedWithoutSession, &sess.Environment, &sess.SpawnedBy)
@@ -326,7 +327,7 @@ func (s *Store) SetRelaunchSnapshot(id string, snapshot map[string]int64) error 
 
 func (s *Store) UpdateStatus(id, newStatus string) error {
 	res, err := s.db.Exec(
-		`UPDATE sessions SET status = ?, manual_finished = 0, last_status_at = ? WHERE id = ?`,
+		`UPDATE sessions SET status = ?, manual_finished = 0, waiting_fingerprint = '', last_status_at = ? WHERE id = ?`,
 		newStatus, encodeTime(time.Now()), id)
 	if err != nil {
 		return err
@@ -349,7 +350,7 @@ func (s *Store) SwapStatus(id, newStatus string) (previous string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(`UPDATE sessions SET status = ?, manual_finished = 0, last_status_at = ? WHERE id = ?`,
+	if _, err := tx.Exec(`UPDATE sessions SET status = ?, manual_finished = 0, waiting_fingerprint = '', last_status_at = ? WHERE id = ?`,
 		newStatus, encodeTime(time.Now()), id); err != nil {
 		return "", err
 	}
@@ -363,26 +364,29 @@ func (s *Store) SwapStatus(id, newStatus string) (previous string, err error) {
 // announcing what it derived from a pane it cannot see. It also reports
 // whether this write is what moved the stored status: managers sharing a
 // server derive the same transition, and only one of them may announce it.
-// A manual flag changed since the poll read the row also invalidates the write.
-func (s *Store) UpdateStatusOnSocket(id, newStatus, socket string, manualFinished bool) (written, changed bool, previous string, err error) {
+// Changes to the alert state since the listing invalidate its pane verdict.
+func (s *Store) UpdateStatusOnSocket(before, after Session, socket string) (written, changed bool, previous string, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, false, "", err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRow(`SELECT status FROM sessions WHERE id = ? AND tmux_socket IN ('', ?) AND manual_finished = ?`,
-		id, socket, boolToInt(manualFinished)).Scan(&previous)
+	err = tx.QueryRow(`SELECT status FROM sessions WHERE id = ? AND tmux_socket IN ('', ?)
+		AND manual_finished = ? AND acked = ? AND waiting_fingerprint = ?`,
+		before.ID, socket, boolToInt(before.ManualFinished), boolToInt(before.Acked), before.WaitingFingerprint).Scan(&previous)
 	if err == sql.ErrNoRows {
 		return false, false, "", nil
 	}
 	if err != nil {
 		return false, false, "", err
 	}
-	if _, err := tx.Exec(`UPDATE sessions SET status = ?, manual_finished = ?, last_status_at = ? WHERE id = ?`,
-		newStatus, boolToInt(manualFinished && newStatus == status.Finished), encodeTime(time.Now()), id); err != nil {
+	if _, err := tx.Exec(`UPDATE sessions SET status = ?, manual_finished = ?, acked = ?, waiting_fingerprint = ?,
+		last_status_at = ? WHERE id = ?`,
+		after.Status, boolToInt(after.ManualFinished), boolToInt(after.Acked), after.WaitingFingerprint,
+		encodeTime(time.Now()), before.ID); err != nil {
 		return false, false, "", err
 	}
-	return true, previous != newStatus, previous, tx.Commit()
+	return true, previous != after.Status, previous, tx.Commit()
 }
 
 // Acknowledge atomically marks a session idle and acked if its stored
@@ -675,7 +679,7 @@ func (s *Store) Snapshot(id string) (string, error) {
 // end of a turn still running.
 func (s *Store) RequestAfterTurn(id, action string, at time.Time) error {
 	res, err := s.db.Exec(
-		`UPDATE sessions SET after_turn = ?, after_turn_at = ?, status = ?, manual_finished = 0, last_status_at = ? WHERE id = ?`,
+		`UPDATE sessions SET after_turn = ?, after_turn_at = ?, status = ?, manual_finished = 0, waiting_fingerprint = '', last_status_at = ? WHERE id = ?`,
 		action, encodeTime(at), status.Working, encodeTime(at), id)
 	if err != nil {
 		return err

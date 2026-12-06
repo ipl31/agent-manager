@@ -101,7 +101,7 @@ func TestToggleFinishedFencesStalePollsAndFocusClearsTheFlag(t *testing.T) {
 	if err := st.ToggleFinished("a", "idle"); err != nil {
 		t.Fatal(err)
 	}
-	if written, _, _, err := st.UpdateStatusOnSocket("a", "waiting", "", false); err != nil || written {
+	if written, _, _, err := st.UpdateStatusOnSocket(Session{ID: "a"}, Session{Status: "waiting"}, ""); err != nil || written {
 		t.Fatalf("poll predating manual flag wrote status: written %v, err %v", written, err)
 	}
 	listed, err := st.ListSessions(false)
@@ -111,12 +111,35 @@ func TestToggleFinishedFencesStalePollsAndFocusClearsTheFlag(t *testing.T) {
 	if err := st.Acknowledge("a"); err != nil {
 		t.Fatal(err)
 	}
-	if written, _, _, err := st.UpdateStatusOnSocket("a", "finished", "", true); err != nil || written {
+	if written, _, _, err := st.UpdateStatusOnSocket(Session{ID: "a", ManualFinished: true}, Session{Status: "finished", ManualFinished: true}, ""); err != nil || written {
 		t.Fatalf("poll predating focus acknowledgement wrote status: written %v, err %v", written, err)
 	}
 	got, err := st.Get("a")
 	if err != nil || got.Status != "idle" || !got.Acked || got.ManualFinished {
 		t.Fatalf("focus acknowledgement: %+v, %v", got, err)
+	}
+}
+
+func TestWaitingFingerprintSurvivesAcknowledgementAndRejectsStalePolls(t *testing.T) {
+	st := newTestStore(t)
+	before := sample("a", "g1")
+	if err := st.CreateSession(before); err != nil {
+		t.Fatal(err)
+	}
+	waiting := Session{ID: before.ID, Status: "waiting", WaitingFingerprint: "first"}
+	if written, _, _, err := st.UpdateStatusOnSocket(before, waiting, ""); err != nil || !written {
+		t.Fatalf("waiting observation: written %v, err %v", written, err)
+	}
+	if err := st.ToggleFinished(before.ID, "waiting"); err != nil {
+		t.Fatal(err)
+	}
+	stale := Session{Status: "waiting", WaitingFingerprint: "older"}
+	if written, _, _, err := st.UpdateStatusOnSocket(waiting, stale, ""); err != nil || written {
+		t.Fatalf("poll predating dismissal wrote a fingerprint: written %v, err %v", written, err)
+	}
+	got, err := st.Get(before.ID)
+	if err != nil || got.Status != "idle" || !got.Acked || got.WaitingFingerprint != "first" {
+		t.Fatalf("dismissed question: %+v, %v", got, err)
 	}
 }
 
@@ -1080,7 +1103,7 @@ func TestUpdateStatusOnSocketWritesOnlyWhatThisServerOwns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	written, _, previous, err := st.UpdateStatusOnSocket(sess.ID, "idle", mine, false)
+	written, _, previous, err := st.UpdateStatusOnSocket(sess, Session{Status: "idle"}, mine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1094,7 +1117,7 @@ func TestUpdateStatusOnSocketWritesOnlyWhatThisServerOwns(t *testing.T) {
 	if err := st.SetTmuxSocket(sess.ID, theirs); err != nil {
 		t.Fatal(err)
 	}
-	written, _, _, err = st.UpdateStatusOnSocket(sess.ID, "dead", mine, false)
+	written, _, _, err = st.UpdateStatusOnSocket(sess, Session{Status: "dead"}, mine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1109,7 +1132,7 @@ func TestUpdateStatusOnSocketWritesOnlyWhatThisServerOwns(t *testing.T) {
 		t.Fatalf("status = %q, want the claim to have held it at idle", got.Status)
 	}
 
-	written, _, _, err = st.UpdateStatusOnSocket(sess.ID, "dead", theirs, false)
+	written, _, _, err = st.UpdateStatusOnSocket(sess, Session{Status: "dead"}, theirs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1151,7 +1174,7 @@ func TestUpdateStatusOnSocketReportsWhichWriteMovedTheStatus(t *testing.T) {
 	results := make(chan result, len(managers))
 	for _, manager := range managers {
 		go func() {
-			written, changed, _, err := manager.UpdateStatusOnSocket(sess.ID, "waiting", socket, false)
+			written, changed, _, err := manager.UpdateStatusOnSocket(sess, Session{Status: "waiting"}, socket)
 			results <- result{written, changed, err}
 		}()
 	}

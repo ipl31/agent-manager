@@ -1,14 +1,14 @@
 package execution
 
 import (
+	"hash/fnv"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/hooks"
-
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
-
-	"hash/fnv"
 )
 
 // derivePaneStatus turns one captured pane into a session status. The
@@ -33,31 +33,30 @@ import (
 // a screen the rules misread: the acked session reads idle while the pane
 // still shows the screen it was waiting on, and any change to that screen
 // reads as waiting again, so a later prompt is never swallowed.
-func (p *Runner) derivePaneStatus(sess store.Session, pane string, agentAlive bool, paneHashes map[string]uint64) (string, error) {
+func (p *Runner) derivePaneStatus(sess store.Session, pane string, agentAlive bool, paneHashes map[string]uint64) (string, string, error) {
 	newStatus, err := p.paneVerdict(sess, pane, agentAlive, paneHashes)
 	if err != nil || newStatus != status.Waiting {
-		delete(p.waitingScreens, sess.ID)
-		return newStatus, err
+		return newStatus, "", err
 	}
-	screen := hashString(p.waitingScreen(sess.Tool, pane))
-	if held, ok := p.waitingScreens[sess.ID]; ok && held == screen && sess.Acked {
-		return status.Idle, nil
+	screen := strconv.FormatUint(hashString(p.waitingScreen(sess.Tool, pane)), 16)
+	if sess.Acked && sess.WaitingFingerprint == screen {
+		return status.Idle, screen, nil
 	}
-	p.waitingScreens[sess.ID] = screen
-	return newStatus, nil
+	return newStatus, screen, nil
 }
 
 // waitingScreen is what a waiting session asks the user: the conversation
 // above the input box and the question of a dialog drawn below it. The rest
 // of the pane is the tool's frame, where a status line ticks on its own.
+// Outer blank rows can change when the preview is resized during startup.
 func (p *Runner) waitingScreen(tool, pane string) string {
 	text := p.engine.Plain(tool, pane)
 	region, ok := p.engine.ActivityRegion(tool, text)
 	if !ok {
-		return text
+		return strings.TrimSpace(text)
 	}
 	question, _, _ := p.engine.LastMessage(tool, text)
-	return p.engine.RegionContent(tool, region) + "\x00" + question
+	return strings.TrimSpace(p.engine.RegionContent(tool, region)) + "\x00" + question
 }
 
 func (p *Runner) paneVerdict(sess store.Session, pane string, agentAlive bool, paneHashes map[string]uint64) (string, error) {

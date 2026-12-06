@@ -166,6 +166,7 @@ CREATE TABLE IF NOT EXISTS settings (
 		`ALTER TABLE file_reservations ADD COLUMN glob TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE session_inbox ADD COLUMN submitted_at INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN manual_finished INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE sessions ADD COLUMN waiting_fingerprint TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, migration := range migrations {
 		if _, err := s.db.Exec(migration); err != nil {
