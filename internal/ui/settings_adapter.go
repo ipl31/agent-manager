@@ -650,10 +650,14 @@ func (h settingsSaveHost) Update(staged bool) tea.Cmd {
 	return h.m.release.Apply()
 }
 
-// SaveKeys puts the committed tables to work and re-applies a session table
-// to the sessions already running.
+// SaveKeys puts the tables the store holds to work, re-applies a session
+// table to the sessions already running, and makes them the base of the
+// key picker.
 func (h settingsSaveHost) SaveKeys(tables []keybind.Table) tea.Cmd {
 	m := h.m
+	if card, open := surfaceOf[*uisettings.Surface](m); open {
+		card.State().AdoptStoredKeys(tables)
+	}
 	var refresh tea.Cmd
 	for _, table := range tables {
 		switch table.Scope() {

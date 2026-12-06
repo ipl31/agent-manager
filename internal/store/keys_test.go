@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,19 +165,24 @@ func TestSaveKeyActionsKeepsWhatAnotherWriterStored(t *testing.T) {
 }
 
 // A moved action that collides with another writer's key refuses the save
-// and leaves the row as that writer left it.
+// and leaves the row as that writer left it, returning the table it loads
+// as.
 func TestSaveKeyActionsRefusesAClashWithAnotherWriter(t *testing.T) {
 	st := newTestStore(t)
 	opened := listKeys(t, st)
 	if err := st.SetSetting(keysSetting(keybind.ScopeList), `{"quit":["Q"]}`); err != nil {
 		t.Fatal(err)
 	}
-	_, err := st.SaveKeyActions(opened.With(keybind.NewSession, bindingOf(t, "Q")), []string{keybind.NewSession})
-	if err == nil || !strings.Contains(err.Error(), "bound to both") {
-		t.Fatalf("err = %v, want the clash", err)
+	standing, err := st.SaveKeyActions(opened.With(keybind.NewSession, bindingOf(t, "Q")), []string{keybind.NewSession})
+	var conflict *keybind.ConflictError
+	if !errors.As(err, &conflict) || conflict.Key.String() != "Q" || conflict.Owner != keybind.NewSession || conflict.Action != keybind.Quit {
+		t.Fatalf("err = %v, want Q on new_session and quit", err)
 	}
 	if raw, _ := st.Setting(keysSetting(keybind.ScopeList)); raw != `{"quit":["Q"]}` {
 		t.Fatalf("a refused save changed the row to %s", raw)
+	}
+	if !sameTable(standing, listKeys(t, st)) {
+		t.Fatal("a refused save should return the table the row loads as")
 	}
 }
 

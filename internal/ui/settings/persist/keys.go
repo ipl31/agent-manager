@@ -1,7 +1,9 @@
 package persist
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/YoanWai/agent-manager/internal/keybind"
 	uisettings "github.com/YoanWai/agent-manager/internal/ui/settings"
@@ -9,8 +11,9 @@ import (
 )
 
 // KeySaver writes the moved actions of one table over what the store holds
-// and returns the table the store holds after; tests script a failing
-// write through it.
+// and returns the table the store holds after, which is the table as it
+// stands when the store refuses the write; tests script a failing write
+// through it.
 type KeySaver func(change uisettings.KeyChange) (keybind.Table, error)
 
 // KeysRequest is the actions the picker moved, per table, in the order they
@@ -19,9 +22,9 @@ type KeysRequest struct {
 	Changes []uisettings.KeyChange
 }
 
-// KeysResult is the tables as the store holds them after each write that
-// landed; a failure stops the save, so they follow the request's first
-// changes.
+// KeysResult is the tables as the store holds them after each write it
+// reached: those that landed, in request order, then the one it refused,
+// unchanged. A failure stops the save.
 type KeysResult struct {
 	Tables []keybind.Table
 }
@@ -36,16 +39,56 @@ func RunKeys(request KeysRequest, save KeySaver) (KeysResult, error) {
 	for _, change := range request.Changes {
 		stored, err := save(change)
 		if err != nil {
-			return result, fmt.Errorf("key save committed %d of %d writes: %w", len(result.Tables), len(request.Changes), err)
+			saved := len(result.Tables)
+			// A refusal comes back with the row it read, which is what stands.
+			if stored.Scope() != "" {
+				result.Tables = append(result.Tables, stored)
+			}
+			return result, keySaveError(change, err, saved, len(request.Changes))
 		}
 		result.Tables = append(result.Tables, stored)
 	}
 	return result, nil
 }
 
-// ApplyKeys puts the committed tables to work as the store holds them, so
-// the runtime picks up another writer's change to an action the picker
-// left alone, and a partial save still leaves the runtime on the store.
+// keySaveError leads with both actions and the key, so a refusal still
+// names them in an 80-column error bar. The count follows only when part
+// of the save landed.
+func keySaveError(change uisettings.KeyChange, err error, saved, total int) error {
+	text := err.Error()
+	var conflict *keybind.ConflictError
+	if errors.As(err, &conflict) {
+		if held, refused, ok := conflictSides(conflict, change.Actions); ok {
+			where := "keybindings." + conflict.Scope
+			if saved > 0 {
+				where += fmt.Sprintf("; %d of %d tables saved", saved, total)
+			}
+			return fmt.Errorf("%s has %s; %s not saved (%s)", held, conflict.Key, refused, where)
+		}
+	}
+	if saved > 0 {
+		return fmt.Errorf("%s; %d of %d tables saved", text, saved, total)
+	}
+	return err
+}
+
+// conflictSides tells the action that holds the key from the one the save
+// moved onto it. A clash inside the stored row itself names neither.
+func conflictSides(conflict *keybind.ConflictError, moved []string) (held, refused string, ok bool) {
+	ownerMoved, actionMoved := slices.Contains(moved, conflict.Owner), slices.Contains(moved, conflict.Action)
+	switch {
+	case actionMoved && !ownerMoved:
+		return conflict.Owner, conflict.Action, true
+	case ownerMoved && !actionMoved:
+		return conflict.Action, conflict.Owner, true
+	}
+	return "", "", false
+}
+
+// ApplyKeys puts the tables to work as the store holds them, so the
+// runtime picks up another writer's change to an action the picker left
+// alone, and a partial or refused save still leaves the runtime, and the
+// picker's base, on the store.
 func ApplyKeys(root KeysRoot, result KeysResult, err error) tea.Cmd {
 	cmd := root.SaveKeys(result.Tables)
 	if err != nil {
