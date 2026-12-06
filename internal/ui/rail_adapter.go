@@ -15,6 +15,7 @@ import (
 	uidialogs "github.com/YoanWai/agent-manager/internal/ui/dialogs"
 	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
 	uiframe "github.com/YoanWai/agent-manager/internal/ui/frame"
+	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
 	uirailpersist "github.com/YoanWai/agent-manager/internal/ui/rail/persist"
 	uilifecycle "github.com/YoanWai/agent-manager/internal/ui/session/lifecycle"
@@ -75,7 +76,7 @@ func (m *Model) railSnapshot() uirail.Snapshot {
 			Name:           session.Name,
 			DisplayName:    m.displayName(session),
 			Tool:           session.Tool,
-			Cwd:            session.Cwd,
+			Cwd:            m.sessionDir(session),
 			Group:          session.Group,
 			Status:         session.Status,
 			Archived:       session.Archived,
@@ -84,6 +85,7 @@ func (m *Model) railSnapshot() uirail.Snapshot {
 			LastStatusAt:   session.LastStatusAt,
 			LaunchAt:       session.LaunchTime(),
 			AgentSessionID: session.AgentSessionID,
+			Branch:         session.WorktreeBranch,
 			ParentID:       session.ParentID,
 			Prompt:         prompt,
 			PaneLine:       m.workspace.paneLines[session.ID],
@@ -243,6 +245,7 @@ func (m *Model) prepareRailFrame(width, height int) {
 	}
 	ctx := uirail.RenderContext{
 		GlyphMode:       m.prefs.glyphMode,
+		AgentIcons:      m.agentIcons(),
 		Width:           width,
 		Height:          max(height, 0),
 		TerminalWidth:   m.layout.width,
@@ -259,7 +262,20 @@ func (m *Model) prepareRailFrame(width, height int) {
 		Rename:          rename,
 		Foot:            foot,
 	}
-	m.layout.displayedRail = m.rail.Render(ctx, m.layout.displayedRail)
+	m.layout.displayedRail = m.layout.railCache.Render(m.rail, ctx, m.layout.displayedRail)
+}
+
+// agentIcons maps each tool to its icon, or is nil when rows paint none: the
+// icons exist only in Nerd Fonts.
+func (m *Model) agentIcons() map[string]string {
+	if !m.prefs.agentIcons || m.prefs.glyphMode != presentation.GlyphModeNerd {
+		return nil
+	}
+	icons := make(map[string]string, len(m.services.cfg.Tools))
+	for name, tool := range m.services.cfg.Tools {
+		icons[name] = tool.Icon
+	}
+	return icons
 }
 
 func (m *Model) railTheme() uirail.Theme { return uitheme.Current() }
@@ -527,6 +543,11 @@ func (m *Model) runRailIntent(intent uirail.Intent) (tea.Model, tea.Cmd) {
 		return m, m.openQuickMode()
 	case uirail.CopyReply:
 		return m.copyReplySelected()
+	case uirail.CopyValue:
+		copied := intent.Copy
+		return m, copyTextCmd(copied.Value, func(int) tea.Msg {
+			return valueCopiedMsg{notice: "copied the " + copied.What + " of " + copied.Session}
+		})
 	case uirail.CancelEnd:
 		return m.cancelEndSelected()
 	case uirail.OpenSettings:

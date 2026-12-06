@@ -92,6 +92,24 @@ func requireTmux(t *testing.T) *Driver {
 	return driver
 }
 
+func TestServerChecksWithNoServer(t *testing.T) {
+	requireTmux(t)
+	driver, err := NewWithSocket(testSocket + "missing")
+	testenv.Must(t, err)
+	if exists, err := driver.SessionExists("x1"); err != nil || exists {
+		t.Errorf("has-session without a server: exists=%v, err=%v", exists, err)
+	}
+	if panes, err := driver.Panes(); err != nil || len(panes) != 0 {
+		t.Errorf("list-panes without a server: panes=%v, err=%v", panes, err)
+	}
+	if request, err := driver.PendingRequest("x1"); err != nil || request != "" {
+		t.Errorf("show-options without a server: request=%q, err=%v", request, err)
+	}
+	if err := driver.EnsureBindings(); err != nil {
+		t.Errorf("EnsureBindings without a server: %v", err)
+	}
+}
+
 func TestDetachRequestRoundTrip(t *testing.T) {
 	driver := requireTmux(t)
 	// A live server is needed for global options to stick.
@@ -144,12 +162,13 @@ func TestDetachRequestRoundTrip(t *testing.T) {
 
 func waitForFile(t *testing.T, driver *Driver, id, path string) string {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
-			return string(data)
-		}
-		time.Sleep(50 * time.Millisecond)
+	var data []byte
+	if testenv.WaitFor(3*time.Second, func() bool {
+		var err error
+		data, err = os.ReadFile(path)
+		return err == nil && len(data) > 0
+	}) {
+		return string(data)
 	}
 	pane, _ := driver.CapturePane(id)
 	t.Fatalf("pane never wrote %s; pane:\n%s", path, pane)
@@ -176,19 +195,14 @@ func TestLifecycle(t *testing.T) {
 		t.Fatalf("PanePID: pid=%d err=%v", pid, err)
 	}
 
-	deadline := time.Now().Add(2 * time.Second)
 	var pane string
-	for time.Now().Before(deadline) {
+	if !testenv.WaitFor(2*time.Second, func() bool {
 		pane, err = driver.CapturePane(id)
 		if err != nil {
 			t.Fatalf("CapturePane: %v", err)
 		}
-		if strings.Contains(pane, "hello-pane-marker") {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if !strings.Contains(pane, "hello-pane-marker") {
+		return strings.Contains(pane, "hello-pane-marker")
+	}) {
 		t.Fatalf("captured pane missing marker: %q", pane)
 	}
 
@@ -285,16 +299,13 @@ func sessionOption(t *testing.T, name, option string) string {
 
 func waitForPane(t *testing.T, driver *Driver, id, want string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
 	var pane string
-	for time.Now().Before(deadline) {
+	if !testenv.WaitFor(5*time.Second, func() bool {
 		pane, _ = driver.CapturePane(id)
-		if strings.Contains(pane, want) {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
+		return strings.Contains(pane, want)
+	}) {
+		t.Fatalf("pane never showed %q; pane:\n%s", want, pane)
 	}
-	t.Fatalf("pane never showed %q; pane:\n%s", want, pane)
 }
 
 func serverPid(t *testing.T) string {

@@ -200,6 +200,7 @@ type sessionCommands interface {
 	Wait(ctx context.Context, sessionID, targetID string, until []string, timeout time.Duration) (sessioncmd.WaitResult, error)
 	MessageStatus(sessionID string, messageID int64) (sessioncmd.MessageState, error)
 	Read(sessionID, targetID string) (sessioncmd.SessionScreen, error)
+	Focus(targetID string, enter bool) (sessioncmd.Session, error)
 	Revive(sessionID, targetID string) (sessioncmd.Session, error)
 	Kill(sessionID, targetID string) (sessioncmd.Session, error)
 	Delete(sessionID, targetID string) (sessioncmd.Deletion, error)
@@ -451,6 +452,7 @@ func newServerWithMailbox(sessionID, version string, proactive bool, terminals t
 		}
 		return textContent(sessioncmd.FormatSessionScreen(screen)), screen, nil
 	})
+	addFocusSession(server, noCaller, sessions)
 
 	addTool(server, noCaller, &mcp.Tool{
 		Name: "send_session",
@@ -483,10 +485,10 @@ func newServerWithMailbox(sessionID, version string, proactive bool, terminals t
 
 	addTool(server, noCaller, &mcp.Tool{
 		Name: "message_status",
-		Description: "Check what happened to a message send_session queued: still queued, held, delivered into the agent's prompt, unsubmitted, dropped, or answered. " +
+		Description: "Check what happened to a message send_session queued: still queued, held, submitted, delivered into the agent's prompt, unsubmitted, dropped, or answered. " +
 			"Call it when you need to know a handoff landed before you build on it, instead of reading the other agent's screen. " +
-			"Held means nothing will type it in as things stand: the recipient's screen is showing a dialog that has to be answered first, or its session is archived or no longer running, and reason says which. " +
-			"Unsubmitted means it was pasted into the prompt and was last seen still sitting there unsent. It will not be retried, and an Enter pressed in that session may still send it, so read that session before sending it again. " +
+			"Held means nothing will type it in as things stand: the recipient's screen is showing a dialog that has to be answered first, its prompt holds text that has to be sent or cleared first, or its session is archived or no longer running, and reason says which. " +
+			"Submitted means it was typed in and sent, and the recipient has not reported a turn on it yet, since a hook there can still turn a prompt away. Check again later. Unsubmitted means it was pasted into the prompt and was last seen still sitting there unsent, or the recipient came to rest without reporting a turn on it. It will not be retried, and an Enter pressed in that session may still send it, so read that session before sending it again. " +
 			"Dropped means it never reached the prompt and will not be retried, so send it again.",
 		Annotations: toolAnnotations(true, false, false),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args messageStatusArgs) (*mcp.CallToolResult, sessioncmd.MessageState, error) {
@@ -908,32 +910,6 @@ func newServerWithMailbox(sessionID, version string, proactive bool, terminals t
 	})
 
 	return server
-}
-
-// addTool registers a tool that refuses outright when the server has no
-// calling session, so no tool, present or future, opens the workspace to a
-// CLI running outside Agent Manager.
-func addTool[In, Out any](server *mcp.Server, noCaller error, tool *mcp.Tool, handler mcp.ToolHandlerFor[In, Out]) {
-	mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, args In) (*mcp.CallToolResult, Out, error) {
-		if noCaller != nil {
-			var none Out
-			return nil, none, noCaller
-		}
-		return handler(ctx, req, args)
-	})
-}
-
-func toolAnnotations(readOnly, destructive, openWorld bool) *mcp.ToolAnnotations {
-	return &mcp.ToolAnnotations{
-		ReadOnlyHint:    readOnly,
-		DestructiveHint: &destructive,
-		IdempotentHint:  readOnly,
-		OpenWorldHint:   &openWorld,
-	}
-}
-
-func textContent(message string) *mcp.CallToolResult {
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: message}}}
 }
 
 // applyFailure carries the declarations a review call already applied
