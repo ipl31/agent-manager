@@ -163,13 +163,3 @@ func TestBorrowBackendKeepsItsStoreOpenAndFailsClosed(t *testing.T) {
 		t.Fatalf("command after close = %v", err)
 	}
 }
-
-// saveTable stores every action of keys, as a picker that moved them all.
-func saveTable(st *store.Store, keys keybind.Table) error {
-	names := make([]string, 0, len(keys.Actions()))
-	for _, action := range keys.Actions() {
-		names = append(names, action.Name)
-	}
-	_, err := st.SaveKeyActions(keys, names)
-	return err
-}
