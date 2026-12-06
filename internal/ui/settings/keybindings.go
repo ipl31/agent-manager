@@ -217,10 +217,11 @@ func (s *State) KeysToSave() []KeyChange {
 	return changed
 }
 
-// AdoptStoredKeys takes the tables that last committed, as a key save left
-// them, as the base the next save measures from, so a save the store
-// refused, failed or never reached is measured against the keys that
-// stand, and a retry writes what it needs.
+// AdoptStoredKeys takes the tables as the store will hold them, the keys
+// that last committed with the key saves still queued on top, as the base
+// the next save measures from, so a save the store refused, failed or
+// never reached is measured against the keys that will stand, and a retry
+// writes what it needs.
 // An action the picker has not moved from its base shows what the store
 // holds; one it has moved keeps the move, unless the move clashes with a
 // key the store holds, which the picker could then never clear. Only the
