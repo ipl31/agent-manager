@@ -115,22 +115,36 @@ func ApplyKeys(root KeysRoot, request KeysRequest, result KeysResult, err error)
 
 // Expected is the tables once the queued key saves land, running first,
 // so a picker opens on what the store will hold. Each queued change moves
-// its actions in the table of its scope.
+// its actions in the table of its scope, as the store's write does: a
+// change that would leave its table invalid is one the store will refuse,
+// so it moves nothing and the rest of its request never runs.
 func Expected(tables []keybind.Table, queued []KeysRequest) []keybind.Table {
 	expected := make([]keybind.Table, len(tables))
 	copy(expected, tables)
 	for _, request := range queued {
 		for _, pending := range request.Changes {
-			for i, keys := range expected {
-				if keys.Scope() != pending.Table.Scope() {
-					continue
-				}
-				for _, name := range pending.Actions {
-					keys = keys.With(name, pending.Table.Binding(name))
-				}
-				expected[i] = keys
+			if !project(expected, pending) {
+				break
 			}
 		}
 	}
 	return expected
+}
+
+// project moves the change's actions in the table of its scope, and
+// reports whether the store would accept the result.
+func project(tables []keybind.Table, change uisettings.KeyChange) bool {
+	for i, keys := range tables {
+		if keys.Scope() != change.Table.Scope() {
+			continue
+		}
+		for _, name := range change.Actions {
+			keys = keys.With(name, change.Table.Binding(name))
+		}
+		if keys.Validate() != nil {
+			return false
+		}
+		tables[i] = keys
+	}
+	return true
 }

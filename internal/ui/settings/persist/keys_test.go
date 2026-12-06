@@ -39,6 +39,19 @@ func TestExpectedMovesTheQueuedActionsOfEachScope(t *testing.T) {
 	}
 }
 
+// A queued change the store will refuse moves nothing, and the rest of
+// its request never runs, so the projection stays a valid table.
+func TestExpectedSkipsAChangeTheStoreWillRefuse(t *testing.T) {
+	session, list := keybind.DefaultSession(), keybind.DefaultList()
+	clash := session.With(keybind.Detach, session.Binding(keybind.Review))
+	refused := uisettings.KeyChange{Table: clash, Actions: []string{keybind.Detach}}
+	after := uisettings.KeyChange{Table: list.With(keybind.Help, keybind.Binding{}), Actions: []string{keybind.Help}}
+	got := Expected([]keybind.Table{session, list}, []KeysRequest{{Changes: []uisettings.KeyChange{refused, after}}})
+	if !sameTable(got[0], session) || !sameTable(got[1], list) {
+		t.Fatalf("expected both tables unmoved, got detach %q help %q", got[0].Binding(keybind.Detach).Label(), got[1].Binding(keybind.Help).Label())
+	}
+}
+
 // A failed write still puts the tables that landed to work, as the store
 // returned them, and re-bases the picker on every table the request wrote,
 // the one that failed included.
