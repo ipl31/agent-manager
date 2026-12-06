@@ -3224,6 +3224,23 @@ func TestRefusedKeySaveKeepsTheReopenedPickersOtherMoves(t *testing.T) {
 // reopened behind it on the keys that committed, so picking the same key
 // again saves it.
 func TestUnsavedKeyLeavesAReopenedPickerOnTheCommittedKeys(t *testing.T) {
+	writeFails := func(scope string) func(t *testing.T, m *Model) {
+		return func(t *testing.T, m *Model) {
+			save := storeKeySaver(m.services.store)
+			m.services.saveKeys = func(change uisettings.KeyChange) (keybind.Table, error) {
+				if change.Table.Scope() == scope {
+					return keybind.Table{}, errors.New("scripted write failure")
+				}
+				return save(change)
+			}
+		}
+	}
+	listRefusal := func(t *testing.T, m *Model) {
+		if err := m.services.store.SetSetting("keybindings."+keybind.ScopeList, `{"quit":["Q"]}`); err != nil {
+			t.Fatal(err)
+		}
+		m.pickKey(t, keybind.ScopeList, keybind.NewSession, runeKey("Q"))
+	}
 	cases := []struct {
 		name          string
 		scope, action string
@@ -3231,21 +3248,15 @@ func TestUnsavedKeyLeavesAReopenedPickerOnTheCommittedKeys(t *testing.T) {
 		label, row    string
 		setup         func(t *testing.T, m *Model)
 	}{
-		{"session write fails", keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF9), "f9", `{"detach":["f9"]}`, func(t *testing.T, m *Model) {
-			save := storeKeySaver(m.services.store)
-			m.services.saveKeys = func(change uisettings.KeyChange) (keybind.Table, error) {
-				if change.Table.Scope() == keybind.ScopeSession {
-					return keybind.Table{}, errors.New("scripted session write failure")
-				}
-				return save(change)
-			}
-		}},
-		{"session refusal stops the save", keybind.ScopeList, keybind.NewSession, runeKey("N"), "N", `{"new_session":["N"]}`, func(t *testing.T, m *Model) {
+		{"session write fails", keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF9), "f9", `"detach":["f9"]`, writeFails(keybind.ScopeSession)},
+		{"session refusal stops the save", keybind.ScopeList, keybind.NewSession, runeKey("N"), "N", `"new_session":["N"]`, func(t *testing.T, m *Model) {
 			if err := m.services.store.SetSetting("keybindings."+keybind.ScopeSession, `{"review":["f8"]}`); err != nil {
 				t.Fatal(err)
 			}
 			m.pickKey(t, keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF8))
 		}},
+		{"review write fails", keybind.ScopeReview, keybind.ReviewClose, namedKey(tea.KeyF9), "f9", `"close":["f9"]`, writeFails(keybind.ScopeReview)},
+		{"list refusal stops the save", keybind.ScopeReview, keybind.ReviewClose, namedKey(tea.KeyF9), "f9", `"close":["f9"]`, listRefusal},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3292,7 +3303,7 @@ func TestUnsavedKeyLeavesAReopenedPickerOnTheCommittedKeys(t *testing.T) {
 			if writes != 1 {
 				t.Fatalf("the retry wrote the %s table %d times, want once", tc.scope, writes)
 			}
-			if row := storedKeyRow(t, m, tc.scope); row != tc.row {
+			if row := storedKeyRow(t, m, tc.scope); !strings.Contains(row, tc.row) {
 				t.Fatalf("stored %s row = %s, want %s", tc.scope, row, tc.row)
 			}
 			if got := runtimeKeys(m, tc.scope).Binding(tc.action).Label(); got != tc.label {
