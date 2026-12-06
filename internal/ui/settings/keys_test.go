@@ -165,10 +165,6 @@ func TestKeyPickerSavesOnlyAChange(t *testing.T) {
 	if len(change) != 1 || change[0].Table.Scope() != keybind.ScopeSession || !slices.Equal(change[0].Actions, []string{s.PickedRow().Action.Name}) {
 		t.Fatalf("keys change = %#v; want only the session action turned off", change)
 	}
-	s.AdvanceKeyBase()
-	if len(s.KeysToSave()) != 0 {
-		t.Fatal("an action the lane already commits was offered again")
-	}
 }
 
 // The dialog paints from its own state plus the release facts it is handed.

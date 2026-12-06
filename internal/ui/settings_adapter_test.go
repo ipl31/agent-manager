@@ -3172,6 +3172,89 @@ func TestRefusedKeySaveKeepsTheReopenedPickersOtherMoves(t *testing.T) {
 	}
 }
 
+// A key the save never wrote, because its own table's write failed or a
+// refusal of a table the save writes earlier stopped it, leaves a picker
+// reopened behind it on the keys that committed, so picking the same key
+// again saves it.
+func TestUnsavedKeyLeavesAReopenedPickerOnTheCommittedKeys(t *testing.T) {
+	cases := []struct {
+		name          string
+		scope, action string
+		key           tea.KeyMsg
+		label, row    string
+		setup         func(t *testing.T, m *Model)
+	}{
+		{"session write fails", keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF9), "f9", `{"detach":["f9"]}`, func(t *testing.T, m *Model) {
+			save := storeKeySaver(m.services.store)
+			m.services.saveKeys = func(change uisettings.KeyChange) (keybind.Table, error) {
+				if change.Table.Scope() == keybind.ScopeSession {
+					return keybind.Table{}, errors.New("scripted session write failure")
+				}
+				return save(change)
+			}
+		}},
+		{"session refusal stops the save", keybind.ScopeList, keybind.NewSession, runeKey("N"), "N", `{"new_session":["N"]}`, func(t *testing.T, m *Model) {
+			if err := m.services.store.SetSetting("keybindings."+keybind.ScopeSession, `{"review":["f8"]}`); err != nil {
+				t.Fatal(err)
+			}
+			m.pickKey(t, keybind.ScopeSession, keybind.Detach, namedKey(tea.KeyF8))
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := keyPickerModel(t)
+			committed := runtimeKeys(m, tc.scope).Binding(tc.action).Label()
+			tc.setup(t, m)
+			m.pickKey(t, tc.scope, tc.action, tc.key)
+			cmd := m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
+			m.settingsCard().State().Field = uisettings.FieldKeybindings
+			m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
+			if got := pickerTable(t, m, tc.scope).Binding(tc.action).Label(); got != tc.label {
+				t.Fatalf("the picker reopened behind the save shows %s on %q, want the queued %s", tc.action, got, tc.label)
+			}
+			m.applyCmd(t, cmd)
+			m.drainEffects(t)
+			if m.errBar.text == "" {
+				t.Fatal("the unsaved table should report why")
+			}
+			if row := storedKeyRow(t, m, tc.scope); strings.Contains(row, tc.row) {
+				t.Fatalf("the unsaved %s reached the store: %s", tc.label, row)
+			}
+			if got := runtimeKeys(m, tc.scope).Binding(tc.action).Label(); got != committed {
+				t.Fatalf("runtime %s = %q, want the committed %q", tc.action, got, committed)
+			}
+			if got := pickerTable(t, m, tc.scope).Binding(tc.action).Label(); got != committed {
+				t.Fatalf("the open picker shows %s on %q, want the committed %q", tc.action, got, committed)
+			}
+
+			writes := 0
+			save := storeKeySaver(m.services.store)
+			m.services.saveKeys = func(change uisettings.KeyChange) (keybind.Table, error) {
+				if change.Table.Scope() == tc.scope {
+					writes++
+				}
+				return save(change)
+			}
+			m.pickKey(t, tc.scope, tc.action, tc.key)
+			cmd = m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
+			if len(m.queuedKeys()) != 1 {
+				t.Fatalf("picking %s again queued no key save", tc.label)
+			}
+			m.applyCmd(t, cmd)
+			m.drainEffects(t)
+			if writes != 1 {
+				t.Fatalf("the retry wrote the %s table %d times, want once", tc.scope, writes)
+			}
+			if row := storedKeyRow(t, m, tc.scope); row != tc.row {
+				t.Fatalf("stored %s row = %s, want %s", tc.scope, row, tc.row)
+			}
+			if got := runtimeKeys(m, tc.scope).Binding(tc.action).Label(); got != tc.label {
+				t.Fatalf("runtime %s = %q after the retry, want %s", tc.action, got, tc.label)
+			}
+		})
+	}
+}
+
 func TestBlockedKeySaveLeavesNavigationAndResizeRunning(t *testing.T) {
 	m := keyPickerModel(t)
 	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
@@ -3248,9 +3331,11 @@ func TestKeySaveCanRestoreOriginalBindingBehindPendingSave(t *testing.T) {
 	m := keyPickerModel(t)
 	original := m.services.keys
 	m.settingsCard().State().Tables[0] = original.With(keybind.Detach, bindingOf(t, "f9"))
-	m.saveSettingsKeys(m.settingsCard().State())
+	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
+	m.settingsCard().State().Field = uisettings.FieldKeybindings
+	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEnter})
 	m.settingsCard().State().Tables[0] = original
-	m.saveSettingsKeys(m.settingsCard().State())
+	m.pressInPicker(t, tea.KeyMsg{Type: tea.KeyEsc})
 	m.drainEffects(t)
 	if !sameTable(m.services.keys, original) {
 		t.Fatal("pending save overwrote the user's later return to the original binding")

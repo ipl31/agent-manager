@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"slices"
+
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/sessioncmd"
@@ -189,21 +191,26 @@ func (m *Model) captureHiddenSave(d *uisettings.State) tea.Cmd {
 
 // saveSettingsKeys submits the actions the picker moved from the tables it
 // opened on; the writes happen off the update path, each merges into the
-// row the store holds then, and a partial commit reconciles the runtime to
-// the store.
+// row the store holds then, and the completion reconciles the runtime and
+// the picker's base to what committed.
 func (m *Model) saveSettingsKeys(d *uisettings.State) tea.Cmd {
 	changes := d.KeysToSave()
 	if len(changes) == 0 {
 		return nil
 	}
-	d.AdvanceKeyBase()
 	return m.submitKeys(uipersist.KeysRequest{Changes: changes})
 }
 
 // settingsKeyTables is the tables the picker edits, in the order it shows
 // them, as the store will hold them once the queued key saves land.
 func (m *Model) settingsKeyTables() []keybind.Table {
-	return uipersist.Expected([]keybind.Table{m.services.keys, m.services.listKeys}, m.queuedKeys())
+	return uipersist.Expected(m.runtimeKeyTables(), m.queuedKeys())
+}
+
+// runtimeKeyTables is the key tables at work, as they last committed, in
+// the order the picker shows them.
+func (m *Model) runtimeKeyTables() []keybind.Table {
+	return []keybind.Table{m.services.keys, m.services.listKeys}
 }
 
 // queuedKeys lists the key saves on the lane, running first, in the order
@@ -650,14 +657,10 @@ func (h settingsSaveHost) Update(staged bool) tea.Cmd {
 	return h.m.release.Apply()
 }
 
-// SaveKeys puts the tables the store holds to work, re-applies a session
-// table to the sessions already running, and makes them the base of the
-// key picker.
+// SaveKeys puts the tables the store holds to work and re-applies a
+// session table to the sessions already running.
 func (h settingsSaveHost) SaveKeys(tables []keybind.Table) tea.Cmd {
 	m := h.m
-	if card, open := surfaceOf[*uisettings.Surface](m); open {
-		card.State().AdoptStoredKeys(tables)
-	}
 	var refresh tea.Cmd
 	for _, table := range tables {
 		switch table.Scope() {
@@ -670,4 +673,20 @@ func (h settingsSaveHost) SaveKeys(tables []keybind.Table) tea.Cmd {
 		}
 	}
 	return refresh
+}
+
+// AdoptKeys makes the runtime tables of the scopes a key save wrote the
+// base of an open key picker.
+func (h settingsSaveHost) AdoptKeys(scopes []string) {
+	card, open := surfaceOf[*uisettings.Surface](h.m)
+	if !open {
+		return
+	}
+	var tables []keybind.Table
+	for _, keys := range h.m.runtimeKeyTables() {
+		if slices.Contains(scopes, keys.Scope()) {
+			tables = append(tables, keys)
+		}
+	}
+	card.State().AdoptStoredKeys(tables)
 }

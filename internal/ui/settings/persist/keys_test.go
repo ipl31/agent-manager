@@ -12,9 +12,12 @@ import (
 )
 
 type keysRoot struct {
-	saved []keybind.Table
-	err   string
+	saved   []keybind.Table
+	adopted []string
+	err     string
 }
+
+func (r *keysRoot) AdoptKeys(scopes []string) { r.adopted = scopes }
 
 func (r *keysRoot) ReportErr(text string) { r.err = text }
 
@@ -37,12 +40,17 @@ func TestExpectedMovesTheQueuedActionsOfEachScope(t *testing.T) {
 }
 
 // A failed write still puts the tables that landed to work, as the store
-// returned them.
+// returned them, and re-bases the picker on every table the request wrote,
+// the one that failed included.
 func TestApplyKeysAppliesTheCommittedTables(t *testing.T) {
 	root := &keysRoot{}
-	ApplyKeys(root, KeysResult{Tables: []keybind.Table{keybind.DefaultList()}}, errors.New("scripted"))
+	request := KeysRequest{Changes: []uisettings.KeyChange{{Table: keybind.DefaultList()}, {Table: keybind.DefaultSession()}}}
+	ApplyKeys(root, request, KeysResult{Tables: []keybind.Table{keybind.DefaultList()}}, errors.New("scripted"))
 	if len(root.saved) != 1 || root.saved[0].Scope() != keybind.ScopeList || root.err != "scripted" {
 		t.Fatalf("saved %v, err %q", root.saved, root.err)
+	}
+	if !slices.Equal(root.adopted, []string{keybind.ScopeList, keybind.ScopeSession}) {
+		t.Fatalf("adopted %v, want both scopes the request wrote", root.adopted)
 	}
 }
 

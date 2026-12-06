@@ -140,7 +140,7 @@ func (m *Model) applyEffect(job *uieffects.Job, result uieffects.Result, err err
 	case uipersist.SaveRequest:
 		return m.settings.ApplySave(settingsSaveHost{m}, request, as[uipersist.SaveResult](result), err)
 	case uipersist.KeysRequest:
-		return uipersist.ApplyKeys(settingsSaveHost{m}, as[uipersist.KeysResult](result), err)
+		return uipersist.ApplyKeys(settingsSaveHost{m}, request, as[uipersist.KeysResult](result), err)
 	case uipersist.PromptRequest:
 		m.applyPromptsResult(request, as[uipersist.PromptResult](result), err)
 		return nil
