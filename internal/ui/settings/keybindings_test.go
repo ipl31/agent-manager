@@ -67,3 +67,28 @@ func TestAdoptStoredKeysPutsBackASwapWhoseSideClashes(t *testing.T) {
 		t.Fatalf("search %q filter %q, want both back on the stored keys", list.Binding(keybind.Search).Label(), list.Binding(keybind.Filter).Label())
 	}
 }
+
+// The Review case: a picker reopened behind a refused save moves Close to
+// f10 and Help to q, and the refusal arrives with the store holding Layout
+// on q. Help goes back; Close keeps f10.
+func TestAdoptStoredKeysKeepsAReviewMoveBesideAClash(t *testing.T) {
+	ctx := testContext()
+	s := openState(ctx)
+	queued := ctx.Review.With(keybind.ReviewClose, bindingOf(t, "f9")).With(keybind.Help, bindingOf(t, "f10"))
+	s.KeyBase = []keybind.Table{ctx.Session, ctx.List, queued}
+	s.Tables = []keybind.Table{ctx.Session, ctx.List, queued.With(keybind.ReviewClose, bindingOf(t, "f10")).With(keybind.Help, bindingOf(t, "q"))}
+	stored := ctx.Review.With(keybind.ReviewClose, bindingOf(t, "f9")).With(keybind.ReviewLayout, bindingOf(t, "q"))
+
+	s.AdoptStoredKeys([]keybind.Table{stored})
+
+	review := s.Tables[2]
+	if got := review.Binding(keybind.ReviewClose).Label(); got != "f10" {
+		t.Fatalf("close = %q, want the unrelated move to f10 kept", got)
+	}
+	if got, want := review.Binding(keybind.Help).Label(), stored.Binding(keybind.Help).Label(); got != want {
+		t.Fatalf("help = %q, want the move clashing with layout back on the stored %q", got, want)
+	}
+	if got := review.Binding(keybind.ReviewLayout).Label(); got != "q" {
+		t.Fatalf("layout = %q, want the stored q", got)
+	}
+}
