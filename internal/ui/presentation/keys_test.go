@@ -37,3 +37,16 @@ func TestNavigationLabelFormatsOnlyFixedDirections(t *testing.T) {
 		}
 	}
 }
+
+// A label already spelled for the mode passes KeyLabel as it is, without
+// its mark, so a user's literal ↵ key is never read as enter.
+func TestKeyLabelLeavesASpelledLabelAsItIs(t *testing.T) {
+	for _, mode := range []GlyphMode{GlyphModeBasic, GlyphModeAdvanced} {
+		if got := KeyLabel(mode, Spelled("esc/↵/⌫")); got != "esc/↵/⌫" {
+			t.Fatalf("%s: %q", mode, got)
+		}
+	}
+	if got := Unspelled(Spelled("↵")); got != "↵" {
+		t.Fatalf("Unspelled = %q", got)
+	}
+}

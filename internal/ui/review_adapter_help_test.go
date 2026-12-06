@@ -136,6 +136,46 @@ func TestReviewNamesALiteralGlyphKeyAsTheKeyThatRunsIt(t *testing.T) {
 	}
 }
 
+// The key map's close hint names Review's Help keys once spelled: a literal
+// ↵ stays ↵ in both glyph modes, Enter leaves the card open, and the hint
+// still closes it on a click.
+func TestReviewHelpCloseHintNamesALiteralGlyphKey(t *testing.T) {
+	for _, tc := range []struct {
+		mode presentation.GlyphMode
+		hint string
+	}{
+		{presentation.GlyphModeBasic, "esc/q/↵/backspace close"},
+		{presentation.GlyphModeAdvanced, "esc/q/↵/⌫ close"},
+	} {
+		t.Run(string(tc.mode), func(t *testing.T) {
+			m := reviewModel(t)
+			m.prefs.glyphMode = tc.mode
+			m.review.SetKeyBindings(m.review.KeyBindings().With(keybind.Help, bindingOf(t, "↵", "backspace")))
+			m.handleDiffKey(runeKey("↵"))
+			if !m.helpOpen() {
+				t.Fatal("↵ did not open Help")
+			}
+			view := ansi.Strip(preparedView(m))
+			if !strings.Contains(view, tc.hint) || strings.Contains(view, "enter") {
+				t.Fatalf("close hint should read %q:\n%s", tc.hint, view)
+			}
+			m.handleKey(namedKey(tea.KeyEnter))
+			if !m.helpOpen() {
+				t.Fatal("Enter closed Help, which only a literal ↵ is bound to")
+			}
+			m = clickLabel(t, m, "close")
+			if m.helpOpen() || m.base != baseReview {
+				t.Fatal("a click on the close hint did not return to Review")
+			}
+			m.handleDiffKey(runeKey("↵"))
+			m.handleKey(runeKey("↵"))
+			if m.helpOpen() || m.base != baseReview {
+				t.Fatal("a literal ↵ did not close Help")
+			}
+		})
+	}
+}
+
 func (m *Model) helpOpen() bool {
 	_, ok := surfaceOf[*uihelp.Surface](m)
 	return ok
