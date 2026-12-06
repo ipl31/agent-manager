@@ -10,8 +10,8 @@ import (
 var listOrder = []string{
 	DefaultToolSetting, ThemeSetting, ThemeAutoSetting, GlyphModeSetting, BackgroundSetting,
 	ListDensitySetting, SessionLayoutSetting, HideHeaderSetting, HideStatsSetting, DiffLayoutSetting, ReviewScopeSetting,
-	FocusKeySetting, ArrowStepSetting, MouseSetting, WorktreeSetting, BaseFetchSetting,
-	CoordinationSetting, NotificationsSetting, NotifyFinishedSetting, NotifyCommandSetting,
+	FocusKeySetting, ArrowStepSetting, ScrollStepSetting, MouseSetting, WorktreeSetting, BaseFetchSetting,
+	CoordinationSetting, NotificationsSetting, NotifyFinishedSetting, CrashReportsSetting, NotifyCommandSetting,
 	EditorSetting, HiddenToolsSetting,
 }
 
@@ -77,5 +77,24 @@ func TestTableCoversEveryRow(t *testing.T) {
 	}
 	if FlagOn(HideStatsSetting, "on") != true || FlagOn(ThemeSetting, "nord") != false {
 		t.Fatal("FlagOn does not read the table")
+	}
+}
+
+func TestScrollStepMirrorsItsLines(t *testing.T) {
+	for stored, want := range map[string]int{"10": 10, "1": 1, "": 3, "7": 3} {
+		if got := Mirror(ScrollStepSetting, stored).ScrollStep; got != want {
+			t.Errorf("Mirror(%q).ScrollStep = %d, want %d", stored, got, want)
+		}
+	}
+}
+
+func TestScrollStepRowUsesTheSingularForOneLine(t *testing.T) {
+	for stored, want := range map[string]string{"1": "1 line", "3": "3 lines", "10": "10 lines"} {
+		s := openState(testContext())
+		s.ScrollStep = stored
+		lines := strings.Split(s.View(viewContext()).Body, "\n")
+		if !strings.Contains(lines[FieldScrollStep], want) || strings.Contains(lines[FieldScrollStep], want+"s") {
+			t.Errorf("scroll step %q paints %q, want %q", stored, lines[FieldScrollStep], want)
+		}
 	}
 }

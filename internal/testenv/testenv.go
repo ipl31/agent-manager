@@ -4,11 +4,13 @@ package testenv
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // SkipPOSIXShell skips a test whose fixture is a POSIX shell script, which
@@ -18,6 +20,45 @@ func SkipPOSIXShell(t testing.TB) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fixture is a POSIX shell script")
 	}
+}
+
+// RequireGit skips a test when git is not installed.
+func RequireGit(t testing.TB) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+}
+
+// GitOutput runs git in dir and returns its trimmed output, failing the test
+// when git fails.
+func GitOutput(t testing.TB, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// RemoveIfNew removes dir when the test ends, unless it already existed:
+// a path derived from a short hash can belong to a live process.
+func RemoveIfNew(t testing.TB, dir string) {
+	t.Helper()
+	_, err := os.Lstat(dir)
+	if err == nil {
+		return
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("check %s: %v", dir, err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove %s: %v", dir, err)
+		}
+	})
 }
 
 // IsolateGit unsets the variables that bind git to one repository, as a
@@ -36,4 +77,27 @@ func IsolateGit() error {
 		os.Unsetenv(key)
 	}
 	return nil
+}
+
+// Must fails the test at the caller's line when err is not nil.
+func Must(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// WaitFor calls done until it reports true or timeout passes, and reports
+// whether it did. done runs on the caller's goroutine, so it may fail the test.
+func WaitFor(timeout time.Duration, done func() bool) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if done() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }

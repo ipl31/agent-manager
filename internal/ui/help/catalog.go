@@ -82,7 +82,7 @@ func sessionRowHelpRows(list keybind.Table, mode presentation.GlyphMode) [][2]st
 	h.fixed("", "settings swap what the two do")
 	h.action("mark it idle when it is finished or waiting, without entering it", keybind.MarkIdle)
 	h.action("quick prompt mode: answer the session without attaching", keybind.Prompt)
-	h.action("copy its newest reply to the clipboard", keybind.CopyReply)
+	h.action("copy menu: y reply, n name, i id, d dir, b branch, c conversation id", keybind.CopyReply)
 	h.action("review its diff", keybind.Review)
 	h.action("fork it into a new session in the same group", keybind.Fork)
 	h.action("rename it, and re-pick its tool", keybind.Rename)
@@ -286,6 +286,7 @@ func sessionHelpRows(keys keybind.Table, arrowStep, attachedBack bool, mouseRows
 		rows = append(rows, [2]string{label, "attached: tmux's prefix, in place of yours"})
 	}
 	rows = append(rows, [2]string{"pgup/pgdn", "focused: scroll the pane's history on its normal screen"})
+	rows = append(rows, [2]string{presentation.NavigationLabel(mode, "shift+↑↓"), "focused: scroll that history by the Settings scroll step"})
 	return append(rows, mouseRows...)
 }
 

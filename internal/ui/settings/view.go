@@ -155,6 +155,12 @@ func (s *State) View(ctx ViewContext) Frame {
 			lines = append(lines, symbolsRow)
 		case FieldReviewScope:
 			lines = append(lines, row(FieldReviewScope, label(FieldReviewScope), reviewScopeLabel(s.ReviewScope)))
+		case FieldScrollStep:
+			unit := " lines"
+			if s.ScrollStep == "1" {
+				unit = " line"
+			}
+			lines = append(lines, row(FieldScrollStep, label(FieldScrollStep), s.ScrollStep+unit))
 		case FieldEditor:
 			lines = append(lines, editorLine)
 		case FieldKeybindings:

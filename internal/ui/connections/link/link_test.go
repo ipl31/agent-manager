@@ -13,6 +13,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/remote/remotetest"
 	"github.com/YoanWai/agent-manager/internal/sessioncmd"
 	"github.com/YoanWai/agent-manager/internal/store"
+	"github.com/YoanWai/agent-manager/internal/testenv"
 	uiconnections "github.com/YoanWai/agent-manager/internal/ui/connections"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
 	"github.com/YoanWai/agent-manager/internal/ui/spawn"
@@ -77,7 +78,16 @@ func (f *ssh) taken() [][]string {
 
 func newClient(t *testing.T, fake *ssh) *remote.Client {
 	t.Helper()
-	return remote.New(t.TempDir(), remote.WithRunner(fake.run))
+	return testClient(t, remote.WithRunner(fake.run))
+}
+
+// testClient makes a client on a throwaway profile and removes the control
+// directory the first call creates under /tmp.
+func testClient(t *testing.T, opts ...remote.Option) *remote.Client {
+	t.Helper()
+	profile := t.TempDir()
+	testenv.RemoveIfNew(t, remote.ControlDir(profile))
+	return remote.New(profile, opts...)
 }
 
 func listedState(t *testing.T, fake *ssh) State {
@@ -169,6 +179,18 @@ func TestRailHostsNameTheTrouble(t *testing.T) {
 	}
 	if host.Err == "" {
 		t.Fatal("the host's error was dropped")
+	}
+}
+
+// A remote row's copy menu offers the branch and conversation id the host
+// reported.
+func TestRailHostsCarryTheCopyMenuValues(t *testing.T) {
+	state := listedState(t, &ssh{})
+	state.Refreshed("box", state.Gen(), Facts(remote.HostState{OK: true, Snapshot: sessioncmd.Snapshot{
+		Sessions: []sessioncmd.Session{{ID: "s1", Name: "api", Branch: "am/api", AgentSessionID: "conv-1"}},
+	}}))
+	if got := state.RailHosts()[0].Sessions[0]; got.Branch != "am/api" || got.AgentSessionID != "conv-1" {
+		t.Fatalf("rail session = %+v", got)
 	}
 }
 

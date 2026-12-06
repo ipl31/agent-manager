@@ -14,6 +14,8 @@ import (
 
 	"github.com/YoanWai/agent-manager/internal/hooks"
 	"github.com/YoanWai/agent-manager/internal/tmux"
+
+	"github.com/YoanWai/agent-manager/internal/testenv"
 )
 
 // Piped output is not a terminal, and Setsid drops the controlling
@@ -25,18 +27,14 @@ func TestMainHeadlessNoArgsPrintsUsage(t *testing.T) {
 		return
 	}
 	root, err := os.MkdirTemp("/tmp", "ammain")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	t.Cleanup(func() {
 		if err := os.RemoveAll(root); err != nil {
 			t.Errorf("remove startup test directory: %v", err)
 		}
 	})
 	for _, dir := range []string{"home", "config", "tmux"} {
-		if err := os.Mkdir(filepath.Join(root, dir), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testenv.Must(t, os.Mkdir(filepath.Join(root, dir), 0o755))
 	}
 
 	cmd := mainTestCommand(t)
@@ -67,12 +65,8 @@ func TestMainHeadlessNoArgsPrintsUsage(t *testing.T) {
 // session its variable names.
 func TestCallerSessionTrustsThePaneThatStartedTheProcess(t *testing.T) {
 	if out := os.Getenv("AGENT_MANAGER_CALLER_OUT"); out != "" {
-		if err := os.WriteFile(out+".part", []byte(callerSession(t.TempDir())), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(out+".part", out); err != nil {
-			t.Fatal(err)
-		}
+		testenv.Must(t, os.WriteFile(out+".part", []byte(callerSession(t.TempDir())), 0o644))
+		testenv.Must(t, os.Rename(out+".part", out))
 		return
 	}
 	if _, err := exec.LookPath("tmux"); err != nil {
@@ -93,11 +87,10 @@ func TestCallerSessionTrustsThePaneThatStartedTheProcess(t *testing.T) {
 	t.Cleanup(func() { driver.Kill(id) })
 
 	var got []byte
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if got, err = os.ReadFile(out); err == nil {
-			break
-		}
-	}
+	testenv.WaitFor(10*time.Second, func() bool {
+		got, err = os.ReadFile(out)
+		return err == nil
+	})
 	if err != nil {
 		t.Fatalf("the process in the pane reported no caller: %v", err)
 	}
