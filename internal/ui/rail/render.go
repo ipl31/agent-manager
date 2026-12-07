@@ -523,7 +523,7 @@ func (r renderer) compactRow(session Session, head, meta string, selected bool, 
 }
 
 func (r renderer) compactCell(session Session, quiet lipgloss.Style, room int) string {
-	if session.PaneLine != "" || session.Status == "working" {
+	if session.PaneLine != "" || session.Status == "working" || session.Status == "starting" {
 		return r.replyCell(session, quiet, room)
 	}
 	if prompt := oneLine(session.Prompt); prompt != "" {
@@ -555,11 +555,11 @@ func (r renderer) tallRow(session Session, head, meta, indent string, selected b
 }
 
 func (r renderer) replyCell(session Session, quiet lipgloss.Style, room int) string {
-	if session.Status == "working" && session.PaneLine == "" {
-		frame := r.glyphs().StartupFrame(r.ctx.StartupPhase)
-		return lipgloss.NewStyle().Foreground(r.palette.statusColor("working")).Render(frame + " working")
-	}
 	if session.PaneLine == "" {
+		if session.Status == "working" || session.Status == "starting" {
+			frame := r.glyphs().StartupFrame(r.ctx.StartupPhase)
+			return lipgloss.NewStyle().Foreground(r.palette.statusColor(session.Status)).Render(frame + " " + session.Status)
+		}
 		return quiet.Render("-")
 	}
 	line := ansi.Truncate(session.PaneLine, max(room-2, 1), "…")
