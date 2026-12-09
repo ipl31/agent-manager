@@ -114,9 +114,9 @@ The steps below use the defaults.
 ### Prompt
 
 Press `w` to find sessions that need attention. Select an agent, press
-`space`, type a reply and press `enter`. Use `ctrl+v` to paste an image into
-the prompt. On a local agent row, press `y` to open Copy, then press `y` to
-copy the newest reply. See [Quick prompt mode](docs/usage.md#quick-prompt-mode).
+`space`, type a reply and press `enter`. Use text only on SSH rows. On a
+local agent row, paste an image with `ctrl+v`, or press `y` to open Copy
+and then `y` for the newest reply. See [Quick prompt mode](docs/usage.md#quick-prompt-mode).
 
 ### Review
 

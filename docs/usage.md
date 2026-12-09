@@ -23,7 +23,7 @@ For row actions, you can also open the `[…]` menu or click a labeled footer ke
 ### Prompt
 
 1. Press `w` to filter to waiting, finished and errored sessions, then select the agent you want to answer.
-2. Press `space`, type the reply and press `enter`. Paste an image with `ctrl+v` to include its path in the prompt.
+2. Press `space`, type the reply and press `enter`. Use text only on SSH rows. On a local agent row, paste an image with `ctrl+v` to include its path in the prompt.
 3. To copy the newest reply from a local agent, press `y` on its row to open Copy, then `y` for the reply.
 
 See [Quick prompt mode](#quick-prompt-mode).
@@ -72,6 +72,8 @@ Press `space` to enter quick prompt mode, which takes over the footer: the targe
 - On a **group** row, `enter` spawns a new agent in that group and submits the prompt at startup, using the group's default path. This is the shortest path to a fresh agent: `space`, type the task, `enter`, with no form and no name to invent. The spawn tool starts on the Settings **default tool** row, which every local session you create from the form or this bar sets to its tool. `tab` (or `alt+m`) steps it forward (claude ↔ opencode ↔ any configured tool), `shift+tab` steps it back one. The target row shows what the new agent launches with on its right: the tool, its model, effort and profile, and the worktree, and a click on one does what its key does. `ctrl+l` swaps the bar for a sheet listing the models the tool reports, where typing filters, `enter` picks and `esc` hands the prompt back. `ctrl+x` steps the reasoning effort through the levels that model takes, and `ctrl+y` steps the profile of a tool that has profiles, from the bar or the sheet (see [Model, effort and profile](#model-effort-and-profile)). `ctrl+g` steps the environment profile the agent launches under, starting from the target group's (see [Environment profiles](#environment-profiles)). `ctrl+t` (or `alt+w`) toggles whether the new agent spawns into its own git worktree, starting from that last session's pick, or the Settings default before any. The target row reads `⎇ on` or `⎇ off`, or `⎇ no repo` when the target directory cannot hold one; Compatible mode uses `Y` in place of `⎇`. Answering an existing session ignores the toggle, since there is no new session to place in a worktree. The agent starts working on the prompt immediately.
 
 `ctrl+v` pastes an image from the system clipboard as an `[Image #1]` chip at the caret. The image is saved under `agent-manager-pastes` in your temp directory, and on send each chip is swapped back for its path, so the paths reach the agent in the order and the places you pasted them. `backspace` next to a chip removes the whole chip, and an edit that swallows one releases its image. A clipboard holding text rather than an image pastes as text. Pasted images older than seven days are cleared at startup and once a day while the manager runs, so an agent can still open one from an earlier session while temp stays tidy.
+
+Quick prompts to SSH rows are text-only. Remove any image chips before sending or spawning on an SSH row.
 
 `esc` closes the bar. `enter` on an empty prompt closes it too.
 

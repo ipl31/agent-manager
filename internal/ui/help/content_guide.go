@@ -25,7 +25,7 @@ func guideLines(ctx Context) []string {
 		{"Answer without attaching",
 			"Use " + list("the attention filter", keybind.Filter) + " to find waiting, finished and errored sessions. " +
 				"Select an agent, open " + list("Quick prompt", keybind.Prompt) + " and press enter to send. " +
-				"Paste a screenshot with ctrl+v. On a local agent row, open " + list("Copy", keybind.CopyReply) + " and choose newest reply (y)."},
+				"Use text only on SSH rows. On a local agent row, paste a screenshot with ctrl+v or open " + list("Copy", keybind.CopyReply) + " and choose newest reply (y)."},
 		{"Review a diff and send comments",
 			"Select a local agent and open " + list("Review", keybind.Review) + ", or reach it " + session("from inside that session", keybind.Review) + ". " +
 				"Select a line in a changed file, press c, type your comment and press enter to save it. Press C, then enter or y to send the round."},
