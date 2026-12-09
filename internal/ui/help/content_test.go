@@ -27,7 +27,13 @@ func TestGuideFitsNarrowWidthsAndUsesCurrentBindings(t *testing.T) {
 		}
 	}
 	prose := strings.Join(strings.Fields(ansi.Strip(strings.Join(content.Lines, "\n"))), " ")
-	for _, want := range []string{"New session (f9 / alt+n)", "Quick prompt and send", "Review (f7)", "from inside the session (alt+r)", "return to the list (f8)", "create_session MCP"} {
+	for _, want := range []string{
+		"New session (f9 / alt+n)", "Quick prompt and send", "Review (f7)",
+		"from inside that session (alt+r)", "press enter to save it",
+		"Press C, then enter or y", "the CLI may open its conversation picker",
+		"return to the list (f8)", "the group's default directory or the remote login directory",
+		"create_session MCP",
+	} {
 		if !strings.Contains(prose, want) {
 			t.Errorf("guide missing %q:\n%s", want, prose)
 		}

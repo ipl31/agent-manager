@@ -69,6 +69,23 @@ func TestHelpGuideTogglesAndScrollsFromThePaintedCard(t *testing.T) {
 	}
 }
 
+func TestHelpShowsBindingsAt100By9WithWrappedHints(t *testing.T) {
+	m := helpOverList(t)
+	m.layout.width, m.layout.height = 100, 9
+	m.prefs.glyphMode = presentation.GlyphModeAdvanced
+	if rows := helpLayoutOf(m).Rows; rows != 2 {
+		t.Fatalf("expected two body rows with a wrapped footer, got %d", rows)
+	}
+	m.handleKey(runeKey("j"))
+	for _, want := range []string{"Tell your agent to manage sessions", "move the cursor up", "move the cursor down"} {
+		frame := ansi.Strip(preparedView(m))
+		if footer := strings.Contains(frame, "tab guide") && strings.Contains(frame, "esc/q/? close"); !footer || !strings.Contains(frame, want) {
+			t.Fatalf("missing %q or a footer row after scrolling:\n%s", want, frame)
+		}
+		m.handleKey(runeKey("j"))
+	}
+}
+
 // The arrow-step rows reach the map from the Model's own preference, not
 // only from a context a test builds by hand.
 func TestHelpArrowStepRowsFollowSetting(t *testing.T) {

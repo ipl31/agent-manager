@@ -16,23 +16,23 @@ For row actions, you can also open the `[…]` menu or click a labeled footer ke
 
 - **Spawn an agent on a task.** Press `n`, choose a CLI and working directory, enter a prompt and confirm. For a group with a default directory, select the group, press `space`, type the task and press `enter`. See [Quick prompt mode](#quick-prompt-mode) and [Model, effort and profile](#model-effort-and-profile).
 - **Give an agent its own worktree.** In New Session, select a Git repository, turn on **worktree** and check the base shown below it. From a group's quick prompt, `ctrl+t` toggles worktree before you send. See [Worktree sessions](#worktree-sessions).
-- **Open a shell under an agent.** Select the agent and press `T`. The terminal opens in the agent's current working directory and nests under its row. See [Terminal tabs](#terminal-tabs).
-- **Free RAM and resume a conversation.** Select a session and press `x`, then confirm. Its row stays in the list. Press `v` on that row to restart the agent and resume its conversation when the ID is known. To continue in a second session instead, use `f` on a CLI that supports it. See [Killing and reviving sessions](#killing-and-reviving-sessions) and [Forking sessions](#forking-sessions).
+- **Open a shell under an agent.** Press `T` on a local agent row to open a shell under it in its current working directory. On an SSH row, the shell opens on that host as a separate row in the selected group, using the group's default directory or the remote login directory. See [Terminal tabs](#terminal-tabs).
+- **Free RAM and resume a conversation.** Select a session and press `x`, then confirm. Its row stays in the list. Press `v` on that row to restart the agent and resume its conversation when the ID is known. To continue in a second session, press `f` on a local agent row when its CLI supports forking. See [Killing and reviving sessions](#killing-and-reviving-sessions) and [Forking sessions](#forking-sessions).
 - **Use the whole screen.** Open Settings (`s`), select **sessions layout**, and switch to **full screen**. To return from inside a session, use your detach binding (default `ctrl+q` or `ctrl+\`). See [Full-screen sessions](#full-screen-sessions).
 
 ### Prompt
 
 1. Press `w` to filter to waiting, finished and errored sessions, then select the agent you want to answer.
 2. Press `space`, type the reply and press `enter`. Paste an image with `ctrl+v` to include its path in the prompt.
-3. To copy the newest reply, press `y` on the session row to open Copy, then `y` for the reply.
+3. To copy the newest reply from a local agent, press `y` on its row to open Copy, then `y` for the reply.
 
 See [Quick prompt mode](#quick-prompt-mode).
 
 ### Review
 
-1. Select the session and press `ctrl+r`. To have the agent choose the repo, target and scope, ask it to set up Review in Agent Manager first.
-2. Open a changed file, select a line and press `c` to draft a comment.
-3. Press `C` and confirm to send the drafts as one review round. The comments stay inline so you can track which points the agent has addressed.
+1. Select a local agent row and press `ctrl+r`. To have the agent choose the repo, target and scope, ask it to set up Review in Agent Manager first.
+2. Open a changed file, select a line, press `c` and type a comment. Press `enter` to save each draft.
+3. Press `C`, then `enter` or `y` to send the drafts as one review round. The comments stay inline so you can track which points the agent has addressed.
 
 See [Diff review](#diff-review).
 
@@ -161,7 +161,9 @@ The profile is saved on the session by name, and its variables are read again at
 
 ## Terminal tabs
 
-`T` opens a shell tab: a session like any other (same list, same row keys, same `enter`, `x`, `v` and `R`) with your shell in the pane instead of an agent. On an agent, the new shell nests under that session, in that agent's group and directory. On a group, it lands in the group as an un-nested sibling, in the group's default path. On a nested shell it joins the same parent; on an un-nested shell it stays un-nested in that shell's group. Either way it opens in that shell's own directory, so a shell you have `cd`'d somewhere hands the next one the same place. A nested shell is named after the session it hangs under, `terminal-review-done` rather than `terminal-0ab5`, and the next one under that session counts up to `terminal-review-done-2`; a shell with no session over it keeps the generated name, and `r` renames any of them. Its status rests at idle throughout: turn tracking belongs to agents, and a shell has no turns.
+`T` opens a shell tab: a session like any other (same list, same row keys, same `enter`, `x`, `v` and `R`) with your shell in the pane instead of an agent. On a local agent, the new shell nests under that session, in that agent's group and directory. On a group, it lands in the group as an un-nested sibling, in the group's default path. On a nested shell it joins the same parent; on an un-nested shell it stays un-nested in that shell's group. Either way it opens in that shell's own directory, so a shell you have `cd`'d somewhere hands the next one the same place. A nested shell is named after the session it hangs under, `terminal-review-done` rather than `terminal-0ab5`, and the next one under that session counts up to `terminal-review-done-2`; a shell with no session over it keeps the generated name, and `r` renames any of them. Its status rests at idle throughout: turn tracking belongs to agents, and a shell has no turns.
+
+On a row from an [SSH connection](#ssh-connections), the shell opens as a separate row in the selected group on that host. It starts in the group’s inherited default directory when available, or in the remote login directory.
 
 The pane opens on `$SHELL`, so it is the shell you already use everywhere else.
 
@@ -570,7 +572,7 @@ These are the default bindings. Open Help on the list or in Review for the activ
 | `n` | New session (name, tool, the model, effort and profile the tool offers, environment profile, directory, worktree toggle and the base it starts from, optional saved prompts and starting prompt, group picker) |
 | `T` | New terminal tab: a shell under the selected agent, or in the selected group |
 | `o` | Open the selected row's directory in your editor |
-| `f` | Fork the selected conversation into a named session in the same group and directory |
+| `f` | On a local agent row, fork the selected conversation into a named session in the same group and directory |
 | `g` | New group (name, parent, default path, worktree default, worktree base) |
 | `C` | New SSH connection: another machine's sessions in this list (see [SSH connections](#ssh-connections)) |
 | `enter` | Focus session in place (keys go to the agent, list stays) / fold group |
@@ -589,7 +591,7 @@ These are the default bindings. Open Help on the list or in Review for the activ
 | `K` / `J` (or `shift+↑` / `shift+↓`) | Reorder session or group among its visible siblings |
 | `m` | Move a session to a group, a terminal into a session, or a group under another group |
 | `r` | Rename session / edit tool; on a group, open the Edit Group card (name, path, worktree, base, env) |
-| `y` | Open the copy menu on the selected session, then one key copies a value to the system clipboard without attaching: `y` the newest reply (so `yy` copies it), `n` the name, `i` the session id the CLI and MCP tools take (`host::id` on a row from an [SSH connection](#ssh-connections)), `d` the directory the session is in now, `b` the worktree branch and `c` the CLI's own conversation id. An entry the row has no value for is left out, and `esc` closes the menu |
+| `y` | Open the copy menu on the selected session, then one key copies a value to the system clipboard without attaching: `y` the newest reply on a local agent row (so `yy` copies it), `n` the name, `i` the session id the CLI and MCP tools take (`host::id` on a row from an [SSH connection](#ssh-connections)), `d` the directory the session is in now, `b` the worktree branch and `c` the CLI's own conversation id. An entry the row has no value for is left out, and `esc` closes the menu |
 | `x` | Kill the selected session, or every live session under a group: frees the RAM their agents hold, and the rows stay for `v` |
 | `X` | Kill every live session in view |
 | `v` | Revive a dead session, or every dead session under a group. A group asks first when more than one session under it is dead |
@@ -599,7 +601,7 @@ These are the default bindings. Open Help on the list or in Review for the activ
 | `c` | Keep a session that asked to be archived or killed once its turn ends: cancels that request |
 | `d` | Delete session, or a group + its entire subtree |
 | `space` | Quick prompt mode: answer the selected session, or spawn an agent in the selected group |
-| `ctrl+r` | Review the selected session's changes: full-screen whole-file diffs, with `c` to comment a line and `C` to send the comments to the agent |
+| `ctrl+r` | Review the selected local session's changes: full-screen whole-file diffs, with `c` to comment a line and `C` to send the comments to the agent |
 | `F` | Fold / unfold every group |
 | `s` | Settings (default tool, theme, theme follows OS, background, list density, sessions layout, header and computer stats visibility, review layout, review scope, session keys, ←→ step in/out, mouse, spawn in worktree, fetch on spawn, coordination, notifications, notify on finish, editor, keybindings, CLIs, saved prompts, environments, first-run setup, docs, report a bug, suggest a change, and the version row that updates in place) |
 | `ctrl+]` | Resize the split, in the list and with a session focused: `←→` or `h`/`l` nudge the divider, `enter` commits, `esc` cancels. Focused in the split, any other key ends the gesture where it stands and then takes its usual route: to the agent, or to the manager action it names. The full screen layout has no divider, so `ctrl+]` does nothing there |

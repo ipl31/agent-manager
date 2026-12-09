@@ -25,19 +25,21 @@ func guideLines(ctx Context) []string {
 		{"Answer without attaching",
 			"Use " + list("the attention filter", keybind.Filter) + " to find waiting, finished and errored sessions. " +
 				"Select an agent, open " + list("Quick prompt", keybind.Prompt) + " and press enter to send. " +
-				"Paste a screenshot with ctrl+v. To take the latest reply with you, open " + list("Copy", keybind.CopyReply) + " and choose reply (y)."},
+				"Paste a screenshot with ctrl+v. On a local agent row, open " + list("Copy", keybind.CopyReply) + " and choose newest reply (y)."},
 		{"Review a diff and send comments",
-			"Select a session and open " + list("Review", keybind.Review) + ", or reach it " + session("from inside the session", keybind.Review) + ". " +
-				"Select a changed file and a line. Use c to draft a comment and C to send your drafts back as one review round."},
+			"Select a local agent and open " + list("Review", keybind.Review) + ", or reach it " + session("from inside that session", keybind.Review) + ". " +
+				"Select a line in a changed file, press c, type your comment and press enter to save it. Press C, then enter or y to send the round."},
 		{"Free RAM and resume the conversation",
 			"Select a session and choose " + list("Kill", keybind.Kill) + ". Its row stays in the list. Use " + list("Revive", keybind.Revive) +
-				" to resume the saved conversation. To continue in a second session, use " + list("Fork", keybind.Fork) + " when the CLI supports it."},
+				" to resume a known conversation ID. If the ID is missing, the CLI may open its conversation picker. " +
+				"On a local agent row, use " + list("Fork", keybind.Fork) + " to continue in a second session when the CLI supports it."},
 		{"Give an agent its own worktree",
 			"In " + list("New session", keybind.NewSession) + ", choose a Git repository and turn on worktree. " +
 				"When spawning from " + list("Quick prompt", keybind.Prompt) + ", toggle worktree with ctrl+t."},
 		{"Open a shell under an agent",
-			"Select the session and choose " + list("New terminal tab", keybind.Terminal) + ". The shell opens in the agent's directory and appears under its row. " +
-				"From inside a session, " + session("return to the list", keybind.Detach) + "."},
+			"From inside a session, " + session("return to the list", keybind.Detach) + ". Choose " + list("New terminal tab", keybind.Terminal) +
+				" on a local agent row to open a shell under it in its directory. On an SSH row, the shell opens alongside the agent on that host, " +
+				"using the group's default directory or the remote login directory."},
 		{"Have one agent start another",
 			"Ask the agent to start another Agent Manager session for a named task. It can use the create_session MCP tool when available, or agent-manager spawn from a shell."},
 		{"Set up your workspace",

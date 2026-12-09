@@ -107,22 +107,23 @@ The steps below use the defaults.
 
 - **Spawn an agent on a task.** Press `n`, choose a CLI and directory, and give it a starting prompt. To start in a group's default directory, select the group and send a task with `space` then `enter`. See [Quick prompt mode](docs/usage.md#quick-prompt-mode).
 - **Give an agent its own worktree.** Turn on **worktree** in the new-session form, or press `ctrl+t` before sending a quick prompt to a group. See [Worktree sessions](docs/usage.md#worktree-sessions).
-- **Open a shell under an agent.** Select the session and press `T` to open a terminal tab in its working directory. See [Terminal tabs](docs/usage.md#terminal-tabs).
-- **Free RAM and come back later.** Press `x` to kill a session, then `v` to revive it. When the conversation ID is known, revive resumes that conversation. Use `f` to continue in a second session when the CLI supports forking. See [Killing and reviving sessions](docs/usage.md#killing-and-reviving-sessions).
+- **Open a shell under an agent.** Press `T` on a local agent row to open a shell under it in its working directory. On an SSH row, the shell opens on that host as a separate row in the selected group, using the group's default directory or the remote login directory. See [Terminal tabs](docs/usage.md#terminal-tabs).
+- **Free RAM and come back later.** Press `x` to kill a session, then `v` to revive it. When the conversation ID is known, revive resumes that conversation. On a local agent row, use `f` to continue in a second session when the CLI supports forking. See [Killing and reviving sessions](docs/usage.md#killing-and-reviving-sessions).
 - **Give the sessions more room.** Set **sessions layout** in Settings (`s`) to **full screen**. See [Full-screen sessions](docs/usage.md#full-screen-sessions).
 
 ### Prompt
 
 Press `w` to find sessions that need attention. Select an agent, press
 `space`, type a reply and press `enter`. Use `ctrl+v` to paste an image into
-the prompt, or open the copy menu with `y` and choose `y` to copy the newest
-reply. See [Quick prompt mode](docs/usage.md#quick-prompt-mode).
+the prompt. On a local agent row, press `y` to open Copy, then press `y` to
+copy the newest reply. See [Quick prompt mode](docs/usage.md#quick-prompt-mode).
 
 ### Review
 
-Select a session and press `ctrl+r` to read its diff in whole-file context.
-Select a line and press `c` to draft a comment. Press `C` to send the drafts
-back to the agent as one review round. See [Diff review](docs/usage.md#diff-review).
+Select a local agent row and press `ctrl+r` to read its diff in whole-file
+context. Select a line, press `c`, type your comment and press `enter` to
+save it. Press `C`, then `enter` or `y` to send the drafts as one review
+round. See [Diff review](docs/usage.md#diff-review).
 
 ### MCP
 
@@ -143,9 +144,9 @@ session's `[…]` menu shows its available actions and keys. See the
 | `enter` / `A` | Focus in place / attach full screen |
 | `ctrl+q` or `ctrl+\` | Return from inside a session |
 | `space` / `w` | Quick prompt / attention filter |
-| `T` / `f` | New terminal tab / fork a conversation |
+| `T` / `f` | New terminal tab / fork a local conversation |
 | `x` / `v` / `R` | Kill / revive / restart with an empty context |
-| `ctrl+r` | Review the selected session's diff |
+| `ctrl+r` | Review the selected local session's diff |
 | `o` / `F3` | Open the working directory in your editor from the list / from inside a session |
 | `?` then `tab` | Switch from the list's key map to the task guide |
 
