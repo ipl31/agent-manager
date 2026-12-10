@@ -105,6 +105,14 @@ func (tr toolRules) drained(counts, below []string) bool {
 // With an input box but no marker, matching stays in the content region so
 // typed input cannot masquerade as a status signal.
 func (tr toolRules) matchScope(pane string) string {
+	if tr.userEchoDivider != "" {
+		if region, ok := tr.activityRegion(pane); ok {
+			lines := strings.Split(region, "\n")
+			if i := tr.lastEchoIndex(lines); i >= 0 {
+				return strings.Join(lines[tr.echoEnd(lines, i):], "\n") + pane[len(region):]
+			}
+		}
+	}
 	if tr.turnEnd == nil {
 		return pane
 	}

@@ -96,7 +96,7 @@ func (tr toolRules) turnProse(body []string, afterEcho bool) string {
 // trimPrompt drops indented rows until the first row at the left edge.
 func (tr toolRules) contentRows(body []string, trimPrompt bool) []string {
 	out := make([]string, 0, len(body))
-	inBlock := tr.chromeBlockRows(body)
+	inBlock := tr.chromeBlockRows(body, nil)
 	inResult := false
 	for i, raw := range body {
 		line := strings.TrimRight(raw, " \t")
@@ -165,7 +165,10 @@ func (tr toolRules) newestTurn(lines []string) (body []string, opening int, afte
 }
 
 func (tr toolRules) framedEcho(lines []string, i int) bool {
-	if tr.userEchoDivider == "" || !tr.userEcho.MatchString(lines[i]) {
+	if tr.userEchoDivider == "" {
+		return false
+	}
+	if text, _ := tr.echoText(lines[i]); text == "" {
 		return false
 	}
 	remaining := tr.userEchoDivider
@@ -209,7 +212,7 @@ func (tr toolRules) echoEnd(lines []string, i int) int {
 		}
 		return i
 	}
-	if tr.messageStart == nil && tr.chromeBlockRows(lines[i : i+1])[0] {
+	if tr.messageStart == nil && tr.chromeBlockRows(lines[i:i+1], nil)[0] {
 		return tr.chromeBlockEndIndex(lines, i)
 	}
 	return i + 1
@@ -285,6 +288,11 @@ func (e *Engine) HasUserEcho(tool string) bool {
 	return ok && tr.userEcho != nil
 }
 
+// HasFramedUserEcho reports whether a prompt is delimited in the transcript.
+func (e *Engine) HasFramedUserEcho(tool string) bool {
+	return e.tools[tool].userEchoDivider != ""
+}
+
 // LastUserEcho is the newest prompt the tool echoed into its transcript,
 // past the echo marker: the last thing sent to the session, whoever sent
 // it and from wherever it was typed. Empty means no echo is in the
@@ -323,7 +331,7 @@ func (tr toolRules) lastEchoIndex(lines []string) int {
 	// A composer drawn above the cutoff (opencode's ┃ gutter) is a run of
 	// input_prefix rows hugging the region's end; the echoes live higher,
 	// so the trailing run is the composer's, not a message.
-	if tr.inputPrefix != nil {
+	if tr.inputPrefix != nil && tr.userEchoDivider == "" {
 		for end > 0 {
 			last := lines[end-1]
 			if strings.TrimSpace(last) == "" || tr.inputPrefix.MatchString(last) {
@@ -335,10 +343,14 @@ func (tr toolRules) lastEchoIndex(lines []string) int {
 	}
 	if tr.turnEnd == nil || tr.toolRow == nil {
 		for i := end - 1; i >= 0; i-- {
-			if tr.userEchoDivider != "" && !tr.framedEcho(lines, i) {
+			line := strings.TrimRight(lines[i], " \t")
+			if tr.userEchoDivider != "" {
+				if tr.framedEcho(lines, i) {
+					return i
+				}
 				continue
 			}
-			if tr.echoRow(strings.TrimRight(lines[i], " \t")) {
+			if tr.echoRow(line) {
 				return i
 			}
 		}

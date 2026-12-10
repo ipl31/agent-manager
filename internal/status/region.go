@@ -51,6 +51,12 @@ func (e *Engine) RegionContent(tool, region string) string {
 // tool's unanchored quote means the message start scrolled out of view.
 // ok is false when the tool has no activity_cutoff or it is absent from the pane.
 func (e *Engine) LastMessage(tool, pane string) (line string, anchored, ok bool) {
+	return e.LastCapturedMessage(tool, pane, "")
+}
+
+// LastCapturedMessage uses the original capture's styling to distinguish
+// unstyled notices from styled reply text within a streaming frame.
+func (e *Engine) LastCapturedMessage(tool, pane, capture string) (line string, anchored, ok bool) {
 	tr, ok := e.tools[tool]
 	if !ok {
 		return "", false, false
@@ -69,13 +75,24 @@ func (e *Engine) LastMessage(tool, pane string) (line string, anchored, ok bool)
 		return q, true, true
 	}
 	lines := strings.Split(region, "\n")
+	var capturedRows []string
+	if tr.chromeBlockContentStart != nil && capture != "" {
+		rows := strings.Split(capture, "\n")
+		if len(rows) >= len(lines) {
+			capturedRows = rows[:len(lines)]
+		}
+	}
 	if tr.userEchoDivider != "" {
 		if i := tr.lastEchoIndex(lines); i >= 0 {
-			lines = lines[tr.echoEnd(lines, i):]
+			end := tr.echoEnd(lines, i)
+			lines = lines[end:]
+			if capturedRows != nil {
+				capturedRows = capturedRows[end:]
+			}
 			anchored = true
 		}
 	}
-	inBlock := tr.chromeBlockRows(lines)
+	inBlock := tr.chromeBlockRows(lines, capturedRows)
 	if tr.chromeBlockEnd != nil && slices.Contains(inBlock, true) {
 		anchored = true
 	}
@@ -296,11 +313,12 @@ func withoutScrollbar(plain string, scrollbar *regexp.Regexp) string {
 // chromeBlockRows marks each block up to its boundary. Without an explicit
 // boundary, the next blank row ends the block. Composer blocks also own
 // deeper-indented continuation rows across blank paragraphs.
-func (tr toolRules) chromeBlockRows(lines []string) []bool {
+func (tr toolRules) chromeBlockRows(lines, capture []string) []bool {
 	inBlock := make([]bool, len(lines))
 	if tr.chromeBlock == nil {
 		return inBlock
 	}
+	contentEnd := 0
 	for i := 0; i < len(lines); {
 		line := strings.TrimRight(lines[i], " \t")
 		if strings.TrimSpace(line) == "" {
@@ -308,7 +326,16 @@ func (tr toolRules) chromeBlockRows(lines []string) []bool {
 			continue
 		}
 		if tr.chromeBlockEnd != nil && tr.chromeBlockContentStart != nil && tr.chromeBlockContentStart.MatchString(line) {
-			i = tr.chromeBlockBoundary(lines, i+1)
+			contentEnd = tr.chromeBlockBoundary(lines, i+1)
+			if !styledRow(capture, i) {
+				i = contentEnd
+			} else {
+				i++
+			}
+			continue
+		}
+		if i < contentEnd && styledRow(capture, i) {
+			i++
 			continue
 		}
 		matchText := line
@@ -325,11 +352,23 @@ func (tr toolRules) chromeBlockRows(lines []string) []bool {
 			continue
 		}
 		end := tr.chromeBlockEndIndex(lines, i)
+		if i < contentEnd {
+			for j := i + 1; j < end; j++ {
+				if styledRow(capture, j) {
+					end = j
+					break
+				}
+			}
+		}
 		for ; i < end; i++ {
 			inBlock[i] = true
 		}
 	}
 	return inBlock
+}
+
+func styledRow(capture []string, i int) bool {
+	return capture != nil && strings.Contains(capture[i], "\x1b[")
 }
 
 func (tr toolRules) chromeBlockEndIndex(lines []string, i int) int {

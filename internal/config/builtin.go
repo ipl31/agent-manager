@@ -1,7 +1,7 @@
 package config
 
 const hermesPromptSymbols = "❯>$#›»→"
-const hermesQueueDock = `^ \\S[^·\\n]* · [^·\\n]+ · /queue(?:[ \\t]*\\n[ \\t]*| )list`
+const hermesQueueDock = `^ \\S[^·\\n]* · [^·\\n]+ · (?:/queue(?:[ \\n]|$)|/q(?:u(?:e(?:u)?)?)?…)|^ ?[^·\\n]*\\d[^·\\n]*(?: · [^·\\n]+)* · Ctrl\\+R(?:[ \\n]|$)`
 
 // builtinTools is the only source of tool definitions, so a release that
 // fixes a CLI's new screen fixes it for everyone on that release.
@@ -456,10 +456,11 @@ prompt_mode = "send"
 # offers the pip line that adds it to the Python that runs Hermes.
 mcp = "hermes"
 default_status = "idle"
-activity_cutoff = "(?m)^\\s*(?:\\S+\\s+)?[` + hermesPromptSymbols + `]\\s"
+activity_cutoff = "(?m)^\\s*(?:\\S+\\s+)?[` + hermesPromptSymbols + `]\\s|^─{2,} [\\x{2800}-\\x{28FF}] "
+input_prefix = "^\\s*(?:\\S+\\s+)?[` + hermesPromptSymbols + `]\\s"
 chrome_line = "^\\s*[─╭╮╰╯│┌┐└┘]*\\s*$|^\\s*[⚕☤] .*$|^\\s*[┌╭]─+ .+ ─+[┐╮]\\s*$|^\\s*Initializing agent\\.\\.\\.\\s*$|^─ \\d+(?:\\.\\d+)?s · |^─{2,} .+ ─+$"
-# The localized acknowledgement is a two-space heading outside the reply
-# frame. The dock keeps the literal /queue list command in every language.
+# The localized acknowledgement is a two-space heading drawn without the
+# answer style. The dock uses /queue list or Ctrl+R across locales.
 chrome_block = "^ {2}\\p{L}[^:：]*[:：]|` + hermesQueueDock + `"
 chrome_block_end = "^─{40,}$|^─{2,} .+ ─+$|^[╭╰┌└]─|^ ?[⚕☤] |` + hermesQueueDock + `"
 chrome_block_content_start = "^[╭┌]─+ .+ ─+[╮┐]$|^[⚕☤] "

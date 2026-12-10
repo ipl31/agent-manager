@@ -43,8 +43,9 @@ type visibleRow struct {
 
 func (p *Runner) visibleRow(sess store.Session, pane string) visibleRow {
 	clean := p.engine.Plain(sess.Tool, pane)
-	quote, anchored, ok := p.engine.LastMessage(sess.Tool, clean)
-	if !ok {
+	quote, anchored, ok := p.engine.LastCapturedMessage(sess.Tool, clean, pane)
+	missingFrame := !ok && p.engine.HasFramedUserEcho(sess.Tool)
+	if !ok && !missingFrame {
 		quote = lastMeaningfulPaneLine(clean)
 	}
 	prompt, echoOK := p.engine.LastUserEcho(sess.Tool, clean)
@@ -54,7 +55,7 @@ func (p *Runner) visibleRow(sess store.Session, pane string) visibleRow {
 	return visibleRow{
 		quote:            quote,
 		prompt:           prompt,
-		quoteAdrift:      ok && !anchored && p.engine.HasMessageStart(sess.Tool),
+		quoteAdrift:      missingFrame || (ok && !anchored && p.engine.HasMessageStart(sess.Tool)),
 		promptAdrift:     echoOK && prompt == "",
 		promptUnreadable: !echoOK,
 	}
@@ -106,7 +107,7 @@ func (p *Runner) rowLines(ctx context.Context, sess store.Session, pane, dir str
 		}
 		if read {
 			cleanDeep := p.engine.Plain(sess.Tool, deep)
-			if line, anchored, ok := p.engine.LastMessage(sess.Tool, cleanDeep); ok && anchored {
+			if line, anchored, ok := p.engine.LastCapturedMessage(sess.Tool, cleanDeep, deep); ok && anchored {
 				quote = line
 			}
 			if echoed, ok := p.engine.LastUserEcho(sess.Tool, cleanDeep); ok && echoed != "" && !isManagerEcho(echoed) {

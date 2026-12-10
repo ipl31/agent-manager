@@ -42,12 +42,25 @@ func TestHermesRowLines(t *testing.T) {
 	const clippedAnswer = "❯ Example command\n" + rule + "❯ Ask anything\n"
 	const busy = rule + "☤ ❯ msg=interrupt · /queue · /bg · /steer · Ctrl+C cancel\n" + rule
 	const answer = "Tea, good choice."
+	const waitingWords = "Why does it say type your answer and press Enter?"
+	const stream = rule + "\x1b[1m☤ Hermes\x1b[0m\n\x1b[38;5;230mThe first reply row.\x1b[39m\n"
+	const streamQueue = "  En cola para el siguiente turno: First paragraph\n\nSecond queue paragraph.\n"
+	const active = "── ⠏ Working… · 4s ────────────────\n☤ ❯ Type to redirect this turn\n" + rule
 	const reply = "╭─ ☤ Hermes ─────╮\n" + answer + "\n╰────────────────╯\n" +
 		" ☤ model │ ctx -- │ ⏲ 2s\n" + rule + "❯ Ask anything, or type / for commands…\n" + rule
 	for _, tc := range []struct {
 		name, visible, deep, wantReply, wantPrompt string
 	}{
 		{"prompt only", echo + busy, "", "", prompt},
+		{"framed prompt quotes a waiting rule", rule + "● " + waitingWords + "\n" + rule + busy, "", "", waitingWords},
+		{"queue interrupts styled streaming reply before dock paints", echo + stream + streamQueue + active, "", "The first reply row.", prompt},
+		{"streaming reply resumes after queue", echo + stream + streamQueue + "\x1b[38;5;230mThe second reply row.\x1b[39m\n" + active, "", "The second reply row.", prompt},
+		{"streamed answer can start with an indented label", echo + stream + "\x1b[38;5;230m  Note: Answer text.\x1b[39m\n" + active, "", "Note: Answer text.", prompt},
+		{"collapsed queue dock", echo + stream + streamQueue + "1 queued · Ctrl+R restore · next: First paragraph…\n" + active, "", "The first reply row.", prompt},
+		{"clipped expanded queue dock", echo + stream + streamQueue + " Queue · 1 queued · /que…\n 1. First paragraph abou…\n" + active, "", "The first reply row.", prompt},
+		{"narrow composer leaves out its prompt glyph", echo + stream + streamQueue + " Queue · 1 queued · /que…\n 1. First paragraph abou…\n── ⠏ Working… · 4s ──────\n☤ Type to redirect this tu\n", "", "The first reply row.", prompt},
+		{"composer is temporarily missing during redraw", "Second queue paragraph.\n\n", echo + stream + streamQueue + active, "The first reply row.", prompt},
+		{"redraw has no readable frame in history", "Second queue paragraph.\n\n", "\n\n", "", ""},
 		{"wrapped queue", echo + queue + busy, "", "", prompt},
 		{"multiline queue", echo + "  Queued for the next turn: First paragraph\n\nSecond paragraph\n" + busy, "", "", prompt},
 		{"localized acknowledgement", echo + "  En cola para el siguiente turno: Primer párrafo\nSegundo párrafo\n" + busy, "", "", prompt},

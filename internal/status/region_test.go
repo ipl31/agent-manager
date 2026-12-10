@@ -786,7 +786,7 @@ func TestChromeBlockRows(t *testing.T) {
 				chromeBlock:    regexp.MustCompile(tc.pattern),
 				activityCutoff: regexp.MustCompile(`^❯`),
 			}
-			if got := tr.chromeBlockRows(tc.lines); !slices.Equal(got, tc.want) {
+			if got := tr.chromeBlockRows(tc.lines, nil); !slices.Equal(got, tc.want) {
 				t.Fatalf("chromeBlockRows(%q) = %v, want %v", tc.lines, got, tc.want)
 			}
 		})
