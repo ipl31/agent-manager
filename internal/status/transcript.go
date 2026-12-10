@@ -169,7 +169,7 @@ func (tr toolRules) newestTurn(lines []string) (body []string, opening int, afte
 // chrome_block that claims the echo reads it that way; turnProse trims a
 // marked tool's wrapped prompt itself.
 func (tr toolRules) echoEnd(lines []string, i int) int {
-	if tr.messageStart == nil && tr.chromeBlockRows(lines[i : i+1])[0] {
+	if tr.framedEcho(lines, i) || (tr.messageStart == nil && tr.chromeBlockRows(lines[i : i+1])[0]) {
 		return tr.chromeBlockEnd(lines, i)
 	}
 	return i + 1
@@ -295,6 +295,9 @@ func (tr toolRules) lastEchoIndex(lines []string) int {
 	}
 	if tr.turnEnd == nil || tr.toolRow == nil {
 		for i := end - 1; i >= 0; i-- {
+			if tr.userEchoDivider != nil && !tr.framedEcho(lines, i) {
+				continue
+			}
 			if tr.echoRow(strings.TrimRight(lines[i], " \t")) {
 				return i
 			}

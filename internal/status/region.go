@@ -284,10 +284,10 @@ func withoutScrollbar(plain string, scrollbar *regexp.Regexp) string {
 }
 
 // chromeBlockRows marks each chrome block up to its next blank row. Prompt
-// echoes also own deeper-indented continuation rows across blank paragraphs.
+// echoes also own continuations, bounded by indentation or a divider.
 func (tr toolRules) chromeBlockRows(lines []string) []bool {
 	inBlock := make([]bool, len(lines))
-	if tr.chromeBlock == nil {
+	if tr.chromeBlock == nil && tr.userEchoDivider == nil {
 		return inBlock
 	}
 	for i := 0; i < len(lines); {
@@ -305,7 +305,7 @@ func (tr toolRules) chromeBlockRows(lines []string) []bool {
 			}
 			matchText += "\n" + next
 		}
-		if !tr.chromeBlock.MatchString(matchText) {
+		if !tr.framedEcho(lines, i) && (tr.chromeBlock == nil || !tr.chromeBlock.MatchString(matchText)) {
 			i++
 			continue
 		}
@@ -317,7 +317,19 @@ func (tr toolRules) chromeBlockRows(lines []string) []bool {
 	return inBlock
 }
 
+func (tr toolRules) framedEcho(lines []string, i int) bool {
+	return tr.userEchoDivider != nil && tr.userEcho != nil && tr.userEcho.MatchString(lines[i]) &&
+		(i == 0 || tr.userEchoDivider.MatchString(strings.TrimRight(lines[i-1], " \t")))
+}
+
 func (tr toolRules) chromeBlockEnd(lines []string, i int) int {
+	if tr.framedEcho(lines, i) {
+		i++
+		for i < len(lines) && !tr.userEchoDivider.MatchString(strings.TrimRight(lines[i], " \t")) {
+			i++
+		}
+		return i
+	}
 	for i < len(lines) {
 		line := strings.TrimRight(lines[i], " \t")
 		if strings.TrimSpace(line) == "" {

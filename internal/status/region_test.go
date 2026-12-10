@@ -497,6 +497,65 @@ func TestLastUserEchoPerTool(t *testing.T) {
 	}
 }
 
+func TestLastMessageSkipsHermesEchoAndQueue(t *testing.T) {
+	engine := defaultEngine(t)
+	const rule = "────────────────────────────────────────\n"
+	const echo = rule +
+		"● Reply with exactly this sentence and nothing else:\n" +
+		"Tea, good choice.\n" + rule
+	const queue = "\n  Queued for the next turn: Also, after that finishes, tell me\n" +
+		"what a terminal multiplexer is.\n"
+	const dock = "\n Queue · 1 queued · /queue list · Ctrl+R collapse\n" +
+		" 1. Also, after that finishes, tell me what a terminal multiplexer is.\n"
+	const reply = "╭─ ☤ Hermes ─────╮\nTea, good choice.\n╰────────────────╯\n"
+	const statusBar = " ☤ model │ ctx -- │ ⏱ 2s\n"
+	const busy = statusBar + rule + "☤ ❯ msg=interrupt · /queue · /bg · /steer · Ctrl+C cancel\n" + rule
+	const idle = statusBar + rule + "❯ Ask anything, or type / for commands…\n" + rule
+	for _, tc := range []struct {
+		name, pane, want string
+	}{
+		{"echo before reply", echo + busy, ""},
+		{"queue acknowledgement", echo + queue + busy, ""},
+		{"queue dock", echo + queue + dock + busy, ""},
+		{"previous reply while queued", reply + "\n" + echo + queue + dock + busy, "Tea, good choice."},
+		{"reply after queue acknowledgement", echo + queue + "\n" + reply + idle, "Tea, good choice."},
+		{"reply immediately after echo", echo + reply + idle, "Tea, good choice."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if line, anchored, ok := engine.LastMessage("hermes", tc.pane); line != tc.want || anchored || !ok {
+				t.Errorf("LastMessage = %q anchored=%v ok=%v, want %q unanchored", line, anchored, ok, tc.want)
+			}
+			const prompt = "Reply with exactly this sentence and nothing else:"
+			if got, ok := engine.LastUserEcho("hermes", tc.pane); got != prompt || !ok {
+				t.Errorf("LastUserEcho = %q ok=%v, want %q", got, ok, prompt)
+			}
+		})
+	}
+	const modernEcho = rule + "❯ First prompt paragraph.\n\nSecond prompt paragraph.\n" + rule
+	const modernBusy = "── ⠹ Working… · 2s ── First prompt paragraph. ──\n" +
+		"☤ ❯ type to redirect this turn · Tab queues it for after\n" + rule + statusBar
+	const modernReply = "\n" + rule + "☤ Hermes\nTea, good choice.\n" + rule + "\n─ 22.3s · 4:10 AM\n"
+	const modernIdle = "─────────────────── First prompt paragraph. ─\n" +
+		"❯ Ask anything, or type / for commands…\n" + rule + statusBar
+	for _, tc := range []struct {
+		name, pane, want string
+	}{
+		{"working", modernEcho + modernBusy, ""},
+		{"queued", modernEcho + strings.TrimPrefix(queue, "\n") + strings.TrimPrefix(dock, "\n") + modernBusy, ""},
+		{"replied", modernEcho + queue + modernReply + modernIdle, "Tea, good choice."},
+		{"quoted chevron", modernEcho + rule + "☤ Hermes\n❯ Example command\n" + rule + modernIdle, "❯ Example command"},
+	} {
+		t.Run("modern/"+tc.name, func(t *testing.T) {
+			if line, _, ok := engine.LastMessage("hermes", tc.pane); line != tc.want || !ok {
+				t.Errorf("LastMessage = %q ok=%v, want %q", line, ok, tc.want)
+			}
+			if got, ok := engine.LastUserEcho("hermes", tc.pane); got != "First prompt paragraph." || !ok {
+				t.Errorf("LastUserEcho = %q ok=%v", got, ok)
+			}
+		})
+	}
+}
+
 // agy draws its composer, then adds the account tier to its header a second
 // later; that redraw is frame, while a new transcript row is not.
 func TestRegionContentLeavesTheFrameOut(t *testing.T) {

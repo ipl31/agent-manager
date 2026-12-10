@@ -130,6 +130,9 @@ type Tool struct {
 	// read back regardless of who typed it or from where. A group, when
 	// the pattern has one, is the prompt itself.
 	UserEcho string `toml:"user_echo"`
+	// UserEchoDivider frames an echoed prompt whose marker can also appear
+	// in other rows and whose text can wrap across unindented rows.
+	UserEchoDivider string `toml:"user_echo_divider"`
 	// ToolRow marks a transcript row the tool draws behind the same marker
 	// as an echoed prompt (opencode's command, its output and a written
 	// file share the prompt's gutter), so it never reads as the prompt.

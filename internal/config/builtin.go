@@ -454,10 +454,12 @@ prompt_mode = "send"
 mcp = "hermes"
 default_status = "idle"
 activity_cutoff = "(?m)^\\s*(?:\\S+\\s+)?[❯>$#›»→]\\s"
-chrome_line = "^\\s*[─╭╮╰╯│┌┐└┘]*\\s*$|^\\s*⚕ .*$|^\\s*[┌╭]─+ .+ ─+[┐╮]\\s*$|^\\s*Initializing agent\\.\\.\\.\\s*$"
-# a submitted prompt echoes into the transcript on its own "● " row,
-# between the short rules hermes brackets it with
-user_echo = "^● "
+chrome_line = "^\\s*[─╭╮╰╯│┌┐└┘]*\\s*$|^\\s*[⚕☤] .*$|^\\s*[┌╭]─+ .+ ─+[┐╮]\\s*$|^\\s*Initializing agent\\.\\.\\.\\s*$|^─ \\d+(?:\\.\\d+)?s · |^─{2,} .+ ─+$"
+# Prompt echoes end at the next divider. The /queue acknowledgement and
+# queue dock also own their continuation rows.
+chrome_block = "^ {2}Queued(?:[ \\t\\n]+for[ \\t\\n]+the[ \\t\\n]+next[ \\t\\n]+turn)?:|^ Queue · \\d+ queued\\b"
+user_echo = "^[●❯] "
+user_echo_divider = "^─+$"
 busy_line = "(?:▶|⚙|⛓) \\d+"
 limit_line = "(?i)Rate limited|usage limit reached|Nous Portal rate limit"
 rules = [
@@ -466,6 +468,7 @@ rules = [
   { state = "waiting", pattern = "type your answer (?:here )?and press Enter" },
   { state = "waiting", pattern = "(?:Run setup now|Set up a provider now)\\? \\[Y/n\\]" },
   { state = "working", pattern = "msg=interrupt · /queue · /bg · /steer · Ctrl\\+C cancel" },
+  { state = "working", pattern = "(?m)^─{2,} [\\x{2800}-\\x{28FF}] " },
 ]
 
 # The terminal tab "T" spawns: a shell in the group's directory, listed

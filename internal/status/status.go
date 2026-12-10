@@ -37,26 +37,27 @@ type Engine struct {
 }
 
 type toolRules struct {
-	defaultStatus  string
-	activityCutoff *regexp.Regexp
-	inputPrefix    *regexp.Regexp
-	turnEnd        *regexp.Regexp
-	chromeLine     *regexp.Regexp
-	chromeBlock    *regexp.Regexp
-	blockedLine    *regexp.Regexp
-	trailingNote   *regexp.Regexp
-	busyLine       *regexp.Regexp
-	busyDone       *regexp.Regexp
-	limitLine      *regexp.Regexp
-	messageStart   *regexp.Regexp
-	toolResult     *regexp.Regexp
-	placeholder    *regexp.Regexp
-	userEcho       *regexp.Regexp
-	toolRow        *regexp.Regexp
-	dialogFooter   *regexp.Regexp
-	dialogAsks     *regexp.Regexp
-	busyFooter     *regexp.Regexp
-	scrollbar      *regexp.Regexp
+	defaultStatus   string
+	activityCutoff  *regexp.Regexp
+	inputPrefix     *regexp.Regexp
+	turnEnd         *regexp.Regexp
+	chromeLine      *regexp.Regexp
+	chromeBlock     *regexp.Regexp
+	blockedLine     *regexp.Regexp
+	trailingNote    *regexp.Regexp
+	busyLine        *regexp.Regexp
+	busyDone        *regexp.Regexp
+	limitLine       *regexp.Regexp
+	messageStart    *regexp.Regexp
+	toolResult      *regexp.Regexp
+	placeholder     *regexp.Regexp
+	userEcho        *regexp.Regexp
+	userEchoDivider *regexp.Regexp
+	toolRow         *regexp.Regexp
+	dialogFooter    *regexp.Regexp
+	dialogAsks      *regexp.Regexp
+	busyFooter      *regexp.Regexp
+	scrollbar       *regexp.Regexp
 	// composerPlaceholder is the literal text a tool paints inside its
 	// empty composer; a draft replaces it. Searched in a stripped row.
 	composerPlaceholder string
@@ -98,6 +99,7 @@ func NewEngine(cfg config.Config) (*Engine, error) {
 			{tool.ToolResult, &tr.toolResult},
 			{tool.InputPlaceholder, &tr.placeholder},
 			{tool.UserEcho, &tr.userEcho},
+			{tool.UserEchoDivider, &tr.userEchoDivider},
 			{tool.ToolRow, &tr.toolRow},
 			{tool.DialogFooter, &tr.dialogFooter},
 			{tool.DialogQuestion, &tr.dialogAsks},
