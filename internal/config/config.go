@@ -93,6 +93,11 @@ type Tool struct {
 	// next blank row. Prompt echoes also own deeper-indented rows across
 	// blank paragraphs. Quotes step over the whole block.
 	ChromeBlock string `toml:"chrome_block"`
+	// ChromeBlockEnd bounds blocks that can contain blank rows.
+	ChromeBlockEnd string `toml:"chrome_block_end"`
+	// ChromeBlockContentStart protects framed prose through ChromeBlockEnd
+	// when a chrome heading otherwise resembles ordinary prose.
+	ChromeBlockContentStart string `toml:"chrome_block_content_start"`
 	// BusyLine marks work that outlives the turn which started it, such as
 	// background agents. Matching it in the newest turn keeps a turn-end
 	// summary from resolving to finished while that work runs. Its groups,
@@ -130,8 +135,8 @@ type Tool struct {
 	// read back regardless of who typed it or from where. A group, when
 	// the pattern has one, is the prompt itself.
 	UserEcho string `toml:"user_echo"`
-	// UserEchoDivider frames an echoed prompt whose marker can also appear
-	// in other rows and whose text can wrap across unindented rows.
+	// UserEchoDivider is the literal rule framing a prompt, possibly
+	// wrapped across several screen rows.
 	UserEchoDivider string `toml:"user_echo_divider"`
 	// ToolRow marks a transcript row the tool draws behind the same marker
 	// as an echoed prompt (opencode's command, its output and a written

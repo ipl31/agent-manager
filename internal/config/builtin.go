@@ -1,5 +1,8 @@
 package config
 
+const hermesPromptSymbols = "❯>$#›»→"
+const hermesQueueDock = `^ \\S[^·\\n]* · [^·\\n]+ · /queue(?:[ \\t]*\\n[ \\t]*| )list`
+
 // builtinTools is the only source of tool definitions, so a release that
 // fixes a CLI's new screen fixes it for everyone on that release.
 const builtinTools = `# Rules are matched top-down against the visible pane text (ANSI stripped);
@@ -453,13 +456,15 @@ prompt_mode = "send"
 # offers the pip line that adds it to the Python that runs Hermes.
 mcp = "hermes"
 default_status = "idle"
-activity_cutoff = "(?m)^\\s*(?:\\S+\\s+)?[❯>$#›»→]\\s"
+activity_cutoff = "(?m)^\\s*(?:\\S+\\s+)?[` + hermesPromptSymbols + `]\\s"
 chrome_line = "^\\s*[─╭╮╰╯│┌┐└┘]*\\s*$|^\\s*[⚕☤] .*$|^\\s*[┌╭]─+ .+ ─+[┐╮]\\s*$|^\\s*Initializing agent\\.\\.\\.\\s*$|^─ \\d+(?:\\.\\d+)?s · |^─{2,} .+ ─+$"
-# Prompt echoes end at the next divider. The /queue acknowledgement and
-# queue dock also own their continuation rows.
-chrome_block = "^ {2}Queued(?:[ \\t\\n]+for[ \\t\\n]+the[ \\t\\n]+next[ \\t\\n]+turn)?:|^ Queue · \\d+ queued\\b"
-user_echo = "^[●❯] "
-user_echo_divider = "^─+$"
+# The localized acknowledgement is a two-space heading outside the reply
+# frame. The dock keeps the literal /queue list command in every language.
+chrome_block = "^ {2}\\p{L}[^:：]*[:：]|` + hermesQueueDock + `"
+chrome_block_end = "^─{40,}$|^─{2,} .+ ─+$|^[╭╰┌└]─|^ ?[⚕☤] |` + hermesQueueDock + `"
+chrome_block_content_start = "^[╭┌]─+ .+ ─+[╮┐]$|^[⚕☤] "
+user_echo = "^[●` + hermesPromptSymbols + `] "
+user_echo_divider = "────────────────────────────────────────"
 busy_line = "(?:▶|⚙|⛓) \\d+"
 limit_line = "(?i)Rate limited|usage limit reached|Nous Portal rate limit"
 rules = [
@@ -467,7 +472,7 @@ rules = [
   { state = "waiting", pattern = "type (?:password|secret).*ESC to skip" },
   { state = "waiting", pattern = "type your answer (?:here )?and press Enter" },
   { state = "waiting", pattern = "(?:Run setup now|Set up a provider now)\\? \\[Y/n\\]" },
-  { state = "working", pattern = "msg=interrupt · /queue · /bg · /steer · Ctrl\\+C cancel" },
+  { state = "working", pattern = " · /queue · /bg · /steer · Ctrl\\+C " },
   { state = "working", pattern = "(?m)^─{2,} [\\x{2800}-\\x{28FF}] " },
 ]
 

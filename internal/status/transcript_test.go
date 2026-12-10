@@ -455,16 +455,16 @@ func TestFullTurnTextPerTool(t *testing.T) {
 		{
 			name: "hermes stops at the newest prompt it drew",
 			tool: "hermes",
-			pane: "────────────────\n" +
+			pane: "────────────────────────────────────────\n" +
 				"● first prompt\n" +
-				"────────────────\n" +
+				"────────────────────────────────────────\n" +
 				"╭─ ⚕ Hermes ─────╮\n" +
 				"first answer\n" +
 				"╰────────────────╯\n" +
-				"────────────────\n" +
+				"────────────────────────────────────────\n" +
 				"● second prompt\n" +
 				"Initializing agent...\n" +
-				"────────────────\n" +
+				"────────────────────────────────────────\n" +
 				"┌─ Reasoning ────┐\n" +
 				"thinking about it\n" +
 				"└────────────────┘\n" +

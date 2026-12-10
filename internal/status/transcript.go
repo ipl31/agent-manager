@@ -165,8 +165,36 @@ func (tr toolRules) newestTurn(lines []string) (body []string, opening int, afte
 }
 
 func (tr toolRules) framedEcho(lines []string, i int) bool {
-	return tr.userEchoDivider != nil && tr.userEcho.MatchString(lines[i]) &&
-		(i == 0 || tr.userEchoDivider.MatchString(strings.TrimRight(lines[i-1], " \t")))
+	if tr.userEchoDivider == "" || !tr.userEcho.MatchString(lines[i]) {
+		return false
+	}
+	remaining := tr.userEchoDivider
+	for j := i - 1; j >= 0; j-- {
+		row := strings.TrimRight(lines[j], " \t")
+		if row == "" || !strings.HasSuffix(remaining, row) {
+			return false
+		}
+		remaining = strings.TrimSuffix(remaining, row)
+		if remaining == "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (tr toolRules) echoDividerAt(lines []string) bool {
+	remaining := tr.userEchoDivider
+	for _, line := range lines {
+		row := strings.TrimRight(line, " \t")
+		if row == "" || !strings.HasPrefix(remaining, row) {
+			return false
+		}
+		remaining = strings.TrimPrefix(remaining, row)
+		if remaining == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // echoEnd is the first row past the echo at i. A divider can close the
@@ -174,14 +202,15 @@ func (tr toolRules) framedEcho(lines []string, i int) bool {
 // replies by indentation; turnProse trims a marked tool's prompt itself.
 func (tr toolRules) echoEnd(lines []string, i int) int {
 	if tr.framedEcho(lines, i) {
-		i++
-		for i < len(lines) && !tr.userEchoDivider.MatchString(strings.TrimRight(lines[i], " \t")) {
-			i++
+		for i++; i < len(lines); i++ {
+			if tr.echoDividerAt(lines[i:]) {
+				return i
+			}
 		}
 		return i
 	}
 	if tr.messageStart == nil && tr.chromeBlockRows(lines[i : i+1])[0] {
-		return tr.chromeBlockEnd(lines, i)
+		return tr.chromeBlockEndIndex(lines, i)
 	}
 	return i + 1
 }
@@ -306,7 +335,7 @@ func (tr toolRules) lastEchoIndex(lines []string) int {
 	}
 	if tr.turnEnd == nil || tr.toolRow == nil {
 		for i := end - 1; i >= 0; i-- {
-			if tr.userEchoDivider != nil && !tr.framedEcho(lines, i) {
+			if tr.userEchoDivider != "" && !tr.framedEcho(lines, i) {
 				continue
 			}
 			if tr.echoRow(strings.TrimRight(lines[i], " \t")) {

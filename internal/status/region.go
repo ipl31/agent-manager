@@ -1,9 +1,11 @@
 package status
 
 import (
-	"github.com/charmbracelet/x/ansi"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 // ActivityRegion returns the pane content above the tool's input box
@@ -44,10 +46,10 @@ func (e *Engine) RegionContent(tool, region string) string {
 // marker yields its newest content line alone. An open question dialog
 // draws its question in place of a message, so the question is the quote.
 // A framed prompt bounds the reply to its own turn.
-// anchored reports that the quote has a message marker, a dialog question
-// or a framed prompt bounding its turn. A marker tool's unanchored quote
-// means the message start scrolled out of the captured text. ok is false
-// when the tool has no activity_cutoff or the cutoff is absent from the pane.
+// anchored reports that the quote has a message marker, a dialog question,
+// a framed prompt bounding its turn, or a bounded chrome block. A marker
+// tool's unanchored quote means the message start scrolled out of view.
+// ok is false when the tool has no activity_cutoff or it is absent from the pane.
 func (e *Engine) LastMessage(tool, pane string) (line string, anchored, ok bool) {
 	tr, ok := e.tools[tool]
 	if !ok {
@@ -67,13 +69,16 @@ func (e *Engine) LastMessage(tool, pane string) (line string, anchored, ok bool)
 		return q, true, true
 	}
 	lines := strings.Split(region, "\n")
-	if tr.userEchoDivider != nil {
+	if tr.userEchoDivider != "" {
 		if i := tr.lastEchoIndex(lines); i >= 0 {
 			lines = lines[tr.echoEnd(lines, i):]
 			anchored = true
 		}
 	}
 	inBlock := tr.chromeBlockRows(lines)
+	if tr.chromeBlockEnd != nil && slices.Contains(inBlock, true) {
+		anchored = true
+	}
 	if tr.dialogOpen(pane[len(region):]) {
 		if question := tr.dialogQuestion(lines, inBlock); question != "" {
 			return question, true, true
@@ -288,8 +293,9 @@ func withoutScrollbar(plain string, scrollbar *regexp.Regexp) string {
 	return strings.Join(lines, "\n")
 }
 
-// chromeBlockRows marks each chrome block up to its next blank row. Prompt
-// echoes also own deeper-indented continuation rows across blank paragraphs.
+// chromeBlockRows marks each block up to its boundary. Without an explicit
+// boundary, the next blank row ends the block. Composer blocks also own
+// deeper-indented continuation rows across blank paragraphs.
 func (tr toolRules) chromeBlockRows(lines []string) []bool {
 	inBlock := make([]bool, len(lines))
 	if tr.chromeBlock == nil {
@@ -301,11 +307,15 @@ func (tr toolRules) chromeBlockRows(lines []string) []bool {
 			i++
 			continue
 		}
+		if tr.chromeBlockEnd != nil && tr.chromeBlockContentStart != nil && tr.chromeBlockContentStart.MatchString(line) {
+			i = tr.chromeBlockBoundary(lines, i+1)
+			continue
+		}
 		matchText := line
 		// A heading wraps over up to four rows on the narrowest pane.
 		for j := i + 1; j < len(lines) && j <= i+3; j++ {
 			next := strings.TrimRight(lines[j], " \t")
-			if strings.TrimSpace(next) == "" {
+			if strings.TrimSpace(next) == "" || (tr.chromeBlockEnd != nil && tr.chromeBlockEnd.MatchString(next)) {
 				break
 			}
 			matchText += "\n" + next
@@ -314,7 +324,7 @@ func (tr toolRules) chromeBlockRows(lines []string) []bool {
 			i++
 			continue
 		}
-		end := tr.chromeBlockEnd(lines, i)
+		end := tr.chromeBlockEndIndex(lines, i)
 		for ; i < end; i++ {
 			inBlock[i] = true
 		}
@@ -322,7 +332,10 @@ func (tr toolRules) chromeBlockRows(lines []string) []bool {
 	return inBlock
 }
 
-func (tr toolRules) chromeBlockEnd(lines []string, i int) int {
+func (tr toolRules) chromeBlockEndIndex(lines []string, i int) int {
+	if tr.chromeBlockEnd != nil {
+		return tr.chromeBlockBoundary(lines, i+1)
+	}
 	for i < len(lines) {
 		line := strings.TrimRight(lines[i], " \t")
 		if strings.TrimSpace(line) == "" {
@@ -341,6 +354,15 @@ func (tr toolRules) chromeBlockEnd(lines []string, i int) int {
 				return i
 			}
 			i++
+		}
+	}
+	return i
+}
+
+func (tr toolRules) chromeBlockBoundary(lines []string, i int) int {
+	for ; i < len(lines); i++ {
+		if tr.chromeBlockEnd.MatchString(strings.TrimRight(lines[i], " \t")) || tr.echoDividerAt(lines[i:]) {
+			break
 		}
 	}
 	return i
