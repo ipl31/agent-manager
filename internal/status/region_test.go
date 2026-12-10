@@ -514,16 +514,16 @@ func TestLastMessageSkipsHermesEchoAndQueue(t *testing.T) {
 	for _, tc := range []struct {
 		name, pane, want string
 	}{
-		{"echo before reply", echo + busy, ""},
+		{"echo before reply", "✦ Tip: Use /help to see commands.\n\n" + echo + busy, ""},
 		{"queue acknowledgement", echo + queue + busy, ""},
 		{"queue dock", echo + queue + dock + busy, ""},
-		{"previous reply while queued", reply + "\n" + echo + queue + dock + busy, "Tea, good choice."},
+		{"new turn after a reply", reply + "\n" + echo + queue + dock + busy, ""},
 		{"reply after queue acknowledgement", echo + queue + "\n" + reply + idle, "Tea, good choice."},
 		{"reply immediately after echo", echo + reply + idle, "Tea, good choice."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if line, anchored, ok := engine.LastMessage("hermes", tc.pane); line != tc.want || anchored || !ok {
-				t.Errorf("LastMessage = %q anchored=%v ok=%v, want %q unanchored", line, anchored, ok, tc.want)
+			if line, anchored, ok := engine.LastMessage("hermes", tc.pane); line != tc.want || !anchored || !ok {
+				t.Errorf("LastMessage = %q anchored=%v ok=%v, want %q anchored", line, anchored, ok, tc.want)
 			}
 			const prompt = "Reply with exactly this sentence and nothing else:"
 			if got, ok := engine.LastUserEcho("hermes", tc.pane); got != prompt || !ok {
@@ -540,7 +540,7 @@ func TestLastMessageSkipsHermesEchoAndQueue(t *testing.T) {
 	for _, tc := range []struct {
 		name, pane, want string
 	}{
-		{"working", modernEcho + modernBusy, ""},
+		{"working", "✦ Tip: Use /help to see commands.\n\n" + modernEcho + modernBusy, ""},
 		{"queued", modernEcho + strings.TrimPrefix(queue, "\n") + strings.TrimPrefix(dock, "\n") + modernBusy, ""},
 		{"replied", modernEcho + queue + modernReply + modernIdle, "Tea, good choice."},
 		{"quoted chevron", modernEcho + rule + "☤ Hermes\n❯ Example command\n" + rule + modernIdle, "❯ Example command"},

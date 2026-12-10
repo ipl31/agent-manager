@@ -45,6 +45,7 @@ func TestHermesRowLines(t *testing.T) {
 	}{
 		{"prompt only", echo + busy, "", ""},
 		{"wrapped queue", echo + queue + busy, "", ""},
+		{"wrapped queue clipped at top", "what a terminal multiplexer is.\n\n" + busy, echo + queue + busy, ""},
 		{"reply visible", echo + queue + reply, "", answer},
 		{"prompt in history", reply, echo + queue + reply, answer},
 	} {

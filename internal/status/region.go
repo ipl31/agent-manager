@@ -43,12 +43,11 @@ func (e *Engine) RegionContent(tool, region string) string {
 // spinners and turn_end markers are stepped over, and a tool without a
 // marker yields its newest content line alone. An open question dialog
 // draws its question in place of a message, so the question is the quote.
-// anchored reports that the quote opens where its message does, on a
-// marker or a dialog's question — false means the quote is the newest
-// content line, which for a marker tool is the sign the message start
-// scrolled out of the captured text. ok is false when the tool has no
-// activity_cutoff to find the box with, or the cutoff is absent from the
-// pane.
+// A framed prompt bounds the reply to its own turn.
+// anchored reports that the quote has a message marker, a dialog question
+// or a framed prompt bounding its turn. A marker tool's unanchored quote
+// means the message start scrolled out of the captured text. ok is false
+// when the tool has no activity_cutoff or the cutoff is absent from the pane.
 func (e *Engine) LastMessage(tool, pane string) (line string, anchored, ok bool) {
 	tr, ok := e.tools[tool]
 	if !ok {
@@ -68,6 +67,12 @@ func (e *Engine) LastMessage(tool, pane string) (line string, anchored, ok bool)
 		return q, true, true
 	}
 	lines := strings.Split(region, "\n")
+	if tr.userEchoDivider != nil {
+		if i := tr.lastEchoIndex(lines); i >= 0 {
+			lines = lines[tr.echoEnd(lines, i):]
+			anchored = true
+		}
+	}
 	inBlock := tr.chromeBlockRows(lines)
 	if tr.dialogOpen(pane[len(region):]) {
 		if question := tr.dialogQuestion(lines, inBlock); question != "" {
@@ -86,10 +91,10 @@ func (e *Engine) LastMessage(tool, pane string) (line string, anchored, ok bool)
 		}
 	}
 	if lastContent == -1 {
-		return "", false, true
+		return "", anchored, true
 	}
 	if start == -1 {
-		return strings.TrimSpace(lines[lastContent]), false, true
+		return strings.TrimSpace(lines[lastContent]), anchored, true
 	}
 	// The message runs from its marker until the next structural line: a
 	// turn summary or a rule closes it, so a notice printed after the
@@ -284,10 +289,10 @@ func withoutScrollbar(plain string, scrollbar *regexp.Regexp) string {
 }
 
 // chromeBlockRows marks each chrome block up to its next blank row. Prompt
-// echoes also own continuations, bounded by indentation or a divider.
+// echoes also own deeper-indented continuation rows across blank paragraphs.
 func (tr toolRules) chromeBlockRows(lines []string) []bool {
 	inBlock := make([]bool, len(lines))
-	if tr.chromeBlock == nil && tr.userEchoDivider == nil {
+	if tr.chromeBlock == nil {
 		return inBlock
 	}
 	for i := 0; i < len(lines); {
@@ -305,7 +310,7 @@ func (tr toolRules) chromeBlockRows(lines []string) []bool {
 			}
 			matchText += "\n" + next
 		}
-		if !tr.framedEcho(lines, i) && (tr.chromeBlock == nil || !tr.chromeBlock.MatchString(matchText)) {
+		if !tr.chromeBlock.MatchString(matchText) {
 			i++
 			continue
 		}
@@ -317,19 +322,7 @@ func (tr toolRules) chromeBlockRows(lines []string) []bool {
 	return inBlock
 }
 
-func (tr toolRules) framedEcho(lines []string, i int) bool {
-	return tr.userEchoDivider != nil && tr.userEcho != nil && tr.userEcho.MatchString(lines[i]) &&
-		(i == 0 || tr.userEchoDivider.MatchString(strings.TrimRight(lines[i-1], " \t")))
-}
-
 func (tr toolRules) chromeBlockEnd(lines []string, i int) int {
-	if tr.framedEcho(lines, i) {
-		i++
-		for i < len(lines) && !tr.userEchoDivider.MatchString(strings.TrimRight(lines[i], " \t")) {
-			i++
-		}
-		return i
-	}
 	for i < len(lines) {
 		line := strings.TrimRight(lines[i], " \t")
 		if strings.TrimSpace(line) == "" {
