@@ -45,3 +45,53 @@ func TestCodexDirectoryRecoversAFullPathFromTheSwitchNotice(t *testing.T) {
 		t.Fatalf("directory after continuing a conversation in a worktree = %q, %v, want %q", got, found, dir)
 	}
 }
+
+func TestCodexDirectoryResolvesMixedWrapAgainstTheFilesystem(t *testing.T) {
+	root := filepath.ToSlash(t.TempDir())
+	dir := filepath.FromSlash(root + "/worktrees/second path")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	header := "  >_ OpenAI Codex (v0.173.0)\n     " + root + "/…path\n\n"
+	notice := "• Working directory changed to: " + root + "/\nworktrees/second\npath\n"
+	if got, _ := CodexDirectory(header + notice); got != dir {
+		t.Fatalf("mixed wrapped directory = %q, want %q", got, dir)
+	}
+	if err := os.Mkdir(filepath.FromSlash(root+"/worktrees/secondpath"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := CodexDirectory(header + notice); got != "" {
+		t.Fatalf("ambiguous wrapped directory = %q, want no guess", got)
+	}
+}
+
+func TestCodexDirectoryUsesTheAbsoluteNoticeForAPaneHome(t *testing.T) {
+	home := t.TempDir()
+	for _, subdir := range []string{"", "repo"} {
+		dir := filepath.Join(home, subdir)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		display := filepath.Join("~", subdir)
+		header := "  >_ OpenAI Codex (v0.173.0)\n     " + display + "\n\n"
+		if got, found := CodexDirectory(header); !found || got != "" {
+			t.Fatalf("directory from an abbreviated home alone = %q, %v", got, found)
+		}
+		if got, found := CodexDirectory(header + "• Working directory changed to: " + dir + "\n"); !found || got != dir {
+			t.Fatalf("directory from the pane's absolute notice = %q, %v, want %q", got, found, dir)
+		}
+	}
+}
+
+func TestCodexDirectoryReadsACompleteStatusCard(t *testing.T) {
+	dir := t.TempDir()
+	card := "\n/status\n\n  >_ OpenAI Codex (v0.173.0)\n\n" +
+		"  Model:               gpt-5.4\n  Directory:           " + dir + "\n  Permissions:         Workspace\n"
+	if got, found := CodexDirectory(card); found || got != "" {
+		t.Fatalf("directory from an incomplete card = %q, %v", got, found)
+	}
+	card += "  Session:             01a26529-7ea9-7c92-92ea-780b217e719a\n\n"
+	if got, found := CodexDirectory(card); !found || got != dir {
+		t.Fatalf("directory from the status card = %q, %v, want %q", got, found, dir)
+	}
+}

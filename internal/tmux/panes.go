@@ -8,6 +8,9 @@ import (
 	"strings"
 )
 
+// AllHistory requests every row the multiplexer still retains.
+const AllHistory = -1
+
 // CapturePane returns the visible pane content with ANSI escapes intact
 // (-e), so previews keep the session's real colors. Strip before regex use.
 func (d *Driver) CapturePane(id string) (string, error) {
@@ -24,12 +27,12 @@ func (d *Driver) CapturePaneContext(ctx context.Context, id string) (string, err
 // above the visible ones, for extractions whose anchor — a message
 // bullet, a prompt echo — can scroll off the visible screen.
 func (d *Driver) CapturePaneHistory(id string, lines int) (string, error) {
-	return d.run("capture-pane", "-p", "-e", "-S", "-"+strconv.Itoa(lines), "-t", PaneTarget(id))
+	return d.run(captureCommand(id, lines)...)
 }
 
 // CapturePaneHistoryContext is CapturePaneHistory bounded by ctx.
 func (d *Driver) CapturePaneHistoryContext(ctx context.Context, id string, lines int) (string, error) {
-	return d.runContext(ctx, "capture-pane", "-p", "-e", "-S", "-"+strconv.Itoa(lines), "-t", PaneTarget(id))
+	return d.runContext(ctx, captureCommand(id, lines)...)
 }
 
 // CapturePanes is CapturePane for every session in ids, in as few tmux
@@ -49,7 +52,9 @@ func (d *Driver) CapturePanesHistoryContext(ctx context.Context, ids []string, l
 // the visible ones.
 func captureCommand(id string, history int) []string {
 	args := []string{"capture-pane", "-p", "-e"}
-	if history > 0 {
+	if history == AllHistory {
+		args = append(args, "-S", "-")
+	} else if history > 0 {
 		args = append(args, "-S", "-"+strconv.Itoa(history))
 	}
 	return append(args, "-t", PaneTarget(id))

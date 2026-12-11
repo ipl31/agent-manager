@@ -593,7 +593,8 @@ func (s *Store) RestartAgent(id, agentSessionID string, launchedAt time.Time) er
 		`UPDATE sessions SET
 			retired_agent_session_id = CASE WHEN agent_session_id != '' THEN agent_session_id ELSE retired_agent_session_id END,
 			agent_session_id = ?,
-			agent_launched_at = ?
+			agent_launched_at = ?,
+			codex_directory = '', codex_directory_scope = '', codex_directory_observed_at = 0
 		 WHERE id = ?`, agentSessionID, encodeTime(launchedAt), id)
 	if err != nil {
 		return err
@@ -605,7 +606,8 @@ func (s *Store) RestartAgent(id, agentSessionID string, launchedAt time.Time) er
 // touching the conversation it is resuming.
 func (s *Store) SetAgentLaunchedAt(id string, launchedAt time.Time) error {
 	res, err := s.db.Exec(
-		`UPDATE sessions SET agent_launched_at = ? WHERE id = ?`,
+		`UPDATE sessions SET agent_launched_at = ?,
+			codex_directory = '', codex_directory_scope = '', codex_directory_observed_at = 0 WHERE id = ?`,
 		encodeTime(launchedAt), id)
 	if err != nil {
 		return err

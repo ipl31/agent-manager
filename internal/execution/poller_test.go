@@ -81,13 +81,23 @@ func TestPollerReportsCodexDirectoryWithoutMovingTheLaunch(t *testing.T) {
 	first, second := t.TempDir(), t.TempDir()
 	switchFile := filepath.Join(t.TempDir(), "switch")
 	heading := "printf '\\n  >_ OpenAI Codex (v0.159.2)\\n     %s\\n' "
-	command := heading + tmux.ShellQuote(first) + "; while [ ! -f " + tmux.ShellQuote(switchFile) + " ]; do sleep .1; done; " +
+	command := heading + tmux.ShellQuote(first) + "; seq 1 520; echo transcript-ready; while [ ! -f " + tmux.ShellQuote(switchFile) + " ]; do sleep .1; done; " +
 		heading + tmux.ShellQuote(second) + "; sleep 60"
 	if err := m.tmux.Create(sess.ID, sess.Cwd, command, nil, 180, 24); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.store.CreateSession(sess); err != nil {
 		t.Fatal(err)
+	}
+	startupDeadline := time.Now().Add(3 * time.Second)
+	for {
+		if screen, _ := m.tmux.CapturePane(sess.ID); strings.Contains(screen, "transcript-ready") {
+			break
+		}
+		if time.Now().After(startupDeadline) {
+			t.Fatal("pane did not finish printing the transcript")
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
 	for _, want := range []string{first, second} {
 		if want == second {

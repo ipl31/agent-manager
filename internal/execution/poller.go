@@ -386,12 +386,14 @@ func (p *Runner) step(ctx context.Context) Result {
 	// capture taken before it describes the pane as it was then.
 	readAhead := tmux.CapturesAsList
 	var captured, histories map[string]string
+	var capturedAt time.Time
 	var awaiting map[string]int
 	if readAhead {
 		var err error
 		if awaiting, err = p.store.QueuedCounts(); err != nil {
 			return Result{Err: err}
 		}
+		capturedAt = time.Now()
 		captured = p.tmux.CapturePanes(liveIDs)
 		histories = p.quoteHistories(ctx, sessions, captured)
 	}
@@ -494,14 +496,16 @@ func (p *Runner) step(ctx context.Context) Result {
 			// read as it is now, not as it was when the pass began.
 			fresh := !readAhead || len(sess.PendingInputs) > 0 || awaiting[sess.ID] > 0 || sess.AfterTurn != ""
 			pane, readable := captured[sess.ID]
+			paneCapturedAt := capturedAt
 			if fresh {
+				paneCapturedAt = time.Now()
 				current, err := p.tmux.CapturePane(sess.ID)
 				pane, readable = current, err == nil
 				delete(histories, sess.ID)
 			}
 			if readable {
 				geometry := panes[sess.ID]
-				geometry.Path = sessioncmd.LiveDirectory(ctx, p.tmux, p.engine, sess, geometry, stat.OK && agentAlive, pane)
+				geometry.Path = sessioncmd.LiveDirectory(ctx, p.store, p.tmux, p.engine, sess, geometry, stat.OK && agentAlive, pane, paneCapturedAt)
 				panes[sess.ID] = geometry
 				paneLastLines[sess.ID], panePrompts[sess.ID] = p.rowLines(ctx, sess, pane, geometry.Path, histories)
 				derived, err := p.derivePaneStatus(sess, pane, agentAlive, paneHashes)

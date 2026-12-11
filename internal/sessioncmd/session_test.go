@@ -40,7 +40,7 @@ func TestListFollowsLiveCodexAndFallsBackWhenItStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved := t.TempDir()
-	command := "printf '\\n  >_ OpenAI Codex (v0.159.2)\\n     %s\\n' " + tmux.ShellQuote(moved) + "; sleep 60"
+	command := "printf '\\n  >_ OpenAI Codex (v0.159.2)\\n     %s\\n' " + tmux.ShellQuote(moved) + "; seq 1 520; echo transcript-ready; sleep 60"
 	if err := h.driver.Create(sess.ID, sess.Cwd, command, nil, 180, 24); err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +68,26 @@ func TestListFollowsLiveCodexAndFallsBackWhenItStops(t *testing.T) {
 			}
 			time.Sleep(25 * time.Millisecond)
 		}
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if pane, _ := h.driver.CapturePane(sess.ID); strings.Contains(pane, "transcript-ready") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("pane did not finish printing the transcript")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if recent, err := h.driver.CapturePaneHistory(sess.ID, 300); err != nil || strings.Contains(recent, moved) {
+		t.Fatalf("the fixture must put the directory beyond the last 300 rows, capture error = %v", err)
+	}
+	requireDirectory(moved)
+	if err := h.driver.SendRaw("clear-history -t " + tmux.PaneTarget(sess.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if full, err := h.driver.CapturePaneHistory(sess.ID, tmux.AllHistory); err != nil || strings.Contains(full, moved) {
+		t.Fatalf("the directory must be absent from the cleared history, capture error = %v", err)
 	}
 	requireDirectory(moved)
 	snapshot, err := h.sessions.Snapshot("")
