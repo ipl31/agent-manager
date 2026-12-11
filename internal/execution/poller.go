@@ -500,7 +500,10 @@ func (p *Runner) step(ctx context.Context) Result {
 				delete(histories, sess.ID)
 			}
 			if readable {
-				paneLastLines[sess.ID], panePrompts[sess.ID] = p.rowLines(ctx, sess, pane, panes[sess.ID].Path, histories)
+				geometry := panes[sess.ID]
+				geometry.Path = sessioncmd.LiveDirectory(ctx, p.tmux, p.engine, sess, geometry, stat.OK && agentAlive, pane)
+				panes[sess.ID] = geometry
+				paneLastLines[sess.ID], panePrompts[sess.ID] = p.rowLines(ctx, sess, pane, geometry.Path, histories)
 				derived, err := p.derivePaneStatus(sess, pane, agentAlive, paneHashes)
 				if err != nil {
 					return Result{Err: err}

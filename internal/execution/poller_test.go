@@ -72,6 +72,59 @@ func TestPollerAppliesPendingReviewRepo(t *testing.T) {
 	}
 }
 
+func TestPollerReportsCodexDirectoryWithoutMovingTheLaunch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture uses a POSIX shell")
+	}
+	m := buildModel(t)
+	sess := store.Session{ID: "codexdir", Name: "codex directory", Tool: "codex", Cwd: t.TempDir()}
+	first, second := t.TempDir(), t.TempDir()
+	switchFile := filepath.Join(t.TempDir(), "switch")
+	heading := "printf '\\n  >_ OpenAI Codex (v0.159.2)\\n     %s\\n' "
+	command := heading + tmux.ShellQuote(first) + "; while [ ! -f " + tmux.ShellQuote(switchFile) + " ]; do sleep .1; done; " +
+		heading + tmux.ShellQuote(second) + "; sleep 60"
+	if err := m.tmux.Create(sess.ID, sess.Cwd, command, nil, 180, 24); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.store.CreateSession(sess); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{first, second} {
+		if want == second {
+			if err := os.WriteFile(switchFile, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			result := m.poller.Step()
+			if result.Err != nil {
+				t.Fatal(result.Err)
+			}
+			if got := result.Snapshot.Panes[sess.ID].Path; got == want {
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatalf("polled path = %q, want %q", got, want)
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
+	stored, err := m.store.Get(sess.ID)
+	if err != nil || stored.Cwd != sess.Cwd {
+		t.Fatalf("stored launch directory = %q, %v, want %q", stored.Cwd, err, sess.Cwd)
+	}
+	if err := m.tmux.Kill(sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	result := m.poller.Step()
+	if result.Err != nil {
+		t.Fatal(result.Err)
+	}
+	if _, present := result.Snapshot.Panes[sess.ID]; present {
+		t.Fatal("stopped session still reports a live directory")
+	}
+}
+
 func TestPollerAppliesPendingReviewBase(t *testing.T) {
 	p, sess := newTestPollerWithSession(t)
 	path := p.hooks.ReviewBaseFile(sess.ID)

@@ -30,6 +30,61 @@ type sessionHarness struct {
 	caller    store.Session
 }
 
+func TestListFollowsLiveCodexAndFallsBackWhenItStops(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("fixture uses a POSIX shell")
+	}
+	h := newSessionHarness(t)
+	sess := store.Session{ID: "codexdir", Name: "codex directory", Tool: "codex", Cwd: h.caller.Cwd}
+	if err := h.store.CreateSession(sess); err != nil {
+		t.Fatal(err)
+	}
+	moved := t.TempDir()
+	command := "printf '\\n  >_ OpenAI Codex (v0.159.2)\\n     %s\\n' " + tmux.ShellQuote(moved) + "; sleep 60"
+	if err := h.driver.Create(sess.ID, sess.Cwd, command, nil, 180, 24); err != nil {
+		t.Fatal(err)
+	}
+	requireDirectory := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			rows, err := h.sessions.List("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range rows {
+				if row.ID != sess.ID {
+					continue
+				}
+				if row.Directory == want {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("listed directory = %q, want %q", row.Directory, want)
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("session missing from list")
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
+	requireDirectory(moved)
+	snapshot, err := h.sessions.Snapshot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range snapshot.Sessions {
+		if row.ID == sess.ID && row.Directory != moved {
+			t.Fatalf("snapshot directory = %q, want %q", row.Directory, moved)
+		}
+	}
+	if err := h.driver.Kill(sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	requireDirectory(sess.Cwd)
+}
+
 // sessionConfig gives the harness one agent CLI whose command echoes the
 // prompt it launched with, so a spawn's own pane proves the prompt reached
 // it, plus a shell block the agent tools must refuse.

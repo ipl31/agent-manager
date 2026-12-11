@@ -105,6 +105,13 @@ func (r *runtime) currentPath(sess store.Session, running bool) string {
 	if !running {
 		return ""
 	}
+	if sess.Tool == "codex" {
+		panes, err := r.driver.Panes()
+		if err == nil {
+			r.resolveDirectories([]store.Session{sess}, panes)
+			return panes[sess.ID].Path
+		}
+	}
 	path, _ := r.driver.PaneCurrentPath(sess.ID)
 	return path
 }
@@ -144,6 +151,7 @@ func (s *Sessions) List(sessionID string) ([]Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	runtime.resolveDirectories(stored, panes)
 	sessions := make([]Session, 0)
 	for _, sess := range stored {
 		if runtime.cfg.Tools[sess.Tool].Shell {

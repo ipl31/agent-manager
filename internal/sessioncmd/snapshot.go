@@ -41,6 +41,7 @@ func (s *Sessions) Snapshot(sessionID string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	runtime.resolveDirectories(stored, panes)
 	awake, err := runtime.managerAwake(time.Now())
 	if err != nil {
 		return Snapshot{}, err
