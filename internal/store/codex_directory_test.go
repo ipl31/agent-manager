@@ -14,14 +14,14 @@ func TestCodexDirectoryBelongsToTheLatestObservationOfItsLaunch(t *testing.T) {
 	}
 	remember := func(sess Session, dir string, when time.Time) {
 		t.Helper()
-		if err := st.RememberCodexDirectory(sess, "own-socket", 12, dir, when); err != nil {
+		if err := st.RememberCodexWorkspace(sess, "own-socket", 12, CodexWorkspace{Directory: dir}, when); err != nil {
 			t.Fatal(err)
 		}
 	}
 	assertDirectory := func(sess Session, socket string, pid int, want string) {
 		t.Helper()
-		if got, err := st.CodexDirectory(sess, socket, pid); err != nil || got != want {
-			t.Fatalf("remembered directory = %q, %v, want %q", got, err, want)
+		if got, err := st.CodexWorkspace(sess, socket, pid); err != nil || got.Directory != want {
+			t.Fatalf("remembered directory = %q, %v, want %q", got.Directory, err, want)
 		}
 	}
 	remember(sess, "/new", now.Add(time.Second))

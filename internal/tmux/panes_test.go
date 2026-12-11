@@ -11,9 +11,12 @@ import (
 
 func TestParsePanesKeepsPathSpacesButNotLineEndings(t *testing.T) {
 	for _, eol := range []string{"\n", "\r\n"} {
-		out := "am_live 0 123 80 24 1 0 /dev/tty /work dir " + eol +
-			"am_empty 0 124 80 24 1 0 /dev/tty " + eol
+		out := "am_live 0 123 80 24 1 0 /dev/tty 52 /work dir " + eol +
+			"am_empty 0 124 80 24 1 0 /dev/tty 0 " + eol
 		panes := parsePanes(out)
+		if got := panes["live"].HistoryRows; got != 52 {
+			t.Errorf("history rows = %d, want 52", got)
+		}
 		for id, want := range map[string]string{"live": "/work dir ", "empty": ""} {
 			if pane, ok := panes[id]; !ok || pane.Path != want {
 				t.Errorf("ending %q, pane %q: present=%v path=%q, want %q", eol, id, ok, pane.Path, want)

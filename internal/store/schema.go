@@ -168,6 +168,9 @@ CREATE TABLE IF NOT EXISTS settings (
 		`ALTER TABLE sessions ADD COLUMN codex_directory TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sessions ADD COLUMN codex_directory_scope TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sessions ADD COLUMN codex_directory_observed_at INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE sessions ADD COLUMN codex_directory_home TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE sessions ADD COLUMN codex_directory_frame TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE sessions ADD COLUMN codex_directory_history_rows INTEGER NOT NULL DEFAULT 0`,
 	}
 	for _, migration := range migrations {
 		if _, err := s.db.Exec(migration); err != nil {

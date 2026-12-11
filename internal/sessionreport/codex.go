@@ -16,53 +16,91 @@ const (
 	codexMoved  = "• Working directory changed to:"
 )
 
-// CodexDirectory reads the current workspace from a plain Codex pane.
-// The second result says whether the pane supersedes older directory evidence.
-func CodexDirectory(screen string) (string, bool) {
+// CodexDirectory reads the workspace from a plain Codex pane. A home
+// learned from an absolute switch notice belongs to this pane's launch.
+func CodexDirectory(screen, previous, home string) (directory, paneHome string, observed bool) {
 	lines := strings.Split(screen, "\n")
+	var notice string
 	for i := len(lines) - 1; i >= 0; i-- {
 		if strings.HasPrefix(lines[i], tmux.AgentExitNoticePrefix) {
-			return "", true
+			return "", "", true
 		}
-		// A switch that carries conversation history displays its lineage
-		// instead of a startup header.
-		if strings.HasPrefix(lines[i], codexFork) {
-			if path, moved := codexSwitchDirectory(lines[i+1:], "", ""); moved {
-				return path, true
+		if notice == "" {
+			if candidate := codexSwitchNotice(lines[i:]); candidate != "" {
+				notice = candidate
+				if path := unwrapCodexPath(notice, ""); path != "" && codexFooterHasDirectory(lines[i+1:], path) {
+					return path, home, true
+				}
 			}
+		}
+		// Continuing a conversation in another worktree shows its lineage
+		// instead of a startup header.
+		if strings.HasPrefix(lines[i], codexFork) && notice != "" {
+			return unwrapCodexPath(notice, ""), home, true
 		}
 		if i+1 == len(lines) || !strings.HasPrefix(lines[i], codexBanner) {
 			continue
 		}
 		display, ok := strings.CutPrefix(lines[i+1], codexPath)
 		if !ok {
-			// Codex can redraw the transcript in the alternate screen, where
-			// tmux has no scrollback. A complete /status card is also evidence.
 			if lines[i+1] == "" {
 				if path := codexStatusDirectory(lines[i+2:]); path != "" {
-					return path, true
+					return path, home, true
 				}
 			}
 			continue
 		}
 		display = filepath.ToSlash(display)
-		prefix, suffix, truncated := strings.Cut(display, "…")
-		// A pane may launch under a different HOME. Only the switch notice
-		// can turn a home-relative banner into an absolute path.
+		truncated := strings.ContainsRune(display, '…')
 		if display == "~" || strings.HasPrefix(display, "~/") {
-			if !truncated {
-				suffix = display[1:]
+			if truncated {
+				return unwrapCodexPath(notice, display), home, true
 			}
-			path, _ := codexSwitchDirectory(lines[i+2:], "", suffix)
-			return path, true
+			relative := display[1:]
+			if path := unwrapCodexPath(notice, display); path != "" {
+				paneHome := strings.TrimSuffix(filepath.ToSlash(path), relative)
+				if paneHome == "" || paneHome == filepath.VolumeName(paneHome) {
+					paneHome += "/"
+				}
+				return path, filepath.FromSlash(paneHome), true
+			}
+			if home != "" {
+				return existingDirectory(filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(relative, "/")))), home, true
+			}
+			if relative != "" && strings.HasSuffix(filepath.ToSlash(previous), relative) {
+				return existingDirectory(previous), home, true
+			}
+			return "", home, true
 		}
 		if !truncated {
-			return existingDirectory(filepath.FromSlash(display)), true
+			return existingDirectory(filepath.FromSlash(display)), home, true
 		}
-		path, _ := codexSwitchDirectory(lines[i+2:], prefix, suffix)
-		return path, true
+		return unwrapCodexPath(notice, display), home, true
 	}
-	return "", false
+	return "", home, false
+}
+
+// A notice can outlive its header in the alternate screen. The workspace
+// in the current composer's status line corroborates it without treating
+// an arbitrary path printed by the agent as a directory change.
+func codexFooterHasDirectory(lines []string, path string) bool {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if !strings.HasPrefix(lines[i], "›") {
+			continue
+		}
+		for _, line := range lines[i+1:] {
+			if !strings.HasPrefix(line, "  ") {
+				continue
+			}
+			for _, field := range strings.Split(strings.TrimSpace(line), " · ") {
+				if filepath.IsAbs(field) && filepath.Clean(field) == filepath.Clean(path) {
+					return true
+				}
+			}
+		}
+		break
+	}
+	return false
 }
 
 func codexStatusDirectory(lines []string) string {
@@ -86,39 +124,52 @@ func codexStatusDirectory(lines []string) string {
 			}
 		}
 		if id, ok := strings.CutPrefix(line, "  Session:"); ok && strings.TrimSpace(id) != "" {
-			return unwrapCodexPath(directory, "", "")
+			return unwrapCodexPath(directory, "")
 		}
 	}
 	return ""
 }
 
-func codexSwitchDirectory(lines []string, prefix, suffix string) (string, bool) {
-	for i := len(lines) - 1; i >= 0; i-- {
-		line, ok := strings.CutPrefix(lines[i], codexMoved)
-		if !ok {
-			continue
-		}
-		end := i + 1
-		for end < len(lines) && lines[end] != "" {
-			end++
-		}
-		notice := strings.TrimPrefix(line, " ")
-		if end > i+1 {
-			notice += "\n" + strings.Join(lines[i+1:end], "\n")
-		}
-		notice = strings.TrimPrefix(notice, "\n")
-		return unwrapCodexPath(notice, prefix, suffix), true
+func codexSwitchNotice(lines []string) string {
+	if !strings.HasPrefix(lines[0], "• ") {
+		return ""
 	}
-	return "", false
+	label := codexMoved
+	for i, line := range lines {
+		line = strings.TrimLeft(line, " ")
+		if path, ok := strings.CutPrefix(line, label); ok {
+			end := i + 1
+			for end < len(lines) && lines[end] != "" && !strings.HasPrefix(lines[end], "›") {
+				end++
+			}
+			path = strings.TrimPrefix(path, " ")
+			if end > i+1 {
+				path += "\n" + strings.Join(lines[i+1:end], "\n")
+			}
+			return strings.TrimPrefix(path, "\n")
+		}
+		if line == "" || !strings.HasPrefix(label, line) {
+			break
+		}
+		label = strings.TrimPrefix(label[len(line):], " ")
+	}
+	return ""
 }
 
 // A wrap can split a path component mid-word or consume spaces between
 // words. Match uncertain components against the entries in their parent,
 // and only adopt a path if it is the sole match for the notice and banner.
-func unwrapCodexPath(notice, prefix, suffix string) string {
+func unwrapCodexPath(notice, display string) string {
+	pattern := strings.ReplaceAll(regexp.QuoteMeta(display), "…", ".*")
+	if strings.HasPrefix(display, "~") {
+		pattern = ".*" + pattern[1:]
+	}
+	banner, err := regexp.Compile("^" + pattern + "$")
+	if err != nil {
+		return ""
+	}
 	matchesBanner := func(path string) bool {
-		path = filepath.ToSlash(path)
-		return strings.HasPrefix(path, prefix) && strings.HasSuffix(path, suffix)
+		return display == "" || banner.MatchString(filepath.ToSlash(path))
 	}
 	if !strings.Contains(notice, "\n") {
 		if matchesBanner(notice) {
@@ -140,7 +191,10 @@ func unwrapCodexPath(notice, prefix, suffix string) string {
 			}
 			continue
 		}
-		pattern := regexp.MustCompile("^" + strings.ReplaceAll(regexp.QuoteMeta(component), "\n", " *") + "$")
+		pattern, err := regexp.Compile("^" + strings.ReplaceAll(regexp.QuoteMeta(component), "\n", " *") + "$")
+		if err != nil {
+			return ""
+		}
 		var next []string
 		for _, parent := range parents {
 			entries, _ := os.ReadDir(parent)

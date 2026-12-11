@@ -34,6 +34,18 @@ func TestListFollowsLiveCodexAndFallsBackWhenItStops(t *testing.T) {
 	if goruntime.GOOS == "windows" {
 		t.Skip("fixture uses a POSIX shell")
 	}
+	binary, err := exec.LookPath(tmux.Binary)
+	if err != nil {
+		t.Skip("tmux is not installed")
+	}
+	bindir := t.TempDir()
+	trace := filepath.Join(bindir, "tmux-args")
+	wrapper := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + tmux.ShellQuote(trace) +
+		"\nexec " + tmux.ShellQuote(binary) + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bindir, tmux.Binary), []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bindir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	h := newSessionHarness(t)
 	sess := store.Session{ID: "codexdir", Name: "codex directory", Tool: "codex", Cwd: h.caller.Cwd}
 	if err := h.store.CreateSession(sess); err != nil {
@@ -83,6 +95,20 @@ func TestListFollowsLiveCodexAndFallsBackWhenItStops(t *testing.T) {
 		t.Fatalf("the fixture must put the directory beyond the last 300 rows, capture error = %v", err)
 	}
 	requireDirectory(moved)
+	if err := os.WriteFile(trace, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	requireDirectory(moved)
+	if _, err := h.sessions.Snapshot(""); err != nil {
+		t.Fatal(err)
+	}
+	args, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(args), "capture-pane -p -e -S") {
+		t.Fatalf("unchanged viewport caused a scrollback capture:\n%s", args)
+	}
 	if err := h.driver.SendRaw("clear-history -t " + tmux.PaneTarget(sess.ID)); err != nil {
 		t.Fatal(err)
 	}

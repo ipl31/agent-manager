@@ -174,11 +174,12 @@ func (d *Driver) PaneCurrentPath(id string) (string, error) {
 // the window itself, leaving its own pane a fraction of the geometry the
 // manager pinned.
 type Pane struct {
-	PID       int
-	Width     int
-	Height    int
-	Panes     int
-	AltScreen bool
+	PID         int
+	Width       int
+	Height      int
+	Panes       int
+	AltScreen   bool
+	HistoryRows int
 	// TTY is the pane's tty device ("/dev/pts/3"), which omp keys the
 	// session it runs by.
 	TTY  string
@@ -194,7 +195,7 @@ type Pane struct {
 // first pane 0 of a session is the one in its first window, since panes
 // list in window order.
 func (d *Driver) Panes() (map[string]Pane, error) {
-	out, err := d.command("list-panes", "-a", "-F", "#{session_name} #{pane_index} #{pane_pid} #{pane_width} #{pane_height} #{window_panes} #{alternate_on} #{pane_tty} #{pane_current_path}").CombinedOutput()
+	out, err := d.command("list-panes", "-a", "-F", "#{session_name} #{pane_index} #{pane_pid} #{pane_width} #{pane_height} #{window_panes} #{alternate_on} #{pane_tty} #{history_size} #{pane_current_path}").CombinedOutput()
 	if err != nil {
 		// A server with no session in it, as the startup list-keys leaves
 		// for a moment, answers "no current target".
@@ -219,11 +220,12 @@ func parsePanes(out string) map[string]Pane {
 		if _, taken := panes[id]; taken {
 			continue
 		}
-		fields := strings.SplitN(geometry, " ", 8)
-		if len(fields) < 8 {
+		fields := strings.SplitN(geometry, " ", 9)
+		if len(fields) < 9 {
 			continue
 		}
-		pane := Pane{TTY: fields[6], Path: strings.TrimSuffix(fields[7], "\r")}
+		pane := Pane{TTY: fields[6], Path: strings.TrimSuffix(fields[8], "\r")}
+		pane.HistoryRows, _ = strconv.Atoi(fields[7])
 		var index, altScreen int
 		if _, err := fmt.Sscanf(geometry, "%d %d %d %d %d %d", &index, &pane.PID, &pane.Width, &pane.Height, &pane.Panes, &altScreen); err == nil && index == 0 {
 			pane.AltScreen = altScreen == 1
