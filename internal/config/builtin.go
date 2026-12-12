@@ -517,8 +517,9 @@ activity_cutoff = "(?ms)\\A.*^(?:─+[ \\t]+[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏][ \\
 chrome_line = "^[ \\t]*─{8,}[ \\t]*$"
 rules = [
   { state = "idle", pattern = "(?ms)^[ \\t]*Resumed session[ \\t]*\\n[ \\t]*\\n─{8,}[ \\t]*\\n(?:[ \\t]*\\n)*─{8,}[ \\t]*(?:\\n[^\\n]*){2,5}[ \\t]*(?:\\n[ \\t]*)*\\z" },
-  # The startup trust picker takes the whole pane; /trust keeps the footer.
-  { state = "waiting", pattern = "(?ms)^[ \\t]*(?:Project trust|Trust project folder\\?)[ \\t]*\\n.*\\n[ \\t]*↑↓ navigate  enter (?:save|select)  [^\\n]+ cancel[ \\t]*\\n[ \\t]*\\n─{8,}[ \\t]*(?:\\n[^\\n]+){0,2}(?:\\n[ \\t]*)*\\z" },
+  # The trust picker has a selected option above its bottom border.
+  # Its key hints wrap and follow user bindings; /trust keeps the footer.
+  { state = "waiting", pattern = "(?m)^[ \\t]*(?:Project trust|Trust project folder\\?)[ \\t]*\\n(?:(?:[^─\\n][^\\n]*)?\\n)*[ \\t]*→[ \\t]+(?:✓[ \\t]+)?(?:Trust|Do not trust|Keep it untrusted)\\b[^\\n]*\\n(?:(?:[^─\\n][^\\n]*)?\\n)*─{8,}[ \\t]*(?:\\n[^─\\n][^\\n]*){0,2}(?:\\n[ \\t]*)*\\z" },
   { state = "errored", pattern = "(?ms)^[ \\t]*Error:[^\\n]*(?:\\n[ \\t]+[^ \\t\\n][^\\n]*){0,8}\\n[ \\t]*\\n─{8,}[ \\t]*\\n(?:[ \\t]*\\n)*─{8,}[ \\t]*(?:\\n[^\\n]*){2,5}[ \\t]*(?:\\n[ \\t]*)*\\z" },
   { state = "errored", pattern = "(?ms)^[ \\t]*[^\\n]*rate limit reached[^\\n]*\\n[ \\t]*\\n─{8,}[ \\t]*\\n(?:[ \\t]*\\n)*─{8,}[ \\t]*(?:\\n[^\\n]*){2,5}[ \\t]*(?:\\n[ \\t]*)*\\z" },
   { state = "waiting", accepts_reply = true, pattern = "(?ms)\\?[ \\t]*\\n[ \\t]*\\n─{8,}[ \\t]*\\n(?:[ \\t]*\\n)*─{8,}[ \\t]*(?:\\n[^\\n]*){2,5}[ \\t]*(?:\\n[ \\t]*)*\\z" },
