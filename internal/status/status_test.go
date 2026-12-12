@@ -583,6 +583,24 @@ func TestPiPanes(t *testing.T) {
 	trust := "──────────────────────────────\n\nProject trust\n~/dev/project\n\nSaved decision: none\nCurrent session: untrusted\n\n→ Trust this project\n  Keep it untrusted\n\n↑↓ navigate  enter save  esc cancel\n\n──────────────────────────────"
 	startupTrust := "Trust project folder?\n ~/dev/project\n\n → Trust\n   Do not trust\n\n ↑↓ navigate  enter select  escape/ctrl+c cancel\n\n──────────────────────────────"
 	narrowTrust := "────────────────────────────────\n\n Project trust\n ~/dev/project\n\n Saved decision: none\n Current session: trusted\n\n →   Trust\n     Trust parent folder\n     Do not trust\n\n ↑↓ navigate  ctrl+y save\n escape/ctrl+c cancel\n\n────────────────────────────────\n~/dev/project\n0.0%/0 (auto)            unknown"
+	trustWithStatus := `───────────────────────────────────────────────────────────────────────────
+
+ Project trust
+ ~/dev/project
+
+ Saved decision: none
+ Current session: trusted
+
+ →   Trust
+     Trust parent folder (~/dev)
+     Do not trust
+
+ ↑↓ navigate  enter save  escape/ctrl+c cancel
+
+───────────────────────────────────────────────────────────────────────────
+~/dev/project
+0.0%/33k (auto)                                               fixture-model
+Ready`
 	cases := []struct {
 		name string
 		pane string
@@ -598,9 +616,11 @@ func TestPiPanes(t *testing.T) {
 		{"project trust", trust, Waiting},
 		{"startup project trust", startupTrust + "\n\n", Waiting},
 		{"project trust with footer", "Which option do you prefer?\n\n" + trust + "\n~/dev/project\nfixture-model", Waiting},
+		{"project trust with extension status", trustWithStatus, Waiting},
 		{"narrow project trust", narrowTrust, Waiting},
 		{"historical project trust", "Project trust\n\nTrust accepted.\n\nImplementation complete." + editor, Finished},
 		{"historical project trust selector", narrowTrust + "\n\nImplementation complete." + editor, Finished},
+		{"historical project trust with extension status", trustWithStatus + editor + "\nReady", Finished},
 		{"historical spinner", "⠋ Working on the request\n\nImplementation complete." + editor, Finished},
 		{"historical spinner frame", "⠋ Working on the request" + editor + "\n\nImplementation complete." + editor, Finished},
 		{"final question", "Which option do you prefer?" + editor, Waiting},
@@ -645,7 +665,8 @@ func TestPiPanes(t *testing.T) {
 			switch {
 			case tc.want == Working:
 				hold = Working
-			case tc.name == "project trust", tc.name == "startup project trust", tc.name == "project trust with footer", tc.name == "narrow project trust":
+			case tc.name == "project trust", tc.name == "startup project trust", tc.name == "project trust with footer",
+				tc.name == "narrow project trust", tc.name == "project trust with extension status":
 				hold = Waiting
 			}
 			if got := engine.TypingHold("pi", tc.pane); got != hold {
