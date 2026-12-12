@@ -581,6 +581,7 @@ func TestPiPanes(t *testing.T) {
 	engine := defaultEngine(t)
 	editor := "\n\n──────────────────────────────\n\n──────────────────────────────\n~/dev/project (main)\nanthropic/claude-sonnet-4"
 	trust := "──────────────────────────────\n\nProject trust\n~/dev/project\n\nSaved decision: none\nCurrent session: untrusted\n\n→ Trust this project\n  Keep it untrusted\n\n↑↓ navigate  enter save  esc cancel\n\n──────────────────────────────"
+	startupTrust := "Trust project folder?\n ~/dev/project\n\n → Trust\n   Do not trust\n\n ↑↓ navigate  enter select  escape/ctrl+c cancel\n\n──────────────────────────────"
 	cases := []struct {
 		name string
 		pane string
@@ -594,6 +595,8 @@ func TestPiPanes(t *testing.T) {
 		{"active turn with trailing blanks", "⠋ Working on the request" + editor + "\n\n", Working},
 		{"shell command", "⠙ Running command" + editor, Working},
 		{"project trust", trust, Waiting},
+		{"startup project trust", startupTrust + "\n\n", Waiting},
+		{"project trust with footer", "Which option do you prefer?\n\n" + trust + "\n~/dev/project\nfixture-model", Waiting},
 		{"historical project trust", "Project trust\n\nTrust accepted.\n\nImplementation complete." + editor, Finished},
 		{"historical spinner", "⠋ Working on the request\n\nImplementation complete." + editor, Finished},
 		{"historical spinner frame", "⠋ Working on the request" + editor + "\n\nImplementation complete." + editor, Finished},
@@ -639,7 +642,7 @@ func TestPiPanes(t *testing.T) {
 			switch {
 			case tc.want == Working:
 				hold = Working
-			case tc.name == "project trust":
+			case tc.name == "project trust", tc.name == "startup project trust", tc.name == "project trust with footer":
 				hold = Waiting
 			}
 			if got := engine.TypingHold("pi", tc.pane); got != hold {

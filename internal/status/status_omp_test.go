@@ -67,6 +67,25 @@ func TestOmpQuestionDoesNotMaskWorkingBand(t *testing.T) {
 	}
 }
 
+func TestOmpApprovalAboveComposer(t *testing.T) {
+	engine := defaultEngine(t)
+	pane := " Which file should I edit?\n\n" +
+		"╭─ Allow tool: bash ──────────────────────────────────────────────────────╮\n" +
+		"│ Command: echo approve-fixture                                          │\n" +
+		"│ ❯ Approve                                                               │\n" +
+		"│   Deny                                                                  │\n" +
+		"├─────────────────────────────────────────────────────────────────────────┤\n" +
+		"│ ↑/↓ choose · ⏎ select · Ctrl+⏎/Ctrl+Q approve · ⎋ deny · Ctrl+O detail… │\n" +
+		"╰─────────────────────────────────────────────────────────────────────────╯\n" +
+		" ⠧ 6s > ◒ fixture-model > 📁 ~/project ▶──╎─┃──33K─\n╰─"
+	if got, matched := engine.Match("omp", pane); got != Waiting || !matched {
+		t.Fatalf("Match = %q, %t want %q, true", got, matched, Waiting)
+	}
+	if got := engine.TypingHold("omp", pane); got != Waiting {
+		t.Fatalf("TypingHold = %q want %q", got, Waiting)
+	}
+}
+
 // omp 18.4.2 fixtures are captures of the same flows on 18.4.2, which
 // draws its key hints as glyphs (⏎, ⎋, ↑/↓) where 18.2.11 spelled them
 // out: the splash, the setup wizard and the tool approval footer.

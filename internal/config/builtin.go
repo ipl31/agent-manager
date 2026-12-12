@@ -517,7 +517,8 @@ activity_cutoff = "(?ms)\\A.*^(?:─+[ \\t]+[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏][ \\
 chrome_line = "^[ \\t]*─{8,}[ \\t]*$"
 rules = [
   { state = "idle", pattern = "(?ms)^[ \\t]*Resumed session[ \\t]*\\n[ \\t]*\\n─{8,}[ \\t]*\\n(?:[ \\t]*\\n)*─{8,}[ \\t]*(?:\\n[^\\n]*){2,5}[ \\t]*(?:\\n[ \\t]*)*\\z" },
-  { state = "waiting", pattern = "(?ms)^[ \\t]*Project trust[ \\t]*\\n.*\\n─{8,}[ \\t]*(?:\\n[ \\t]*)*\\z" },
+  # The startup trust picker takes the whole pane; /trust keeps the footer.
+  { state = "waiting", pattern = "(?ms)^[ \\t]*(?:Project trust|Trust project folder\\?)[ \\t]*\\n.*\\n[ \\t]*↑↓ navigate  enter (?:save|select)  [^\\n]+ cancel[ \\t]*\\n[ \\t]*\\n─{8,}[ \\t]*(?:\\n[^\\n]+){0,2}(?:\\n[ \\t]*)*\\z" },
   { state = "errored", pattern = "(?ms)^[ \\t]*Error:[^\\n]*(?:\\n[ \\t]+[^ \\t\\n][^\\n]*){0,8}\\n[ \\t]*\\n─{8,}[ \\t]*\\n(?:[ \\t]*\\n)*─{8,}[ \\t]*(?:\\n[^\\n]*){2,5}[ \\t]*(?:\\n[ \\t]*)*\\z" },
   { state = "errored", pattern = "(?ms)^[ \\t]*[^\\n]*rate limit reached[^\\n]*\\n[ \\t]*\\n─{8,}[ \\t]*\\n(?:[ \\t]*\\n)*─{8,}[ \\t]*(?:\\n[^\\n]*){2,5}[ \\t]*(?:\\n[ \\t]*)*\\z" },
   { state = "waiting", accepts_reply = true, pattern = "(?ms)\\?[ \\t]*\\n[ \\t]*\\n─{8,}[ \\t]*\\n(?:[ \\t]*\\n)*─{8,}[ \\t]*(?:\\n[^\\n]*){2,5}[ \\t]*(?:\\n[ \\t]*)*\\z" },
@@ -558,6 +559,8 @@ chrome_line = "^[ \\t]*─{8,}[ \\t]*$|^ [^ \\n](?: \\d+[smh])? [^\\n]*─{4,}[^
 rules = [
   # tool approval and ask dialogs replace the composer
   { state = "waiting", pattern = "(?m)^│ \\S+ navigate  \\S+ select  \\S+ cancel[ \\t]*│$" },
+  # An approval can also sit above a live composer. The key hint can clip.
+  { state = "waiting", pattern = "(?m)^╭─ Allow tool:[^\\n]*\\n(?:[│├][^\\n]*\\n)*│ ↑/↓ choose · ⏎ select[^\\n]*\\n╰─[^\\n]*\\n [^ \\n][^\\n]*\\n╰─(?:[ \\t][^\\n]*)?(?:\\n(?:[ \\t][^\\n]*)?)*\\z" },
   # first-run splash and setup wizard
   { state = "waiting", pattern = "(?m)press \\S+ to skip|\\S+ confirm · \\S+ skip · \\S+ exit setup" },
   # a reply that ends in a question waits on the user; while a turn runs
