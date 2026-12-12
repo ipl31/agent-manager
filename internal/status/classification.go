@@ -11,12 +11,11 @@ import (
 // it is not read as a message: Working while the tool is mid-turn or has not
 // drawn its input line, and Waiting while its own rules see a dialog, which
 // typed text would answer rather than be read by. An empty string means the
-// pane rests at a prompt that reads what it is handed, which includes a
-// question the agent left on screen: that trips no rule. Only those two rule
-// states hold, since a tool whose rules also classify resting frames (pi
-// marks a resumed session idle) would otherwise never take anything again.
+// pane rests at a prompt that accepts input, including when a rule recognizes
+// a question the agent left on screen for the user to answer there.
 func (e *Engine) TypingHold(tool, pane string) string {
-	state, matched := e.RuleMatch(tool, pane)
+	tr := e.tools[tool]
+	state, matched := tr.matchRules(tr.matchScope(pane), true)
 	// A dialog may replace the input line entirely. Its specific waiting
 	// signal is more useful than the generic missing-input working hold.
 	if matched && state == Waiting {
@@ -26,20 +25,17 @@ func (e *Engine) TypingHold(tool, pane string) string {
 		return Working
 	}
 	if !matched {
-		if e.tools[tool].footerBusy(pane) {
+		if tr.footerBusy(pane) {
 			return Working
 		}
 		return ""
 	}
-	if state != Working && state != Waiting {
-		return ""
-	}
 	// A turn that died leaves its working marker behind; Match reads that
 	// pane as errored, and the resting prompt below it takes text again.
-	if state == Working && e.tools[tool].turnDied(pane) {
-		return ""
+	if state == Working && !tr.turnDied(pane) {
+		return Working
 	}
-	return state
+	return ""
 }
 
 // isBusy reports whether the newest turn is still running work that
@@ -223,7 +219,7 @@ func (tr toolRules) hasWaitingFooter(cutoffTail string) bool {
 		return false
 	}
 	for _, r := range tr.rules {
-		if r.state == Waiting && r.re.MatchString(footer) {
+		if r.state == Waiting && !r.acceptsReply && r.re.MatchString(footer) {
 			return true
 		}
 	}

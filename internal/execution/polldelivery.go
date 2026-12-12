@@ -146,11 +146,10 @@ func inboxDeliverable(derived string) bool {
 // maybeDeliverInbox types one queued message into a session that is at
 // rest. The activity region alone is not enough of a gate: several tools
 // keep their input line drawn underneath an approval dialog, so a message
-// sent then would answer the dialog instead of being read. A dialog always
-// trips a configured rule, while a question left on screen at a resting
-// prompt does not, which is the difference TypingHold checks. What the
-// rules cannot see is a person: the paste ends in Enter, so a line someone
-// is part way through writing holds the queue for another poll.
+// sent then would answer the dialog instead of being read. TypingHold
+// distinguishes dialogs from questions the agent asks at a resting prompt.
+// The paste ends in Enter, so a line someone is part way through writing
+// also holds the queue for another poll.
 func (p *Runner) maybeDeliverInbox(sess store.Session, pane, derived string, agentAlive bool) (bool, error) {
 	msg, queued, err := p.store.HeadMessage(sess.ID)
 	if err != nil || !queued {

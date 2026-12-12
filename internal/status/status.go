@@ -28,8 +28,9 @@ const (
 var Resting = []string{Finished, Waiting, Idle, Errored, Dead}
 
 type rule struct {
-	state string
-	re    *regexp.Regexp
+	state        string
+	re           *regexp.Regexp
+	acceptsReply bool
 }
 
 type Engine struct {
@@ -73,7 +74,7 @@ func NewEngine(cfg config.Config) (*Engine, error) {
 			if err != nil {
 				return nil, err
 			}
-			compiled = append(compiled, rule{state: raw.State, re: re})
+			compiled = append(compiled, rule{state: raw.State, re: re, acceptsReply: raw.AcceptsReply})
 		}
 		def := tool.DefaultStatus
 		if def == "" {
@@ -140,7 +141,7 @@ func (e *Engine) Match(tool, pane string) (string, bool) {
 	if tr.isLimit(pane) {
 		return Errored, true
 	}
-	if state, ok := tr.matchRules(tr.matchScope(pane)); ok {
+	if state, ok := tr.matchRules(tr.matchScope(pane), false); ok {
 		if state == Working && tr.turnDied(pane) {
 			return Errored, true
 		}
@@ -158,14 +159,14 @@ func (e *Engine) Match(tool, pane string) (string, bool) {
 	return tr.defaultStatus, false
 }
 
-func (tr toolRules) matchRules(scope string) (string, bool) {
+func (tr toolRules) matchRules(scope string, skipReplyRules bool) (string, bool) {
 	for i, r := range tr.rules {
-		if !r.re.MatchString(scope) {
+		if (skipReplyRules && r.acceptsReply) || !r.re.MatchString(scope) {
 			continue
 		}
 		if r.state == Working {
 			for _, later := range tr.rules[i+1:] {
-				if later.state == Waiting && later.re.MatchString(scope) {
+				if later.state == Waiting && !(skipReplyRules && later.acceptsReply) && later.re.MatchString(scope) {
 					return Waiting, true
 				}
 			}
@@ -176,16 +177,13 @@ func (tr toolRules) matchRules(scope string) (string, bool) {
 }
 
 // RuleMatch reports what the tool's configured rules see, without the
-// limit, busy and turn-end fallbacks Match layers on top. A modal dialog always
-// trips a rule, while a question left on screen at a resting prompt does
-// not, which is how a caller tells "do not type here" from "waiting for
-// an answer".
+// limit, busy and turn-end fallbacks Match layers on top.
 func (e *Engine) RuleMatch(tool, pane string) (string, bool) {
 	tr, ok := e.tools[tool]
 	if !ok {
 		return "", false
 	}
-	return tr.matchRules(tr.matchScope(pane))
+	return tr.matchRules(tr.matchScope(pane), false)
 }
 
 // continuesBanner reports an indented line that wraps the banner above

@@ -635,6 +635,16 @@ func TestPiPanes(t *testing.T) {
 			if got, _ := engine.Match("pi", tc.pane); got != tc.want {
 				t.Fatalf("Match(%s) = %q want %q", tc.name, got, tc.want)
 			}
+			var hold string
+			switch {
+			case tc.want == Working:
+				hold = Working
+			case tc.name == "project trust":
+				hold = Waiting
+			}
+			if got := engine.TypingHold("pi", tc.pane); got != hold {
+				t.Fatalf("TypingHold = %q want %q", got, hold)
+			}
 		})
 	}
 }
@@ -819,11 +829,7 @@ func TestQuotedSignalsDoNotTrigger(t *testing.T) {
 	}
 }
 
-// The inbox gate asks RuleMatch rather than Match so it can tell a dialog
-// drawn over the input line from a session resting on a question. Both of
-// the fallbacks Match layers on top would pin that gate shut: a question
-// left on screen reads as waiting, and a background wait as working, so a
-// resting session would never be handed the message queued for it.
+// RuleMatch leaves inferred turn state and background work to Match.
 func TestRuleMatchLeavesTheFallbacksToMatch(t *testing.T) {
 	engine := defaultEngine(t)
 	cases := []struct {

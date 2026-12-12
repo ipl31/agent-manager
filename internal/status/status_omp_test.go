@@ -42,10 +42,28 @@ func TestOmpPanes(t *testing.T) {
 		{"resumed", Finished},
 	} {
 		t.Run(tc.frame, func(t *testing.T) {
-			if got, _ := engine.Match("omp", ompFrame(t, tc.frame)); got != tc.want {
+			pane := ompFrame(t, tc.frame)
+			if got, _ := engine.Match("omp", pane); got != tc.want {
 				t.Fatalf("Match(%s) = %q want %q", tc.frame, got, tc.want)
 			}
+			var hold string
+			switch {
+			case tc.want == Working:
+				hold = Working
+			case tc.want == Waiting && tc.frame != "question":
+				hold = Waiting
+			}
+			if got := engine.TypingHold("omp", pane); got != hold {
+				t.Fatalf("TypingHold = %q want %q", got, hold)
+			}
 		})
+	}
+}
+
+func TestOmpQuestionDoesNotMaskWorkingBand(t *testing.T) {
+	pane := " Which file should I edit?\n\n ⠋ 4s > ⬢ Local Model\n╰─"
+	if got := defaultEngine(t).TypingHold("omp", pane); got != Working {
+		t.Fatalf("TypingHold = %q want %q", got, Working)
 	}
 }
 

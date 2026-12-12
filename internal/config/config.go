@@ -21,6 +21,8 @@ const PollInterval = 2 * time.Second
 type Rule struct {
 	State   string `toml:"state"`
 	Pattern string `toml:"pattern"`
+	// AcceptsReply marks a waiting rule for a question at the normal composer.
+	AcceptsReply bool `toml:"accepts_reply"`
 }
 
 type Tool struct {
