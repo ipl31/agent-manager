@@ -269,17 +269,11 @@ func buildModel(t *testing.T) *harness {
 	}
 	dbPath := filepath.Join(t.TempDir(), "state.db")
 	st, err := store.Open(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	driver, err := tmux.NewWithSocket(testSocket)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	engine, err := status.NewEngine(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	hooks := hooks.NewManager(t.TempDir())
 	gitDriver, _ := git.New()
 	h := &harness{cfg: cfg, store: st, dbPath: dbPath, tmux: driver, hooks: hooks, gitDrv: gitDriver}
@@ -351,23 +345,17 @@ func (h *harness) spawnSession(toolName, name, dir, group, prompt string, autoNa
 }
 func createSession(t *testing.T, h *harness, name, dir, group string) {
 	t.Helper()
-	if err := h.spawnSession("claude", name, dir, group, "", false, false); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, h.spawnSession("claude", name, dir, group, "", false, false))
 	h.applyCmd(t, nil)
 }
 func createSessionOn(t *testing.T, h *harness, name, tool, dir string) {
 	t.Helper()
-	if err := h.spawnSession(tool, name, dir, "", "", false, false); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, h.spawnSession(tool, name, dir, "", "", false, false))
 	h.applyCmd(t, nil)
 }
 func createWorktreeSession(t *testing.T, h *harness, name, repo string) store.Session {
 	t.Helper()
-	if err := h.spawnSession("claude", name, repo, "", "", false, true); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, h.spawnSession("claude", name, repo, "", "", false, true))
 	h.applyCmd(t, nil)
 	for _, s := range h.sessions {
 		if s.Name == name {
@@ -379,16 +367,10 @@ func createWorktreeSession(t *testing.T, h *harness, name, repo string) store.Se
 }
 func seedRepo(t *testing.T) string {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not installed")
-	}
+	testenv.RequireGit(t)
 	dir := filepath.Join(t.TempDir(), "repo")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "seed.txt"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, os.MkdirAll(dir, 0o755))
+	testenv.Must(t, os.WriteFile(filepath.Join(dir, "seed.txt"), []byte("x"), 0o644))
 	for _, args := range [][]string{
 		{"init", "-b", "main"},
 		{"config", "user.email", "test@test"},
@@ -410,20 +392,20 @@ func seedRepo(t *testing.T) string {
 // forks, before the child has exec'd the program it was asked for.
 func waitForPaneChild(t *testing.T, m *harness, sessID, name string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
 	var children []string
-	for time.Now().Before(deadline) {
+	if !testenv.WaitFor(10*time.Second, func() bool {
 		if pid, err := m.tmux.PanePID(sessID); err == nil {
 			children = sysstat.Trees([]int{pid})[pid].Children
 			for _, child := range children {
 				if filepath.Base(child) == name {
-					return
+					return true
 				}
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
+		return false
+	}) {
+		t.Fatalf("pane never ran %s; children = %v", name, children)
 	}
-	t.Fatalf("pane never ran %s; children = %v", name, children)
 }
 
 func assertPaneStayedOnSpawnPath(t *testing.T, m *harness, id, want string) {
@@ -470,9 +452,7 @@ func sessionHasPendingInput(t *testing.T, m *harness, id, want string) bool {
 func sessionPendingInputs(t *testing.T, h *harness, id string) []string {
 	t.Helper()
 	s, err := h.store.Get(id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	return s.PendingInputs
 }
 
@@ -497,16 +477,13 @@ func waitForPane(t *testing.T, m *harness, id, marker string) {
 	if err := m.tmux.SendText(id, marker); err != nil {
 		t.Fatalf("send text: %v", err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		pane, err := m.tmux.CapturePane(id)
-		if err == nil && strings.Contains(pane, marker) {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("pane never showed %q, last capture: %q", marker, pane)
-		}
-		time.Sleep(100 * time.Millisecond)
+	var pane string
+	if !testenv.WaitFor(5*time.Second, func() bool {
+		var err error
+		pane, err = m.tmux.CapturePane(id)
+		return err == nil && strings.Contains(pane, marker)
+	}) {
+		t.Fatalf("pane never showed %q, last capture: %q", marker, pane)
 	}
 }
 
@@ -519,21 +496,14 @@ func settledPane(t *testing.T, m *harness, sessionID string, markers ...string) 
 	// requiring the markers and the quiet in the same capture can burn
 	// the whole deadline on a loaded runner: first wait for every marker
 	// to have rendered, then for the pane to stop changing.
-	deadline := time.Now().Add(60 * time.Second)
 	var previous string
-	for {
+	if !testenv.WaitFor(60*time.Second, func() bool {
 		pane, err := m.tmux.CapturePane(sessionID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testenv.Must(t, err)
 		previous = pane
-		if containsAll(pane, markers) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("pane never showed %v:\n%s", markers, previous)
-		}
-		time.Sleep(20 * time.Millisecond)
+		return containsAll(pane, markers)
+	}) {
+		t.Fatalf("pane never showed %v:\n%s", markers, previous)
 	}
 	// The quiet run gets its own budget: markers rendering can eat most
 	// of the first deadline on a loaded runner, and the few captures the
@@ -542,9 +512,7 @@ func settledPane(t *testing.T, m *harness, sessionID string, markers ...string) 
 	repeats := 0
 	for time.Now().Before(settleDeadline) {
 		pane, err := m.tmux.CapturePane(sessionID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testenv.Must(t, err)
 		if pane == previous {
 			repeats++
 		} else {
@@ -626,13 +594,9 @@ func fakeClaudeHooked(t *testing.T, delay int) config.Tool {
 func claudeStandIn(t *testing.T, release, args string) config.Tool {
 	t.Helper()
 	defaults, err := config.Default()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	frames, err := filepath.Abs(filepath.Join("testdata", "claude", release))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	command := fmt.Sprintf("sh %s %s %s", tmux.ShellQuote(filepath.Join(frames, "fake-claude.sh")), tmux.ShellQuote(frames), args)
 	return paneRules(defaults.Tools["claude"], command)
 }
@@ -696,33 +660,23 @@ func (f composerFrame) replay(start string) string {
 func replayComposer(t *testing.T, frames composerFrame, start string) config.Tool {
 	t.Helper()
 	defaults, err := config.Default()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	dir, err := filepath.Abs(filepath.Join("testdata", frames.tool, frames.version))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	script, err := filepath.Abs(filepath.Join("testdata", "replay-composer.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	return paneRules(defaults.Tools[frames.tool], fmt.Sprintf("sh %s %s %s", tmux.ShellQuote(script), tmux.ShellQuote(dir), start))
 }
 
 func TestReplayComposerReadsAByteStream(t *testing.T) {
 	testenv.SkipPOSIXShell(t)
 	dd, err := exec.LookPath("dd")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	for _, size := range []int{65536, 1} {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
 			dir := t.TempDir()
 			command := "#!/bin/sh\nexec " + tmux.ShellQuote(dd) + " bs=" + strconv.Itoa(size) + " count=1\n"
-			if err := os.WriteFile(filepath.Join(dir, "dd"), []byte(command), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			testenv.Must(t, os.WriteFile(filepath.Join(dir, "dd"), []byte(command), 0o755))
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, "sh", "testdata/replay-composer.sh", "testdata/pi/1.8.0", "composer-empty")

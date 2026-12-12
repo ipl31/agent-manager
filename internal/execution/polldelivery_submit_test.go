@@ -100,9 +100,7 @@ func TestInboxDeliversAMessageASlowSubmitHookPasses(t *testing.T) {
 		t.Fatalf("a message the hook let through settled through %v", seen)
 	}
 	msg, err := m.store.Message(id, sender)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, err)
 	if msg.DeliveredAt.Before(before) || msg.DeliveredAt.After(checking) {
 		t.Fatalf("delivered at %s, sent between %s and %s", msg.DeliveredAt, before, checking)
 	}
@@ -168,9 +166,7 @@ func TestInboxDeliversTheNextMessageOnceABlockedPasteIsCleared(t *testing.T) {
 		t.Fatalf("a message behind the blocked paste reads %q", sessioncmd.FormatMessageState(state))
 	}
 
-	if err := m.tmux.SendKeys(sess.ID, "C-c"); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, m.tmux.SendKeys(sess.ID, "C-c"))
 	if seen := pollMessage(t, m, sess.ID, sender, next, "delivered"); !slices.Contains(seen, "submitted") {
 		t.Fatalf("the next message settled through %v", seen)
 	}
@@ -200,18 +196,14 @@ func TestASubmittedMessageSettlesOnATurnEventOrARestWithoutOne(t *testing.T) {
 			m := buildModel(t)
 			m.poller.statusSources["claude"] = hooks.StatusSourceClaude
 			sess := store.Session{ID: uuid.NewString()[:8], Name: "worker", Tool: "claude", Cwd: t.TempDir(), Status: status.Working, CreatedAt: time.Now()}
-			if err := m.store.CreateSession(sess); err != nil {
-				t.Fatal(err)
-			}
+			testenv.Must(t, m.store.CreateSession(sess))
 			sender := senderSession(t, m)
 			id := sendFrom(t, m, sender, sess.ID, "rebase on main")
 			sent := time.Now()
 			if claimed, err := m.store.ClaimMessage(id, sent); err != nil || !claimed {
 				t.Fatalf("ClaimMessage: %v, %v", claimed, err)
 			}
-			if err := m.store.MarkSubmitted(id, sent); err != nil {
-				t.Fatal(err)
-			}
+			testenv.Must(t, m.store.MarkSubmitted(id, sent))
 			next := sendFrom(t, m, sender, sess.ID, "then run the suite")
 			writeHookStatus(t, m, sess.ID, tc.report)
 
@@ -241,9 +233,7 @@ func TestASubmitIsToldFromAnEarlierOneWrittenAtTheSameFileTime(t *testing.T) {
 	report := func(state string) {
 		t.Helper()
 		writeHookStatus(t, m, sess.ID, state)
-		if err := os.Chtimes(m.hooks.StatusFile(sess.ID), tick, tick); err != nil {
-			t.Fatal(err)
-		}
+		testenv.Must(t, os.Chtimes(m.hooks.StatusFile(sess.ID), tick, tick))
 	}
 	await := func(before hooks.Report) (hooks.Report, bool) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -292,44 +282,38 @@ func restingHookedSession(t *testing.T, m *harness, tool string) store.Session {
 func pollMessage(t *testing.T, m *harness, sessionID, senderID string, id int64, want string) []string {
 	t.Helper()
 	var seen []string
-	deadline := time.Now().Add(60 * time.Second)
-	for {
+	if !testenv.WaitFor(60*time.Second, func() bool {
 		state := messageStatus(t, m, senderID, id).State
 		if len(seen) == 0 || seen[len(seen)-1] != state {
 			seen = append(seen, state)
 		}
 		if state == want {
-			return seen
-		}
-		if !time.Now().Before(deadline) {
-			t.Fatalf("message %d never read %s, states seen %v\n%s", id, want, seen, inboxStall(t, m, sessionID))
+			return true
 		}
 		m.poller.SetInput(false, "")
 		if err := m.poller.Step().Err; err != nil && !strings.Contains(err.Error(), "without reporting a turn") && !strings.Contains(err.Error(), "unsent in its prompt") {
 			t.Fatalf("poll: %v", err)
 		}
-		time.Sleep(20 * time.Millisecond)
+		return false
+	}) {
+		t.Fatalf("message %d never read %s, states seen %v\n%s", id, want, seen, inboxStall(t, m, sessionID))
 	}
+	return seen
 }
 
 // pollSession drives the poll loop until the stored status, the one the
 // list shows, reads want.
 func pollSession(t *testing.T, m *harness, id, want string) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	var got store.Session
+	if !testenv.WaitFor(30*time.Second, func() bool {
 		m.applyCmd(t, m.refreshCmd())
-		got, err := m.store.Get(id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.Status == want {
-			return
-		}
-		if !time.Now().Before(deadline) {
-			t.Fatalf("session reads %s, want %s", got.Status, want)
-		}
-		time.Sleep(20 * time.Millisecond)
+		var err error
+		got, err = m.store.Get(id)
+		testenv.Must(t, err)
+		return got.Status == want
+	}) {
+		t.Fatalf("session reads %s, want %s", got.Status, want)
 	}
 }
 
@@ -337,19 +321,14 @@ func pollSession(t *testing.T, m *harness, id, want string) {
 // land on.
 func assertSessionAtRest(t *testing.T, m *harness, id string) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	var got store.Session
+	if !testenv.WaitFor(30*time.Second, func() bool {
 		m.applyCmd(t, m.refreshCmd())
-		got, err := m.store.Get(id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if inboxDeliverable(got.Status) {
-			return
-		}
-		if !time.Now().Before(deadline) {
-			t.Fatalf("session stayed %s after a blocked prompt", got.Status)
-		}
-		time.Sleep(20 * time.Millisecond)
+		var err error
+		got, err = m.store.Get(id)
+		testenv.Must(t, err)
+		return inboxDeliverable(got.Status)
+	}) {
+		t.Fatalf("session stayed %s after a blocked prompt", got.Status)
 	}
 }
