@@ -110,6 +110,55 @@ func TestInboxHoldsAMessageWhileTheAgentSitsOnADialog(t *testing.T) {
 	}
 }
 
+func TestInboxHoldsAMessageInClaudeAgentViewUntilTheConversationReturns(t *testing.T) {
+	m := buildModel(t)
+	sess := spawnedSession(t, m, "ready-tool")
+	sess.Tool = "claude"
+	cfg, err := config.Default()
+	testenv.Must(t, err)
+	m.poller.engine, err = status.NewEngine(cfg)
+	testenv.Must(t, err)
+	resting := settledPane(t, m, sess.ID, "❯")
+	sender := senderSession(t, m)
+	const body = "reply with the single word three"
+	id := sendFrom(t, m, sender, sess.ID, body)
+
+	agentView := "Needs input\n❯ ✻ Ready    ready\n❯ describe a task for a new session\n" +
+		"  ⏵⏵ auto mode · enter to return · space to reply · ? for shortcuts"
+	// A stale resting status must still pass the pane-based delivery gate.
+	delivered, err := m.poller.maybeDeliverInbox(sess, agentView, status.Finished, true)
+	testenv.Must(t, err)
+	if delivered {
+		t.Fatal("message was delivered in Claude's agent view")
+	}
+	if got := messageStatus(t, m, sender, id).State; got != "queued" {
+		t.Fatalf("message status = %q, want queued", got)
+	}
+	pane, err := m.tmux.CapturePane(sess.ID)
+	testenv.Must(t, err)
+	if strings.Contains(pane, body) {
+		t.Fatalf("message was pasted while Claude was in agent view:\n%s", pane)
+	}
+
+	delivered, err = m.poller.maybeDeliverInbox(sess, resting, status.Finished, true)
+	testenv.Must(t, err)
+	if !delivered {
+		t.Fatal("message was not delivered after the conversation returned")
+	}
+	if got := messageStatus(t, m, sender, id).State; got != "delivered" {
+		t.Fatalf("message status = %q, want delivered", got)
+	}
+	delivered, err = m.poller.maybeDeliverInbox(sess, resting, status.Finished, true)
+	testenv.Must(t, err)
+	if delivered {
+		t.Fatal("message was delivered again")
+	}
+	pane = settledPane(t, m, sess.ID, body)
+	if count := strings.Count(pane, body); count != 1 {
+		t.Fatalf("message appears %d times, want 1:\n%s", count, pane)
+	}
+}
+
 func TestInboxHoldsAMessageWhileTheAgentIsWorking(t *testing.T) {
 	m := buildModel(t)
 	sess := spawnedSession(t, m, "claude-hooked")

@@ -48,6 +48,66 @@ func TestClaudeQuestionDialogWaits(t *testing.T) {
 	}
 }
 
+func TestClaudeAgentViewWaits(t *testing.T) {
+	engine := defaultEngine(t)
+	const reportedFooter = "  ⏵⏵ auto mode · enter to open · space to reply · ctrl+x to delete · ? for shortcuts"
+	const agentView = "  Needs input\n❯ ✻ Ready    ready\n\n" +
+		"────────────────────────────────────────────────\n❯ describe a task for a new session\n"
+	for _, tc := range []struct {
+		name string
+		pane string
+		want string
+		hold string
+	}{
+		{
+			name: "transition banner",
+			pane: "Your conversation moved to the background — enter opens it · esc returns to it · ctrl+c twice quits\n" +
+				agentView + reportedFooter,
+			want: Waiting,
+			hold: Waiting,
+		},
+		{
+			name: "agent view without the banner",
+			pane: agentView + "────────────────────────────────────────────────\n" +
+				"  ⏵⏵ auto mode · enter to return · ? for shortcuts\n\n",
+			want: Waiting,
+			hold: Waiting,
+		},
+		{
+			name: "narrow pane",
+			pane: "❯ describe a task for a\nnew session\n──────────────────────────\n" +
+				"  ⏵⏵ auto mode · enter to…",
+			want: Waiting,
+			hold: Waiting,
+		},
+		{
+			name: "footer above an update notice",
+			pane: agentView + "────────────────────────────────────────────────\n" +
+				"  ⏵⏵ auto mode · enter to return · space to reply · ? for shortcuts\n" +
+				"✔ Update installed · Restart to update\n",
+			want: Waiting,
+			hold: Waiting,
+		},
+		{
+			name: "conversation quoting the view",
+			pane: "⏺ The agent view looks like this:\n\n" +
+				"  ❯ describe a task for a new session\n" + reportedFooter +
+				"\n\n────────────────────────────────────────────────\n❯ \n" +
+				"────────────────────────────────────────────────\n  ⏵⏵ auto mode on (shift+tab to cycle)",
+			want: Idle,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, _ := engine.Match("claude", tc.pane); got != tc.want {
+				t.Errorf("Match() = %q, want %q", got, tc.want)
+			}
+			if hold := engine.TypingHold("claude", tc.pane); hold != tc.hold {
+				t.Errorf("TypingHold() = %q, want %q", hold, tc.hold)
+			}
+		})
+	}
+}
+
 // 2026-11-03 real captures, Claude Code 2.1.317 in vim mode: a message typed
 // into a multi-select dialog's free-text row became its answer. That row
 // prefixes the footer with the editor mode, and the Submit row and review
