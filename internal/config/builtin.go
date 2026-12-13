@@ -99,9 +99,10 @@ rules = [
   # screen, its Submit row and review screen included, which carry neither
   # a numbered selected option nor always a footer
   { state = "waiting", pattern = "(?m)^←  .*✔ Submit  →" },
-  # the agent view has a prompt for a new session; its footer stays after
-  # the transition banner goes; only the update notice can sit beneath it
-  { state = "waiting", pattern = "(?m)^  [^\\n]+ · enter to\\b[^\\n]*(?:\\n[ \\t]*✔ Update installed · Restart to update)?\\s*\\z" },
+  # the agent view's footer outlasts the transition banner. Default
+  # permissions omit the mode badge; narrow panes can cut "enter to" short
+  # after that badge. A trailing update notice is part of the same screen.
+  { state = "waiting", pattern = "(?m)^  (?:(?:[^\\n]+ · )?enter to\\b[^\\n]*|[^\\n]+ · (?:e|en|ent|ente|enter(?: t?)?)…)(?:\\n[ \\t]*✔ Update installed · Restart to update)?\\s*\\z" },
   # an MCP server's elicitation dialogs (a form, a URL to open) start their
   # title this way, and a narrow pane wraps or cuts the rest; they indent two
   # columns like a quote, so the top border at column 0, which no message

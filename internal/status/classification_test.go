@@ -53,6 +53,9 @@ func TestClaudeAgentViewWaits(t *testing.T) {
 	const reportedFooter = "  ⏵⏵ auto mode · enter to open · space to reply · ctrl+x to delete · ? for shortcuts"
 	const agentView = "  Needs input\n❯ ✻ Ready    ready\n\n" +
 		"────────────────────────────────────────────────\n❯ describe a task for a new session\n"
+	const wideComposer = "────────────────────────────────────────────────────────────────────────────────\n" +
+		"❯ describe a task for a new session\n" +
+		"────────────────────────────────────────────────────────────────────────────────\n"
 	for _, tc := range []struct {
 		name string
 		pane string
@@ -81,6 +84,26 @@ func TestClaudeAgentViewWaits(t *testing.T) {
 			hold: Waiting,
 		},
 		{
+			name: "default permission opens a session",
+			pane: wideComposer + "  enter to open · space to reply · ? for shortcuts\n",
+			want: Waiting,
+			hold: Waiting,
+		},
+		{
+			name: "default permission resumes a session",
+			pane: wideComposer + "  enter to resume · space to reply · ? for shortcuts\n",
+			want: Waiting,
+			hold: Waiting,
+		},
+		{
+			name: "accept edits in a 23-column pane",
+			pane: "  Needs input\n❯ ✻ Single word reply\n\n" +
+				"───────────────────────\n❯ describe a task for a\nnew session\n───────────────────────\n" +
+				"  ⏵⏵ accept edits · en…\n",
+			want: Waiting,
+			hold: Waiting,
+		},
+		{
 			name: "footer above an update notice",
 			pane: agentView + "────────────────────────────────────────────────\n" +
 				"  ⏵⏵ auto mode · enter to return · space to reply · ? for shortcuts\n" +
@@ -92,7 +115,8 @@ func TestClaudeAgentViewWaits(t *testing.T) {
 			name: "conversation quoting the view",
 			pane: "⏺ The agent view looks like this:\n\n" +
 				"  ❯ describe a task for a new session\n" + reportedFooter +
-				"\n\n────────────────────────────────────────────────\n❯ \n" +
+				"\n  enter to resume · space to reply · ? for shortcuts\n\n" +
+				"────────────────────────────────────────────────\n❯ \n" +
 				"────────────────────────────────────────────────\n  ⏵⏵ auto mode on (shift+tab to cycle)",
 			want: Idle,
 		},
