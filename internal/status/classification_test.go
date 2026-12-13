@@ -104,6 +104,29 @@ func TestClaudeAgentViewWaits(t *testing.T) {
 			hold: Waiting,
 		},
 		{
+			name: "enter hint fully clipped at 21 columns",
+			pane: "  Needs input\n❯ ✻ Ready      ready\n\n" +
+				"─────────────────────\n❯ describe a task for\na new session\n─────────────────────\n" +
+				"  ⏵⏵ accept edits · …\n",
+			want: Waiting,
+			hold: Waiting,
+		},
+		{
+			name: "clipped update notice at 36 columns",
+			pane: "────────────────────────────────────\n❯ describe a task for a new session\n" +
+				"────────────────────────────────────\n  ⏵⏵ accept edits · enter to resume…\n" +
+				"✔ Update installed · Restart to upd…\n",
+			want: Waiting,
+			hold: Waiting,
+		},
+		{
+			name: "both footer and update notice clipped at 23 columns",
+			pane: "───────────────────────\n❯ describe a task for a\nnew session\n───────────────────────\n" +
+				"  ⏵⏵ accept edits · en…\n✔ Update installed · R…\n",
+			want: Waiting,
+			hold: Waiting,
+		},
+		{
 			name: "footer above an update notice",
 			pane: agentView + "────────────────────────────────────────────────\n" +
 				"  ⏵⏵ auto mode · enter to return · space to reply · ? for shortcuts\n" +
@@ -118,6 +141,18 @@ func TestClaudeAgentViewWaits(t *testing.T) {
 				"\n  enter to resume · space to reply · ? for shortcuts\n\n" +
 				"────────────────────────────────────────────────\n❯ \n" +
 				"────────────────────────────────────────────────\n  ⏵⏵ auto mode on (shift+tab to cycle)",
+			want: Idle,
+		},
+		{
+			name: "conversation echoing the new-session prompt",
+			pane: "❯ describe a task for a new session\n────────────────────────────────────────────────\n" +
+				"❯ \n────────────────────────────────────────────────\n  ⏵⏵ accept edits on (shift+tab to cycle)",
+			want: Idle,
+		},
+		{
+			name: "ordinary narrow prompt with a clipped update notice",
+			pane: "───────────────────────\n❯ \n───────────────────────\n" +
+				"  ⏵⏵ accept edits on…\n✔ Update installed · R…\n",
 			want: Idle,
 		},
 	} {

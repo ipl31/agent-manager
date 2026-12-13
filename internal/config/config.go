@@ -139,6 +139,9 @@ type Tool struct {
 	// for its selected option from a draft typed at a resting composer, so
 	// the rows below the marker join what the rules read.
 	DialogFooter string `toml:"dialog_footer"`
+	// WaitingComposer matches from the latest activity cutoff when the
+	// visible composer belongs to a different screen than the conversation.
+	WaitingComposer string `toml:"waiting_composer"`
 	// DialogQuestion matches the row of a dialog that replaces the input box,
 	// so the question sits under the input marker rather than above it. Its
 	// first group is what a quote of the session's last reply shows.

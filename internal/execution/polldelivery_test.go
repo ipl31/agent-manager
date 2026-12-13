@@ -123,8 +123,8 @@ func TestInboxHoldsAMessageInClaudeAgentViewUntilTheConversationReturns(t *testi
 	const body = "reply with the single word three"
 	id := sendFrom(t, m, sender, sess.ID, body)
 
-	agentView := "Needs input\n❯ ✻ Ready    ready\n❯ describe a task for a new session\n" +
-		"  ⏵⏵ auto mode · enter to return · space to reply · ? for shortcuts"
+	agentView := "  Needs input\n❯ ✻ Ready        ready\n\n─────────────────────\n" +
+		"❯ describe a task for\na new session\n─────────────────────\n  ⏵⏵ accept edits · …"
 	// A stale resting status must still pass the pane-based delivery gate.
 	delivered, err := m.poller.maybeDeliverInbox(sess, agentView, status.Finished, true)
 	testenv.Must(t, err)

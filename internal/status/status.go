@@ -54,6 +54,7 @@ type toolRules struct {
 	userEcho       *regexp.Regexp
 	toolRow        *regexp.Regexp
 	dialogFooter   *regexp.Regexp
+	waitComposer   *regexp.Regexp
 	dialogAsks     *regexp.Regexp
 	busyFooter     *regexp.Regexp
 	scrollbar      *regexp.Regexp
@@ -100,6 +101,7 @@ func NewEngine(cfg config.Config) (*Engine, error) {
 			{tool.UserEcho, &tr.userEcho},
 			{tool.ToolRow, &tr.toolRow},
 			{tool.DialogFooter, &tr.dialogFooter},
+			{tool.WaitingComposer, &tr.waitComposer},
 			{tool.DialogQuestion, &tr.dialogAsks},
 			{tool.BusyFooter, &tr.busyFooter},
 			{tool.Scrollbar, &tr.scrollbar},
@@ -140,7 +142,7 @@ func (e *Engine) Match(tool, pane string) (string, bool) {
 	if tr.isLimit(pane) {
 		return Errored, true
 	}
-	if state, ok := tr.matchRules(tr.matchScope(pane)); ok {
+	if state, ok := tr.matchRules(pane); ok {
 		if state == Working && tr.turnDied(pane) {
 			return Errored, true
 		}
@@ -158,7 +160,13 @@ func (e *Engine) Match(tool, pane string) (string, bool) {
 	return tr.defaultStatus, false
 }
 
-func (tr toolRules) matchRules(scope string) (string, bool) {
+func (tr toolRules) matchRules(pane string) (string, bool) {
+	if tr.waitComposer != nil {
+		if region, ok := tr.activityRegion(pane); ok && tr.waitComposer.MatchString(pane[len(region):]) {
+			return Waiting, true
+		}
+	}
+	scope := tr.matchScope(pane)
 	for i, r := range tr.rules {
 		if !r.re.MatchString(scope) {
 			continue
@@ -185,7 +193,7 @@ func (e *Engine) RuleMatch(tool, pane string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return tr.matchRules(tr.matchScope(pane))
+	return tr.matchRules(pane)
 }
 
 // continuesBanner reports an indented line that wraps the banner above

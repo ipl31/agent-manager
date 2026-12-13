@@ -56,6 +56,9 @@ trailing_note = "^※"
 # is what tells the two apart; on the free-text row vim mode leads it with
 # the editor mode ("-- INSERT -- · Enter to select")
 dialog_footer = "(?m)^(?:.* · )?Enter to select\\b"
+# The new-session composer wraps in narrow panes, where its footer may
+# lose the Enter hint entirely or be followed by an update notice.
+waiting_composer = "^❯[ \\t\\x{A0}]+describe\\s+a\\s+task\\s+for\\s+a\\s+new\\s+session[ \\t]*\\n[─q]{4,}"
 # a permission ask replaces the composer and indents its selected option
 # one column, so the prompt echo stays the newest cutoff and the question
 # sits below it; the trust dialog asks before any composer exists and
@@ -102,7 +105,7 @@ rules = [
   # the agent view's footer outlasts the transition banner. Default
   # permissions omit the mode badge; narrow panes can cut "enter to" short
   # after that badge. A trailing update notice is part of the same screen.
-  { state = "waiting", pattern = "(?m)^  (?:(?:[^\\n]+ · )?enter to\\b[^\\n]*|[^\\n]+ · (?:e|en|ent|ente|enter(?: t?)?)…)(?:\\n[ \\t]*✔ Update installed · Restart to update)?\\s*\\z" },
+  { state = "waiting", pattern = "(?m)^  (?:(?:[^\\n]+ · )?enter to\\b[^\\n]*|[^\\n]+ · (?:e|en|ent|ente|enter(?: t?)?)…)(?:\\n[ \\t]*✔ Update installed\\b[^\\n]*)?\\s*\\z" },
   # an MCP server's elicitation dialogs (a form, a URL to open) start their
   # title this way, and a narrow pane wraps or cuts the rest; they indent two
   # columns like a quote, so the top border at column 0, which no message
