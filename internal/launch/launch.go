@@ -24,15 +24,79 @@ import (
 	"github.com/google/uuid"
 )
 
-// RenameDirective asks the agent, as the first line of its first prompt,
-// to name its own session via the rename tool. Injected only for
-// auto-named sessions that launch with a prompt, so it fires exactly once.
-const RenameDirective = `First, run this exact shell command once, replacing <name> with a short 2-4 word kebab-case name for the broad feature or theme of this whole session (not one subtask of a larger feature): agent-manager rename "<name>". Run rename only this once. Do not rename again later in the conversation unless the user explicitly asks you to rename; if they do, pick a broad name from context, not a narrow step. Then do the task:`
+// TaskNamingGuidance is shared by the launch notes and the MCP naming tools.
+const TaskNamingGuidance = `Identify the whole task from the user's request, conversation context and project instructions. For an issue or PR that is the task, read its title and any author metadata the naming convention needs. Follow explicit project naming instructions first. Choose a short kebab-case name for the requested action and affected feature or problem, keeping a verified issue or PR number and author when the convention calls for them. Use existing names as examples of structure only. Never guess missing task details.`
 
-// DeferredRenameDirective is the standalone message sent into sessions
-// whose first prompt could not carry the directive: slash-command
-// prompts (the command must open the message) and promptless launches.
-const DeferredRenameDirective = `Run this exact shell command once, replacing <name> with a short 2-4 word kebab-case name for the broad feature or theme of this whole session (not one subtask of a larger feature): agent-manager rename "<name>". Run rename only this once. Do not rename again later in the conversation unless the user explicitly asks you to rename; if they do, pick a broad name from context, not a narrow step. Then continue.`
+const RenameTiming = `Keep the placeholder until the first concrete task. A greeting, empty launch or housekeeping slash command is not a task. Rename once when you have enough context. Keep user-provided names and established task names unless the user explicitly asks for a rename.`
+
+const NamingExamples = ` Use the group hierarchy for context and prefer examples from your own group, then its ancestors. If more examples would help, use list_sessions or agent-manager sessions once for same-project names only when your coordination mode permits it (in on-request mode, only if the user asks). Use names and group metadata only. Proceed from the task even without examples.`
+
+const renameAction = ` Use the MCP rename tool or run agent-manager rename "<name>" in your shell.`
+
+const RenameDirective = TaskNamingGuidance + " " + RenameTiming + NamingExamples + renameAction + " Then do the task:"
+
+const DeferredRenameDirective = TaskNamingGuidance + " " + RenameTiming + NamingExamples + renameAction
+
+const hierarchyPrefix = "Project groups (outermost first): "
+
+// NamingContext collects local examples from the session's own group and
+// its ancestors without asking the agent to list other sessions.
+func NamingContext(st *store.Store, group string, autoNamed bool) string {
+	if !autoNamed || group == "" {
+		return ""
+	}
+	parts := strings.Split(group, "/")
+	groups := make([]string, len(parts))
+	levels := make(map[string]int, len(parts))
+	for i, part := range parts {
+		groups[i] = strconv.Quote(part)
+		levels[strings.Join(parts[:i+1], "/")] = i
+	}
+	// A failed lookup still leaves the hierarchy usable.
+	sessions, _ := st.ListSessions(false)
+	examples := make([][]string, len(parts))
+	for _, session := range sessions {
+		level, ok := levels[session.Group]
+		if !ok || session.Tool == "terminal" || looksGenerated(session) {
+			continue
+		}
+		examples[level] = append(examples[level], strconv.Quote(session.Name))
+	}
+	// Bound the extra command-line text, giving the nearest examples priority.
+	budget := 4096
+	for i := len(groups) - 1; i >= 0; i-- {
+		var names []string
+		for _, example := range examples[i] {
+			if cost := len(example) + 2; cost <= budget {
+				names = append(names, example)
+				budget -= cost
+			}
+		}
+		if len(names) > 0 {
+			groups[i] += " (" + strings.Join(names, ", ") + ")"
+		}
+	}
+	return "\n" + hierarchyPrefix + strings.Join(groups, " > ")
+}
+
+// The UI makes its placeholder before the session ID exists. Both spawn
+// paths use four hex digits, with a time-of-day fallback in the UI.
+func looksGenerated(session store.Session) bool {
+	suffix, ok := strings.CutPrefix(session.Name, session.Tool+"-")
+	if !ok {
+		return false
+	}
+	switch len(suffix) {
+	case 4:
+		_, err := strconv.ParseUint(suffix, 16, 16)
+		return err == nil
+	case 6:
+		_, err := strconv.ParseUint(suffix, 10, 32)
+		return err == nil
+	default:
+		return false
+	}
+}
 
 // RenameAvailableNote tells a custom-named session that rename exists for
 // later use without asking it to rename now.
@@ -78,17 +142,17 @@ func opensWithSlashCommand(prompt string) bool {
 }
 
 // Prompt prepends the short agent notes a first prompt can carry: auto-named
-// sessions must rename once, custom-named sessions only learn that rename is
+// sessions learn when to rename, custom-named sessions only learn that rename is
 // available later, and a session without MCP tools learns where the rest of
 // the workspace is. The coordination note leads because both rename notes
 // end by handing over to the task.
-func Prompt(note, prompt string, autoNamed bool) string {
+func Prompt(note, prompt string, autoNamed bool, namingContext string) string {
 	if !DirectiveEmbeddable(prompt) {
 		return prompt
 	}
 	directive := RenameAvailableNote
 	if autoNamed {
-		directive = RenameDirective
+		directive = RenameDirective + namingContext
 	}
 	if note != "" {
 		return note + "\n\n" + directive + "\n\n" + prompt
@@ -130,9 +194,9 @@ type Plan struct {
 // session id launch with one, so a later revive resumes this exact
 // conversation rather than the directory's most recent one; tools without
 // the flag mint their own id, captured after launch by the poller.
-func Assemble(toolName string, tool config.Tool, rawPrompt string, autoNamed, proactive bool) Plan {
+func Assemble(toolName string, tool config.Tool, rawPrompt string, autoNamed, proactive bool, namingContext string) Plan {
 	note := coordinationNote(toolName, tool, proactive)
-	prompt := Prompt(note, rawPrompt, autoNamed)
+	prompt := Prompt(note, rawPrompt, autoNamed, namingContext)
 	plan := Plan{Command: WithPrompt(tool, tool.Command, prompt)}
 	if tool.PromptMode != "send" {
 		plan.LaunchPrompt = prompt
@@ -140,7 +204,7 @@ func Assemble(toolName string, tool config.Tool, rawPrompt string, autoNamed, pr
 	if tool.PromptMode == "send" && prompt != "" {
 		plan.PendingInputs = append(plan.PendingInputs, prompt)
 	}
-	plan.PendingInputs = append(plan.PendingInputs, notesAfter(rawPrompt, note, autoNamed)...)
+	plan.PendingInputs = append(plan.PendingInputs, notesAfter(rawPrompt, note, autoNamed, namingContext)...)
 	if tool.SessionIDFlag != "" {
 		plan.AgentSessionID = uuid.NewString()
 		plan.Command += " " + tool.SessionIDFlag + " " + plan.AgentSessionID
@@ -149,24 +213,24 @@ func Assemble(toolName string, tool config.Tool, rawPrompt string, autoNamed, pr
 }
 
 // AssembleResume opens conversation resumeID and types any prompt in once it is up.
-func AssembleResume(toolName string, tool config.Tool, rawPrompt, resumeID string, autoNamed, proactive bool) Plan {
+func AssembleResume(toolName string, tool config.Tool, rawPrompt, resumeID string, autoNamed, proactive bool, namingContext string) Plan {
 	plan := Plan{Command: ReviveCommand(tool, resumeID), AgentSessionID: resumeID}
 	if rawPrompt == "" {
 		return plan
 	}
 	note := coordinationNote(toolName, tool, proactive)
-	plan.PendingInputs = append([]string{Prompt(note, rawPrompt, autoNamed)}, notesAfter(rawPrompt, note, autoNamed)...)
+	plan.PendingInputs = append([]string{Prompt(note, rawPrompt, autoNamed, namingContext)}, notesAfter(rawPrompt, note, autoNamed, namingContext)...)
 	return plan
 }
 
 // notesAfter queues the notes a prompt led by a slash command cannot carry.
-func notesAfter(rawPrompt, note string, autoNamed bool) []string {
+func notesAfter(rawPrompt, note string, autoNamed bool, namingContext string) []string {
 	if DirectiveEmbeddable(rawPrompt) {
 		return nil
 	}
 	var notes []string
 	if autoNamed {
-		notes = append(notes, DeferredRenameDirective)
+		notes = append(notes, DeferredRenameDirective+namingContext)
 	}
 	if note != "" {
 		notes = append(notes, note)

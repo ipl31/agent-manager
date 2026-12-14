@@ -137,7 +137,8 @@ func Run(services Services, request Request) (Result, error) {
 		if err != nil {
 			return result, err
 		}
-		plan = launch.Assemble(request.ToolName, tool, request.Prompt, request.AutoNamed, proactive)
+		namingContext := launch.NamingContext(services.Store, request.Group, request.AutoNamed)
+		plan = launch.Assemble(request.ToolName, tool, request.Prompt, request.AutoNamed, proactive, namingContext)
 	}
 	result.Plan = &plan
 	var worktree *sessioncmd.WorktreeRequest

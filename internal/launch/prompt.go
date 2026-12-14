@@ -2,16 +2,24 @@ package launch
 
 import "strings"
 
+// Saved launch and pending prompts can still carry the previous wording.
+const legacyRenameDirective = `First, run this exact shell command once, replacing <name> with a short 2-4 word kebab-case name for the broad feature or theme of this whole session (not one subtask of a larger feature): agent-manager rename "<name>". Run rename only this once. Do not rename again later in the conversation unless the user explicitly asks you to rename; if they do, pick a broad name from context, not a narrow step. Then do the task:`
+
+const legacyDeferredRenameDirective = `Run this exact shell command once, replacing <name> with a short 2-4 word kebab-case name for the broad feature or theme of this whole session (not one subtask of a larger feature): agent-manager rename "<name>". Run rename only this once. Do not rename again later in the conversation unless the user explicitly asks you to rename; if they do, pick a broad name from context, not a narrow step. Then continue.`
+
 func DeliveredPrompt(text string) string {
-	if text == DeferredRenameDirective {
-		return ""
-	}
 	for _, note := range []string{ProactiveCoordinationNote, OnRequestCoordinationNote} {
 		if text == note {
 			return ""
 		}
 		text = strings.TrimPrefix(text, note+"\n\n")
 	}
-	text = strings.TrimPrefix(text, RenameDirective+"\n\n")
-	return strings.TrimPrefix(text, RenameAvailableNote+"\n\n")
+	header, rest, _ := strings.Cut(text, "\n\n")
+	directive, _, _ := strings.Cut(header, "\n"+hierarchyPrefix)
+	switch directive {
+	case RenameDirective, DeferredRenameDirective, legacyRenameDirective, legacyDeferredRenameDirective, RenameAvailableNote:
+		return rest
+	default:
+		return text
+	}
 }

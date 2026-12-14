@@ -824,6 +824,28 @@ func TestServerInstructionsSurviveTheClientLimit(t *testing.T) {
 	}
 }
 
+func TestNamingDescriptionsWaitForTaskAndRespectCoordination(t *testing.T) {
+	for _, proactive := range []bool{false, true} {
+		session := connectServer(t, NewServer(t.TempDir(), "abc123", "test", proactive))
+		listed, err := session.ListTools(context.Background(), nil)
+		testenv.Must(t, err)
+		for _, tool := range listed.Tools {
+			var wants []string
+			switch tool.Name {
+			case "rename":
+				wants = []string{"first concrete task", "read its title", "author metadata", "explicit project naming instructions", "own group, then its ancestors", "only if the user asks", "Rename once", "Keep user-provided names"}
+			case "create_session":
+				wants = []string{"Keep an explicit name", "project naming convention", "issue or PR title", "author metadata", "keep its placeholder"}
+			}
+			for _, want := range wants {
+				if !strings.Contains(strings.ToLower(tool.Description), strings.ToLower(want)) {
+					t.Fatalf("%s proactive=%v: description lacks %q: %s", tool.Name, proactive, want, tool.Description)
+				}
+			}
+		}
+	}
+}
+
 func TestSessionDescriptionsTeachWhenAndHowToChainTools(t *testing.T) {
 	session := connect(t, t.TempDir(), "abc123")
 	listed, err := session.ListTools(context.Background(), nil)

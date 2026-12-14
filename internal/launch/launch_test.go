@@ -27,24 +27,24 @@ func TestMain(m *testing.M) {
 }
 
 func TestPromptInjectsDirectiveOnlyForAutoNamedWithPrompt(t *testing.T) {
-	withDirective := Prompt("", "build the api", true)
+	withDirective := Prompt("", "build the api", true, "")
 	if !strings.HasPrefix(withDirective, RenameDirective+"\n\n") || !strings.HasSuffix(withDirective, "build the api") {
 		t.Fatalf("auto-named prompt should carry the directive, got %q", withDirective)
 	}
-	named := Prompt("", "build the api", false)
+	named := Prompt("", "build the api", false, "")
 	if !strings.HasPrefix(named, RenameAvailableNote+"\n\n") || !strings.HasSuffix(named, "build the api") {
 		t.Fatalf("custom-named prompt should note rename is optional later, got %q", named)
 	}
 	if strings.Contains(named, "Run rename only this once") || strings.HasPrefix(named, RenameDirective) {
 		t.Fatalf("custom-named prompt must not force a rename, got %q", named)
 	}
-	if got := Prompt("", "", true); got != "" {
+	if got := Prompt("", "", true, ""); got != "" {
 		t.Fatalf("promptless session should stay clean, got %q", got)
 	}
-	if got := Prompt("", "/compact keep the api notes", true); got != "/compact keep the api notes" {
+	if got := Prompt("", "/compact keep the api notes", true, ""); got != "/compact keep the api notes" {
 		t.Fatalf("slash-command prompt should stay clean, got %q", got)
 	}
-	if got := Prompt("", "/compact keep the api notes", false); got != "/compact keep the api notes" {
+	if got := Prompt("", "/compact keep the api notes", false, ""); got != "/compact keep the api notes" {
 		t.Fatalf("named slash-command prompt should stay clean, got %q", got)
 	}
 }
@@ -69,8 +69,8 @@ func TestWithPromptComposesPerToolStyle(t *testing.T) {
 
 func TestAssembleRoutesPromptAndDirective(t *testing.T) {
 	flagged := config.Tool{Command: "claude", PromptFlag: "-p", SessionIDFlag: "--session-id"}
-	plan := Assemble("claude", flagged, "build the api", true, true)
-	if !strings.HasPrefix(plan.Command, "claude -p '"+RenameDirective) {
+	plan := Assemble("claude", flagged, "build the api", true, true, "")
+	if !strings.HasPrefix(plan.Command, "claude -p "+tmux.ShellQuote(RenameDirective+"\n\nbuild the api")) {
 		t.Fatalf("auto-named flagged command = %q", plan.Command)
 	}
 	if plan.AgentSessionID == "" || !strings.Contains(plan.Command, "--session-id "+plan.AgentSessionID) {
@@ -80,13 +80,13 @@ func TestAssembleRoutesPromptAndDirective(t *testing.T) {
 		t.Fatalf("an embeddable directive needs no pending input, got %v", plan.PendingInputs)
 	}
 
-	deferred := Assemble("claude", flagged, "/compact the notes", true, true)
+	deferred := Assemble("claude", flagged, "/compact the notes", true, true, "")
 	if len(deferred.PendingInputs) != 1 || deferred.PendingInputs[0] != DeferredRenameDirective {
 		t.Fatalf("slash-command launch should defer the directive, got %v", deferred.PendingInputs)
 	}
 
 	sent := config.Tool{Command: "hermes", PromptMode: "send"}
-	typed := Assemble("hermes", sent, "build the api", false, true)
+	typed := Assemble("hermes", sent, "build the api", false, true, "")
 	if typed.Command != "hermes" {
 		t.Fatalf("send-mode command = %q", typed.Command)
 	}
@@ -107,7 +107,7 @@ func TestAssembleNotesCoordinationOnlyForToolsWithoutMCP(t *testing.T) {
 		{proactive: false, note: OnRequestCoordinationNote},
 	} {
 		noClient := config.Tool{Command: "pi", PromptFlag: "-p"}
-		carried := Assemble("pi", noClient, "build the api", false, mode.proactive)
+		carried := Assemble("pi", noClient, "build the api", false, mode.proactive, "")
 		if !strings.Contains(carried.Command, mode.note) {
 			t.Fatalf("a tool with no MCP client should be pointed at the subcommands, got %q", carried.Command)
 		}
@@ -116,27 +116,100 @@ func TestAssembleNotesCoordinationOnlyForToolsWithoutMCP(t *testing.T) {
 		}
 
 		withClient := config.Tool{Command: "claude", PromptFlag: "-p"}
-		if plan := Assemble("claude", withClient, "build the api", false, mode.proactive); strings.Contains(plan.Command, mode.note) {
+		if plan := Assemble("claude", withClient, "build the api", false, mode.proactive, ""); strings.Contains(plan.Command, mode.note) {
 			t.Fatalf("a tool whose MCP tool descriptions say this already must not repeat it, got %q", plan.Command)
 		}
 
-		commandCode := Assemble("command-code", config.Tool{Command: "cmd"}, "build the api", false, mode.proactive)
+		commandCode := Assemble("command-code", config.Tool{Command: "cmd"}, "build the api", false, mode.proactive, "")
 		if strings.Contains(commandCode.Command, mode.note) {
 			t.Fatalf("command-code registers MCP on spawn, so it must not get the subcommand note, got %q", commandCode.Command)
 		}
 
-		deferred := Assemble("pi", noClient, "/compact the notes", true, mode.proactive)
+		deferred := Assemble("pi", noClient, "/compact the notes", true, mode.proactive, "")
 		if len(deferred.PendingInputs) != 2 ||
 			deferred.PendingInputs[0] != DeferredRenameDirective || deferred.PendingInputs[1] != mode.note {
 			t.Fatalf("a launch needing both should queue them in reading order, got %v", deferred.PendingInputs)
 		}
 
-		promptless := Assemble("pi", noClient, "", false, mode.proactive)
+		promptless := Assemble("pi", noClient, "", false, mode.proactive, "")
 		if promptless.Command != noClient.Command {
 			t.Fatalf("a promptless launch command should stay clean, got %q", promptless.Command)
 		}
 		if len(promptless.PendingInputs) != 1 || promptless.PendingInputs[0] != mode.note {
 			t.Fatalf("a prompt that cannot carry the note should queue it, got %v", promptless.PendingInputs)
+		}
+	}
+}
+
+func TestNamingContextUsesGroupAncestorsAndSessionNames(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+	testenv.Must(t, err)
+	t.Cleanup(func() { testenv.Must(t, st.Close()) })
+	for _, session := range []store.Session{
+		{ID: "roadmap", Name: "quarterly-roadmap-review", Group: "Acme", Tool: "codex"},
+		{ID: "customer", Name: "customer-billing-review", Group: "Acme/Customers", Tool: "claude"},
+		{ID: "invoice", Name: "northwind-invoice-export", Group: "Acme/Customers/northwind", Tool: "pi"},
+		{ID: "other", Name: "southwind-billing-sync", Group: "Acme/Customers/southwind", Tool: "pi"},
+		{ID: "abcd1234", Name: "grok-abcd", Group: "Acme/Customers/northwind", Tool: "grok"},
+		{ID: "ui-spawn", Name: "codex-a1b2", Group: "Acme/Customers/northwind", Tool: "codex"},
+		{ID: "fallback", Name: "codex-035500", Group: "Acme/Customers/northwind", Tool: "codex"},
+		{ID: "shell", Name: "customer-shell", Group: "Acme/Customers", Tool: "terminal"},
+		{ID: "archive", Name: "old-archived-task", Group: "Acme/Customers", Tool: "codex", Archived: true},
+		{ID: "root", Name: "other-project", Tool: "codex"},
+	} {
+		testenv.Must(t, st.CreateSession(session))
+	}
+	const group = "Acme/Customers/northwind"
+	want := "\n" + hierarchyPrefix + `"Acme" ("quarterly-roadmap-review") > "Customers" ("customer-billing-review") > "northwind" ("northwind-invoice-export")`
+	if got := NamingContext(st, group, true); got != want {
+		t.Fatalf("hierarchy = %q, want %q", got, want)
+	}
+	if got := NamingContext(st, "Other/Empty", true); got != "\n"+hierarchyPrefix+`"Other" > "Empty"` {
+		t.Fatalf("hierarchy with no examples = %q", got)
+	}
+	if got := NamingContext(st, "", true); got != "" {
+		t.Fatalf("ungrouped session got %q", got)
+	}
+	if got := NamingContext(st, group, false); got != "" {
+		t.Fatalf("explicitly named session got %q", got)
+	}
+}
+
+func TestTaskNamingGuidanceReachesEveryAgentLaunch(t *testing.T) {
+	cfg, err := config.Default()
+	testenv.Must(t, err)
+	context := "\n" + hierarchyPrefix + `"Acme" > "Bugs" ("bug-1203-login-timeout")`
+	for _, name := range cfg.AgentToolNames() {
+		tool := cfg.Tools[name]
+		for _, proactive := range []bool{false, true} {
+			initial := Assemble(name, tool, "Hello!", true, proactive, context)
+			message := initial.LaunchPrompt
+			if tool.PromptMode == "send" {
+				message = initial.PendingInputs[0]
+			}
+			for _, want := range []string{"read its title", "author metadata", "first concrete task", "only if the user asks", context} {
+				if !strings.Contains(message, want) {
+					t.Fatalf("%s proactive=%v: initial prompt lacks %q: %q", name, proactive, want, message)
+				}
+			}
+			if got := DeliveredPrompt(message); got != "Hello!" {
+				t.Fatalf("%s proactive=%v: delivered prompt = %q", name, proactive, got)
+			}
+			for _, prompt := range []string{"", "/compact"} {
+				plan := Assemble(name, tool, prompt, true, proactive, context)
+				notes := plan.PendingInputs
+				if tool.PromptMode == "send" && prompt != "" {
+					if notes[0] != prompt {
+						t.Fatalf("%s slash prompt changed: %q", name, notes)
+					}
+					notes = notes[1:]
+				} else if plan.LaunchPrompt != prompt {
+					t.Fatalf("%s launch prompt changed: %q", name, plan.LaunchPrompt)
+				}
+				if len(notes) == 0 || notes[0] != DeferredRenameDirective+context || DeliveredPrompt(notes[0]) != "" {
+					t.Fatalf("%s proactive=%v prompt=%q: deferred notes = %q", name, proactive, prompt, notes)
+				}
+			}
 		}
 	}
 }
@@ -507,11 +580,11 @@ func TestEnvironmentKeepsGrokOffTheSharedLeader(t *testing.T) {
 func TestAssembleCarriesTheDirectiveOverAPastedImagePath(t *testing.T) {
 	flagged := config.Tool{Command: "claude", PromptFlag: "-p"}
 	prompt := "/var/folders/_b/T/agent-manager-pastes/paste-268.png why is this session working?"
-	plan := Assemble("claude", flagged, prompt, true, true)
+	plan := Assemble("claude", flagged, prompt, true, true, "")
 	if len(plan.PendingInputs) != 0 {
 		t.Fatalf("a prompt led by an image path is no slash command, got %v", plan.PendingInputs)
 	}
-	if !strings.Contains(plan.Command, RenameDirective) || !strings.Contains(plan.Command, prompt) {
+	if !strings.Contains(plan.Command, tmux.ShellQuote(RenameDirective+"\n\n"+prompt)) {
 		t.Fatalf("directive should ride the prompt, got %q", plan.Command)
 	}
 	if DirectiveEmbeddable("/compact") || DirectiveEmbeddable("/land-pr now") {
@@ -523,7 +596,7 @@ func TestMuseLaunchAndRevive(t *testing.T) {
 	cfg, err := config.Default()
 	testenv.Must(t, err)
 	tool := cfg.Tools["muse"]
-	plan := Assemble("muse", tool, "fix the bug", false, true)
+	plan := Assemble("muse", tool, "fix the bug", false, true, "")
 	// Muse carries the MCP tools, whose descriptions stand in for the note.
 	if !strings.HasPrefix(plan.Command, "muse '") || strings.Contains(plan.Command, ProactiveCoordinationNote) || !strings.Contains(plan.Command, "fix the bug") {
 		t.Fatalf("launch = %+v", plan)
@@ -543,7 +616,7 @@ func TestAntigravityLaunchAndRevive(t *testing.T) {
 	cfg, err := config.Default()
 	testenv.Must(t, err)
 	tool := cfg.Tools["antigravity"]
-	plan := Assemble("antigravity", tool, "fix the bug", false, true)
+	plan := Assemble("antigravity", tool, "fix the bug", false, true, "")
 	// agy carries the MCP tools, whose descriptions stand in for the note.
 	if !strings.HasPrefix(plan.Command, "agy -i '") || !strings.Contains(plan.Command, "fix the bug") || strings.Contains(plan.Command, ProactiveCoordinationNote) {
 		t.Fatalf("launch = %+v", plan)
@@ -647,11 +720,11 @@ func TestAssembleResumesEveryAgentCLIByID(t *testing.T) {
 		if !strings.Contains(tool.ResumeByIDCommand, "{id}") {
 			t.Fatalf("%s has no resume_by_id_command to resume with: %q", name, tool.ResumeByIDCommand)
 		}
-		quiet := AssembleResume(name, tool, "", "conv-1", true, true)
+		quiet := AssembleResume(name, tool, "", "conv-1", true, true, "")
 		if quiet.Command != want || quiet.AgentSessionID != "conv-1" || quiet.LaunchPrompt != "" || len(quiet.PendingInputs) != 0 {
 			t.Fatalf("%s promptless resume = %+v, want %q and nothing sent", name, quiet, want)
 		}
-		prompted := AssembleResume(name, tool, "pick up where we left off", "conv-1", false, true)
+		prompted := AssembleResume(name, tool, "pick up where we left off", "conv-1", false, true, "")
 		if prompted.Command != want || prompted.LaunchPrompt != "" || len(prompted.PendingInputs) != 1 || !strings.HasSuffix(prompted.PendingInputs[0], "pick up where we left off") {
 			t.Fatalf("%s prompted resume = %+v, want the prompt typed in", name, prompted)
 		}
@@ -660,11 +733,11 @@ func TestAssembleResumesEveryAgentCLIByID(t *testing.T) {
 
 func TestAssembleResumeQueuesTheNotesASlashCommandCannotCarry(t *testing.T) {
 	noClient := config.Tool{Command: "pi", ResumeByIDCommand: "pi --session {id}"}
-	named := AssembleResume("pi", noClient, "summarize where we are", "conv-1", true, true)
+	named := AssembleResume("pi", noClient, "summarize where we are", "conv-1", true, true, "")
 	if len(named.PendingInputs) != 1 || !strings.Contains(named.PendingInputs[0], RenameDirective) || !strings.Contains(named.PendingInputs[0], ProactiveCoordinationNote) {
 		t.Fatalf("an auto-named prompted resume should carry its notes, got %q", named.PendingInputs)
 	}
-	slash := AssembleResume("pi", noClient, "/compact the notes", "conv-1", true, true)
+	slash := AssembleResume("pi", noClient, "/compact the notes", "conv-1", true, true, "")
 	want := []string{"/compact the notes", DeferredRenameDirective, ProactiveCoordinationNote}
 	if !slices.Equal(slash.PendingInputs, want) {
 		t.Fatalf("a slash-command resume = %q, want %q", slash.PendingInputs, want)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/YoanWai/agent-manager/internal/launch"
 	"github.com/YoanWai/agent-manager/internal/remote"
 	"github.com/YoanWai/agent-manager/internal/report"
 	"github.com/YoanWai/agent-manager/internal/sessioncmd"
@@ -20,7 +21,7 @@ import (
 )
 
 type renameArgs struct {
-	Name string `json:"name" jsonschema:"short 2-4 word kebab-case name for the broad feature of this whole session, not one subtask"`
+	Name string `json:"name" jsonschema:"short project-conforming kebab-case name for the whole task, with verified reference metadata when required"`
 }
 
 type reviewArgs struct {
@@ -57,7 +58,7 @@ type readTerminalArgs struct {
 type listSessionsArgs struct{}
 
 type createSessionArgs struct {
-	Name        string  `json:"name,omitempty" jsonschema:"kebab-case name for the new session, 2-4 words naming the work it will do (e.g. payments-retry-fix); leave empty only when the task is unknown, and the new agent will name itself"`
+	Name        string  `json:"name,omitempty" jsonschema:"explicit name, or a short project-conforming kebab-case name for the whole task; omit to let the new agent name itself once it has enough context"`
 	Prompt      string  `json:"prompt,omitempty" jsonschema:"first task to hand the new agent, written as a full instruction; an empty task sends only the saved prompt when one is selected, otherwise it starts idle"`
 	Saved       string  `json:"saved,omitempty" jsonschema:"name of a saved prompt from Settings; resolved freshly at creation and prepended literally to the first task; omit for none; a missing name refuses creation"`
 	Tool        string  `json:"tool,omitempty" jsonschema:"agent CLI to run, such as claude, codex, opencode, gemini or grok; defaults to the caller's CLI, or to the one picked in settings when the caller is a terminal; call list_sessions to see which are in use"`
@@ -302,11 +303,8 @@ func newServerWithMailbox(sessionID, version string, proactive bool, terminals t
 
 	addTool(server, noCaller, &mcp.Tool{
 		Name: "rename",
-		Description: "Rename this session to a short 2-4 word kebab-case name for the broad feature it is about. " +
-			"Call once at the start only when the session still has a placeholder name (e.g. claude-a1b2). " +
-			"If the session already has a real name, leave it unless the user asks to rename. " +
-			"Prefer a broad feature name over a single subtask. " +
-			"The result reports the name Agent Manager applied, or why the session keeps its current one.",
+		Description: "Rename this session. " + launch.TaskNamingGuidance + " " + launch.RenameTiming + launch.NamingExamples +
+			" The result reports the name Agent Manager applied, or why the session keeps its current one.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args renameArgs) (*mcp.CallToolResult, any, error) {
 		return textResult(mailbox.Rename(ctx, sessionID, args.Name))
 	})
@@ -395,7 +393,8 @@ func newServerWithMailbox(sessionID, version string, proactive bool, terminals t
 		Description: "Start another agent CLI in its own Agent Manager session and hand it a task, so independent work runs beside this conversation instead of queued behind it. " +
 			"The new session is a full CLI process of its own on the user's machine, which the user can watch and type into, and it can run a different CLI than this one. " +
 			spawnWhen +
-			"Pass a descriptive name and a prompt stating the whole task, since the new agent cannot see this conversation, and worktree true for repo work so it edits its own checkout and branch. " +
+			"Pass a prompt stating the whole task, since the new agent cannot see this conversation, and worktree true for repo work so it edits its own checkout and branch. " +
+			"Keep an explicit name from the user. Otherwise use the project naming convention for the whole task and verify any issue or PR title and required author metadata first. If the task or convention still needs context, omit the name to let the new agent keep its placeholder until it can name the task. " +
 			"Pass resume with a conversation id the CLI saved earlier to bring that conversation in as a session instead. " +
 			"Follow it with read_session and send_session; use create_terminal instead for a plain shell.",
 		Annotations: toolAnnotations(false, false, true),

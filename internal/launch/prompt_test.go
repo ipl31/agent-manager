@@ -21,3 +21,18 @@ func TestTypedPromptStripsLaunchNotes(t *testing.T) {
 		t.Fatalf("an undecorated prompt should pass through, got %q", got)
 	}
 }
+
+func TestDeliveredPromptStripsHierarchyAndPreviousWording(t *testing.T) {
+	const task = "Review this PR\n\nInclude the test plan."
+	context := "\n" + hierarchyPrefix + `"Acme" ("quotes\n\nare escaped") > "Bugs"`
+	for _, prefix := range []string{RenameDirective + context, legacyRenameDirective, RenameAvailableNote} {
+		if got := DeliveredPrompt(prefix + "\n\n" + task); got != task {
+			t.Fatalf("delivered prompt = %q, want %q", got, task)
+		}
+	}
+	for _, note := range []string{DeferredRenameDirective + context, legacyDeferredRenameDirective} {
+		if got := DeliveredPrompt(note); got != "" {
+			t.Fatalf("manager note recorded as a prompt: %q", got)
+		}
+	}
+}

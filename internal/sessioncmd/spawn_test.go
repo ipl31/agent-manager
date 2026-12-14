@@ -61,6 +61,11 @@ func TestSessionsCreateAutoNamesAndAsksForARename(t *testing.T) {
 	if created.Name != "echoer-"+created.ID[:4] {
 		t.Fatalf("auto-named session = %q", created.Name)
 	}
+	stored, err := h.store.Get(created.ID)
+	testenv.Must(t, err)
+	if !strings.Contains(stored.LaunchPrompt, `"backend" ("calling-agent")`) {
+		t.Fatalf("launch did not carry inherited group examples: %q", stored.LaunchPrompt)
+	}
 	waitForSessionOutput(t, h.sessions, h.caller.ID, created.ID, "build the api")
 }
 

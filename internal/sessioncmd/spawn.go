@@ -135,9 +135,10 @@ func (s *Sessions) Create(sessionID string, opts CreateSessionOptions) (Session,
 	if worktreeGit != nil {
 		worktree = &WorktreeRequest{Base: base, Fetch: fetchSetting != "off"}
 	}
-	plan := launch.Assemble(toolName, chosen, prompt, autoNamed, proactive)
+	namingContext := launch.NamingContext(runtime.store, group, autoNamed)
+	plan := launch.Assemble(toolName, chosen, prompt, autoNamed, proactive, namingContext)
 	if resume != "" {
-		plan = launch.AssembleResume(toolName, chosen, prompt, resume, autoNamed, proactive)
+		plan = launch.AssembleResume(toolName, chosen, prompt, resume, autoNamed, proactive, namingContext)
 	}
 	launched, err := lifecycle.Spawn(SpawnRequest{
 		Session:  store.Session{ID: id, Name: name, Tool: toolName, Cwd: dir, Group: group, Choice: choice, Environment: environment, SpawnedBy: caller.ID},
