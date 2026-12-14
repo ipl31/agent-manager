@@ -169,12 +169,12 @@ const quoteHistoryLines = 300
 // session — rename directives, the coordination note, an inbox envelope —
 // which echo back exactly like a user prompt and must not read as one.
 var managerEchoOpenings = []string{
-	launch.TaskNamingOpening,
+	launch.ManagerMessagePrefix,
+	launch.LegacyTaskNamingOpening,
 	"Run this exact shell command once,",
 	"First, run this exact shell command once,",
 	"This session is already named.",
 	"Other agent sessions may be running beside you",
-	"[agent-manager] ",
 }
 
 // transcriptTailCache keeps one transcript's extraction keyed to its file

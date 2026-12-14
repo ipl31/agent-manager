@@ -25,11 +25,14 @@ import (
 	"github.com/google/uuid"
 )
 
-// TaskNamingOpening also identifies the directive when the pane wraps its echo.
-const TaskNamingOpening = "Identify the whole task from"
+// ManagerMessagePrefix fits on the echo's first line even in a narrow pane.
+const ManagerMessagePrefix = "[agent-manager] "
+
+// LegacyTaskNamingOpening identifies task-first directives sent before the marker.
+const LegacyTaskNamingOpening = "Identify the whole task from the user's request,"
 
 // TaskNamingGuidance is shared by the launch notes and the MCP naming tools.
-const TaskNamingGuidance = TaskNamingOpening + ` the user's request, conversation context and project instructions. For an issue or PR that is the task, read its title and any author metadata the naming convention needs. Follow explicit project naming instructions first. Choose a short kebab-case name for the requested action and affected feature or problem, keeping a verified issue or PR number and author when the convention calls for them. Use existing names as examples of structure only. Never guess missing task details.`
+const TaskNamingGuidance = LegacyTaskNamingOpening + ` conversation context and project instructions. For an issue or PR that is the task, read its title and any author metadata the naming convention needs. Follow explicit project naming instructions first. Choose a short kebab-case name for the requested action and affected feature or problem, keeping a verified issue or PR number and author when the convention calls for them. Use existing names as examples of structure only. Never guess missing task details.`
 
 const RenameTiming = `Keep the placeholder until the first concrete task. A greeting, empty launch or housekeeping slash command is not a task. Rename once when you have enough context. Keep user-provided names and established task names unless the user explicitly asks for a rename.`
 
@@ -37,9 +40,11 @@ const NamingExamples = ` Use the group hierarchy for context and prefer examples
 
 const renameAction = ` Use the MCP rename tool or run agent-manager rename "<name>" in your shell.`
 
-const RenameDirective = TaskNamingGuidance + " " + RenameTiming + NamingExamples + renameAction + " Then do the task:"
+const deferredRenameDirective = TaskNamingGuidance + " " + RenameTiming + NamingExamples + renameAction
+const renameDirective = deferredRenameDirective + " Then do the task:"
 
-const DeferredRenameDirective = TaskNamingGuidance + " " + RenameTiming + NamingExamples + renameAction
+const RenameDirective = ManagerMessagePrefix + renameDirective
+const DeferredRenameDirective = ManagerMessagePrefix + deferredRenameDirective
 
 const hierarchyPrefix = "Project groups (outermost first): "
 
@@ -118,15 +123,20 @@ func looksGenerated(session store.Session) bool {
 
 // RenameAvailableNote tells a custom-named session that rename exists for
 // later use without asking it to rename now.
-const RenameAvailableNote = `This session is already named. You can rename it later with agent-manager rename "<name>" only if the user asks. Do not rename it now. Then do the task:`
+const RenameAvailableNote = ManagerMessagePrefix + renameAvailableNote
+
+const renameAvailableNote = `This session is already named. You can rename it later with agent-manager rename "<name>" only if the user asks. Do not rename it now. Then do the task:`
 
 // The coordination notes point a session at the subcommands, in the mode
 // the user picked. Only tools whose agent has no MCP client get one; the
-// rest hear the same from the MCP server's instructions. Both open alike,
-// which is how the poller tells either echo for the manager's own words.
-const ProactiveCoordinationNote = `Other agent sessions may be running beside you in Agent Manager. In proactive mode you may list them on your own. Run "agent-manager help" in your shell for the subcommands that list them, message them, share a task list and reserve the files you are about to edit.`
+// rest hear the same from the MCP server's instructions.
+const ProactiveCoordinationNote = ManagerMessagePrefix + proactiveCoordinationNote
 
-const OnRequestCoordinationNote = `Other agent sessions may be running beside you in Agent Manager. Work with them only when the user asks: on your own, do not list, message, spawn or wait on sessions, or claim tasks from the shared list. When the user does ask, run "agent-manager help" in your shell for the subcommands.`
+const proactiveCoordinationNote = `Other agent sessions may be running beside you in Agent Manager. In proactive mode you may list them on your own. Run "agent-manager help" in your shell for the subcommands that list them, message them, share a task list and reserve the files you are about to edit.`
+
+const OnRequestCoordinationNote = ManagerMessagePrefix + onRequestCoordinationNote
+
+const onRequestCoordinationNote = `Other agent sessions may be running beside you in Agent Manager. Work with them only when the user asks: on your own, do not list, message, spawn or wait on sessions, or claim tasks from the shared list. When the user does ask, run "agent-manager help" in your shell for the subcommands.`
 
 func coordinationNote(toolName string, tool config.Tool, proactive bool) string {
 	if mcpreg.Style(toolName, tool.MCP) != mcpreg.StyleNone {

@@ -10,16 +10,15 @@ const legacyDeferredRenameDirective = `Run this exact shell command once, replac
 const legacyProactiveCoordinationNote = `Other agent sessions may be running beside you in Agent Manager: run "agent-manager help" in your shell for the subcommands that list them, message them, share a task list and reserve the files you are about to edit.`
 
 func DeliveredPrompt(text string) string {
-	for _, note := range []string{ProactiveCoordinationNote, OnRequestCoordinationNote, legacyProactiveCoordinationNote} {
-		if text == note {
-			return ""
-		}
-		text = strings.TrimPrefix(text, note+"\n\n")
-	}
 	header, rest, _ := strings.Cut(text, "\n\n")
+	switch strings.TrimPrefix(header, ManagerMessagePrefix) {
+	case proactiveCoordinationNote, onRequestCoordinationNote, legacyProactiveCoordinationNote:
+		text = rest
+		header, rest, _ = strings.Cut(text, "\n\n")
+	}
 	directive, _, _ := strings.Cut(header, "\n"+hierarchyPrefix)
-	switch directive {
-	case RenameDirective, DeferredRenameDirective, legacyRenameDirective, legacyDeferredRenameDirective, RenameAvailableNote:
+	switch strings.TrimPrefix(directive, ManagerMessagePrefix) {
+	case renameDirective, deferredRenameDirective, legacyRenameDirective, legacyDeferredRenameDirective, renameAvailableNote:
 		return rest
 	default:
 		return text
