@@ -125,10 +125,12 @@ func TestAssembleNotesCoordinationOnlyForToolsWithoutMCP(t *testing.T) {
 			t.Fatalf("command-code registers MCP on spawn, so it must not get the subcommand note, got %q", commandCode.Command)
 		}
 
-		deferred := Assemble("pi", noClient, "/compact the notes", true, mode.proactive, "")
-		if len(deferred.PendingInputs) != 2 ||
-			deferred.PendingInputs[0] != DeferredRenameDirective || deferred.PendingInputs[1] != mode.note {
-			t.Fatalf("a launch needing both should queue them in reading order, got %v", deferred.PendingInputs)
+		for _, prompt := range []string{"/compact the notes", ""} {
+			deferred := Assemble("pi", noClient, prompt, true, mode.proactive, "")
+			want := mode.note + "\n\n" + DeferredRenameDirective
+			if !slices.Equal(deferred.PendingInputs, []string{want}) || DeliveredPrompt(want) != "" {
+				t.Fatalf("proactive=%v: launch %q must deliver one policy and naming note, got %q", mode.proactive, prompt, deferred.PendingInputs)
+			}
 		}
 
 		promptless := Assemble("pi", noClient, "", false, mode.proactive, "")
@@ -175,6 +177,33 @@ func TestNamingContextUsesGroupAncestorsAndSessionNames(t *testing.T) {
 	}
 }
 
+func TestNamingContextReservesExamplesForAncestors(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+	testenv.Must(t, err)
+	t.Cleanup(func() { testenv.Must(t, st.Close()) })
+	const leaf = "Acme/Customers/northwind"
+	for _, session := range []store.Session{
+		{ID: "roadmap", Name: "quarterly-roadmap-review", Group: "Acme", Tool: "codex"},
+		{ID: "billing", Name: "customer-billing-review", Group: "Acme/Customers", Tool: "claude"},
+	} {
+		testenv.Must(t, st.CreateSession(session))
+	}
+	for i := range 8 {
+		id := strconv.Itoa(i)
+		testenv.Must(t, st.CreateSession(store.Session{
+			ID: id, Name: "northwind-" + id + "-" + strings.Repeat("a", 680), Group: leaf, Tool: "pi",
+		}))
+	}
+	got := NamingContext(st, leaf, true)
+	const wantHead = `"Acme" ("quarterly-roadmap-review") > "Customers" ("customer-billing-review") > "northwind" (`
+	if !strings.HasPrefix(got, "\n"+hierarchyPrefix+wantHead) {
+		t.Fatalf("busy leaf crowded out ancestor examples: %.140q", got)
+	}
+	if count := strings.Count(got, `"northwind-`); count != 5 {
+		t.Fatalf("included %d leaf examples, want 5 within the budget", count)
+	}
+}
+
 func TestTaskNamingGuidanceReachesEveryAgentLaunch(t *testing.T) {
 	cfg, err := config.Default()
 	testenv.Must(t, err)
@@ -206,7 +235,7 @@ func TestTaskNamingGuidanceReachesEveryAgentLaunch(t *testing.T) {
 				} else if plan.LaunchPrompt != prompt {
 					t.Fatalf("%s launch prompt changed: %q", name, plan.LaunchPrompt)
 				}
-				if len(notes) == 0 || notes[0] != DeferredRenameDirective+context || DeliveredPrompt(notes[0]) != "" {
+				if want := withCoordinationNote(coordinationNote(name, tool, proactive), DeferredRenameDirective+context); !slices.Equal(notes, []string{want}) || DeliveredPrompt(notes[0]) != "" {
 					t.Fatalf("%s proactive=%v prompt=%q: deferred notes = %q", name, proactive, prompt, notes)
 				}
 			}
@@ -738,7 +767,7 @@ func TestAssembleResumeQueuesTheNotesASlashCommandCannotCarry(t *testing.T) {
 		t.Fatalf("an auto-named prompted resume should carry its notes, got %q", named.PendingInputs)
 	}
 	slash := AssembleResume("pi", noClient, "/compact the notes", "conv-1", true, true, "")
-	want := []string{"/compact the notes", DeferredRenameDirective, ProactiveCoordinationNote}
+	want := []string{"/compact the notes", ProactiveCoordinationNote + "\n\n" + DeferredRenameDirective}
 	if !slices.Equal(slash.PendingInputs, want) {
 		t.Fatalf("a slash-command resume = %q, want %q", slash.PendingInputs, want)
 	}

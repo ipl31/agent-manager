@@ -169,6 +169,7 @@ const quoteHistoryLines = 300
 // session — rename directives, the coordination note, an inbox envelope —
 // which echo back exactly like a user prompt and must not read as one.
 var managerEchoOpenings = []string{
+	launch.TaskNamingOpening,
 	"Run this exact shell command once,",
 	"First, run this exact shell command once,",
 	"This session is already named.",

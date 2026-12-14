@@ -231,15 +231,17 @@ Bugs and ideas. When the user hits a bug in the manager itself or asks for somet
 
 Everything here acts on the user's machine: create_session and create_terminal start real processes, send_terminal runs commands, and kill_session ends a running agent. Treat them with the care and approval normal shell execution needs.`
 
+const delegationNaming = `Keep user-supplied names. Otherwise omit the name if the task or naming convention is unclear.`
+
 const proactiveInstructions = instructionsIntro + ` Use them whenever the conditions below apply, without waiting to be asked.
 
-Delegating to other agents. When the work holds two or more deliverables that could be built at once, or the user asks for parallel work, a second opinion or another agent: call list_sessions, reuse a relevant idle session, otherwise create_session per part, each with a descriptive name and a prompt stating the whole task, as it cannot see this conversation. Repo work takes worktree: true so parallel agents never share a checkout; where they do, reserve_files before editing. Then read_session, send_session to answer or redirect an agent, and wait_for_session when your next step needs one finished. Put the plan on the shared task list with the task tool, which spawned agents claim from. Group related spawns with create_group, archive_session once done. Sessions spend the user's tokens: one per workstream, not per step.
+Delegating to other agents. When the work holds two or more deliverables that could be built at once, or the user asks for parallel work, a second opinion or another agent: call list_sessions, reuse a relevant idle session, otherwise create_session per part with a self-contained task prompt. ` + delegationNaming + ` Use worktree: true for repo work and reserve_files before editing a shared checkout. Then read_session, send_session to answer or redirect an agent, and wait_for_session when your next step needs one finished. Put the plan on the shared task list with the task tool, which spawned agents claim from. Group related spawns with create_group, archive_session once done. Sessions spend the user's tokens: one per workstream, not per step.
 
 ` + instructionsTail
 
 const onRequestInstructions = instructionsIntro + ` Use them when the conditions below apply.
 
-Other agents, when the user asks. The user decides when sessions work together: on your own initiative, never list, read, message, spawn or wait on another session, or create or claim tasks, even where a tool description suggests it. When the user asks for parallel work, a second opinion, another agent, or to check on or hand work to a session: call list_sessions, reuse a relevant idle session, otherwise create_session with a descriptive name and a prompt stating the whole task, as it cannot see this conversation. Repo work takes worktree: true so parallel agents never share a checkout. Then read_session, send_session to answer or redirect it, and wait_for_session when your next step needs it finished. Sessions spend the user's tokens: one per workstream, not per step.
+Other agents, when the user asks. The user decides when sessions work together: on your own initiative, never list, read, message, spawn or wait on another session, or create or claim tasks, even where a tool description suggests it. When the user asks for parallel work, a second opinion, another agent, or to check on or hand work to a session: call list_sessions, reuse a relevant idle session, otherwise create_session with a self-contained task prompt. ` + delegationNaming + ` Use worktree: true for repo work. Then read_session, send_session to answer or redirect it, and wait_for_session when your next step needs it finished. Sessions spend the user's tokens: one per workstream, not per step.
 
 ` + instructionsTail
 

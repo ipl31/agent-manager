@@ -827,6 +827,12 @@ func TestServerInstructionsSurviveTheClientLimit(t *testing.T) {
 func TestNamingDescriptionsWaitForTaskAndRespectCoordination(t *testing.T) {
 	for _, proactive := range []bool{false, true} {
 		session := connectServer(t, NewServer(t.TempDir(), "abc123", "test", proactive))
+		instructions := session.InitializeResult().Instructions
+		for _, want := range []string{"Keep user-supplied names", "omit the name if the task or naming convention is unclear"} {
+			if !strings.Contains(instructions, want) {
+				t.Fatalf("proactive=%v: server instructions lack %q", proactive, want)
+			}
+		}
 		listed, err := session.ListTools(context.Background(), nil)
 		testenv.Must(t, err)
 		for _, tool := range listed.Tools {

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,8 +25,11 @@ import (
 	"github.com/google/uuid"
 )
 
+// TaskNamingOpening also identifies the directive when the pane wraps its echo.
+const TaskNamingOpening = "Identify the whole task from"
+
 // TaskNamingGuidance is shared by the launch notes and the MCP naming tools.
-const TaskNamingGuidance = `Identify the whole task from the user's request, conversation context and project instructions. For an issue or PR that is the task, read its title and any author metadata the naming convention needs. Follow explicit project naming instructions first. Choose a short kebab-case name for the requested action and affected feature or problem, keeping a verified issue or PR number and author when the convention calls for them. Use existing names as examples of structure only. Never guess missing task details.`
+const TaskNamingGuidance = TaskNamingOpening + ` the user's request, conversation context and project instructions. For an issue or PR that is the task, read its title and any author metadata the naming convention needs. Follow explicit project naming instructions first. Choose a short kebab-case name for the requested action and affected feature or problem, keeping a verified issue or PR number and author when the convention calls for them. Use existing names as examples of structure only. Never guess missing task details.`
 
 const RenameTiming = `Keep the placeholder until the first concrete task. A greeting, empty launch or housekeeping slash command is not a task. Rename once when you have enough context. Keep user-provided names and established task names unless the user explicitly asks for a rename.`
 
@@ -62,19 +66,33 @@ func NamingContext(st *store.Store, group string, autoNamed bool) string {
 		}
 		examples[level] = append(examples[level], strconv.Quote(session.Name))
 	}
-	// Bound the extra command-line text, giving the nearest examples priority.
+	// Reserve a complete example per level before giving the nearest peers
+	// the rest of the budget. Shortest examples leave room for more levels.
 	budget := 4096
+	selected := make([][]string, len(parts))
+	for i, peers := range examples {
+		if len(peers) == 0 {
+			continue
+		}
+		example := slices.MinFunc(peers, func(a, b string) int { return len(a) - len(b) })
+		if cost := len(example) + len(" ()"); cost <= budget {
+			selected[i] = append(selected[i], example)
+			budget -= cost
+			index := slices.Index(peers, example)
+			examples[i] = slices.Delete(peers, index, index+1)
+		}
+	}
 	for i := len(groups) - 1; i >= 0; i-- {
-		var names []string
+		if len(selected[i]) == 0 {
+			continue
+		}
 		for _, example := range examples[i] {
-			if cost := len(example) + 2; cost <= budget {
-				names = append(names, example)
+			if cost := len(example) + len(", "); cost <= budget {
+				selected[i] = append(selected[i], example)
 				budget -= cost
 			}
 		}
-		if len(names) > 0 {
-			groups[i] += " (" + strings.Join(names, ", ") + ")"
-		}
+		groups[i] += " (" + strings.Join(selected[i], ", ") + ")"
 	}
 	return "\n" + hierarchyPrefix + strings.Join(groups, " > ")
 }
@@ -106,7 +124,7 @@ const RenameAvailableNote = `This session is already named. You can rename it la
 // the user picked. Only tools whose agent has no MCP client get one; the
 // rest hear the same from the MCP server's instructions. Both open alike,
 // which is how the poller tells either echo for the manager's own words.
-const ProactiveCoordinationNote = `Other agent sessions may be running beside you in Agent Manager: run "agent-manager help" in your shell for the subcommands that list them, message them, share a task list and reserve the files you are about to edit.`
+const ProactiveCoordinationNote = `Other agent sessions may be running beside you in Agent Manager. In proactive mode you may list them on your own. Run "agent-manager help" in your shell for the subcommands that list them, message them, share a task list and reserve the files you are about to edit.`
 
 const OnRequestCoordinationNote = `Other agent sessions may be running beside you in Agent Manager. Work with them only when the user asks: on your own, do not list, message, spawn or wait on sessions, or claim tasks from the shared list. When the user does ask, run "agent-manager help" in your shell for the subcommands.`
 
@@ -154,10 +172,14 @@ func Prompt(note, prompt string, autoNamed bool, namingContext string) string {
 	if autoNamed {
 		directive = RenameDirective + namingContext
 	}
+	return withCoordinationNote(note, directive) + "\n\n" + prompt
+}
+
+func withCoordinationNote(note, message string) string {
 	if note != "" {
-		return note + "\n\n" + directive + "\n\n" + prompt
+		return note + "\n\n" + message
 	}
-	return directive + "\n\n" + prompt
+	return message
 }
 
 // WithPrompt appends the first prompt to a tool's command, using the
@@ -228,14 +250,13 @@ func notesAfter(rawPrompt, note string, autoNamed bool, namingContext string) []
 	if DirectiveEmbeddable(rawPrompt) {
 		return nil
 	}
-	var notes []string
 	if autoNamed {
-		notes = append(notes, DeferredRenameDirective+namingContext)
+		return []string{withCoordinationNote(note, DeferredRenameDirective+namingContext)}
 	}
 	if note != "" {
-		notes = append(notes, note)
+		return []string{note}
 	}
-	return notes
+	return nil
 }
 
 // ReviveCommand is the base command a dead session comes back on. When
