@@ -126,6 +126,7 @@ type Decision struct {
 	SelectionChanged bool
 	SelectionEffect  SelectionEffect
 	Selection        Selection
+	PreviewStep      int
 	Intent           Intent
 	Mutations        []Mutation
 	Refresh          bool

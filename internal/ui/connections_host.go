@@ -39,7 +39,10 @@ func (r linkRoot) RailConnection(change uilink.RailChange) {
 		r.queueRail(r.rail.RenameGroup(change.GroupHost, change.Group, change.ToGroup).Mutations, 0, true)
 	}
 	if change.Focus != "" {
-		r.rail.Focus(uirail.Selection{Kind: uirail.ConnectionRow, Host: change.Focus})
+		target := uirail.Selection{Kind: uirail.ConnectionRow, Host: change.Focus}
+		if r.railSelection() != target && r.rail.Focus(target) {
+			r.resetPreviewScroll()
+		}
 	}
 }
 

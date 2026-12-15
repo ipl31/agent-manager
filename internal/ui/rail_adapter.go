@@ -101,7 +101,11 @@ func (m *Model) railSnapshot() uirail.Snapshot {
 }
 
 func (m *Model) rebuildRows() uirail.SelectionChange {
-	return m.rail.Reconcile(m.railSnapshot())
+	change := m.rail.Reconcile(m.railSnapshot())
+	if change.Changed {
+		m.resetPreviewScroll()
+	}
+	return change
 }
 
 func (m *Model) selected() (store.Session, bool) {
@@ -129,7 +133,16 @@ func (m *Model) selectedRow() (treeRow, bool) {
 
 func (m *Model) selectedGroup() (string, bool) { return m.rail.SelectedGroup() }
 
-func (m *Model) focusSession(id string) bool { return m.rail.FocusSession(id) }
+func (m *Model) focusSession(id string) bool {
+	previous, _ := m.rail.SelectedSession()
+	if !m.rail.FocusSession(id) {
+		return false
+	}
+	if previous != id {
+		m.resetPreviewScroll()
+	}
+	return true
+}
 
 // sessionByID runs several times a frame over every stored session, so it
 // reads each row in place and copies only the one it returns.
@@ -384,6 +397,12 @@ func legendOf(legend uirail.Legend) legendSection {
 }
 
 func (m *Model) applyRailDecision(decision uirail.Decision) (tea.Model, tea.Cmd) {
+	if decision.SelectionChanged {
+		m.resetPreviewScroll()
+	}
+	if decision.PreviewStep != 0 {
+		return m, m.scrollPreview(decision.PreviewStep)
+	}
 	var commands []tea.Cmd
 	if decision.Error != "" {
 		m.reportErr(decision.Error)

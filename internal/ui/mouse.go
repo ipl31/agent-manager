@@ -309,14 +309,22 @@ func (m *Model) listMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 // eating the next deliberate scroll.
 const wheelSettleGap = 300 * time.Millisecond
 
-// listWheel scrolls the rail, or the list open over the quick bar's
-// prompt, which owns the wheel the way it owns ↑↓. A resize keeps both
+// listWheel scrolls the preview, the rail, or the list open over the quick
+// bar's prompt, which owns the wheel the way it owns ↑↓. A resize keeps them
 // still, and so does a flick that was still arriving when focus left.
 func (m *Model) listWheel(msg tea.MouseMsg, ctx uirail.MouseContext) (tea.Model, tea.Cmd) {
 	if m.layout.split.ResizeMode || m.layout.split.Dragging || m.swallowsFlick(ctx.Now) {
 		return m, nil
 	}
 	if !m.quickPicking() {
+		if m.quick() == nil && !m.rail.Busy() && m.onContentColumn(msg.X, msg.Y) {
+			if _, local := m.selected(); local {
+				_, end := m.bodyYRange()
+				if msg.Y >= end-m.previewScrollRows() {
+					return m, m.scrollPreview(presentation.WheelStep(msg))
+				}
+			}
+		}
 		return m.applyRailDecision(m.rail.Mouse(msg, m.layout.displayedRail, ctx))
 	}
 	if arrow, ok := wheelArrow(msg); ok {

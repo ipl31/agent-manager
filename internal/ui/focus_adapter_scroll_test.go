@@ -338,13 +338,15 @@ func TestWheelBurstKeepsOneCaptureInFlight(t *testing.T) {
 		t.Fatalf("offset = %d after 6 notches, want %d", moved, 6*focusScrollStep)
 	}
 	// The reply for the stale first target fetches the final viewport once.
-	updated, cmd := m.Update(focusruntime.ScrollMsg{SessionID: sessID, Offset: focusScrollStep, Rows: m.focusPaneRows(), OK: true})
+	first := focusruntime.ScrollMsg{SessionID: sessID, Offset: focusScrollStep, Rows: m.focusPaneRows(), OK: true}
+	updated, cmd := m.Update(paneRegionMsg{first, m.focus.pane.ScrollGeneration()})
 	*m = *updated.(*Model)
 	if cmd == nil {
 		t.Fatal("the stale reply should issue the catch-up fetch")
 	}
 	// The catch-up's own reply lands on the live target and frees the pipe.
-	updated, _ = m.Update(focusruntime.ScrollMsg{SessionID: sessID, Offset: m.focus.pane.Status().ScrollOffset, Rows: m.focusPaneRows(), Preview: "frame\n", OK: true})
+	last := focusruntime.ScrollMsg{SessionID: sessID, Offset: m.focus.pane.Status().ScrollOffset, Rows: m.focusPaneRows(), Preview: "frame\n", OK: true}
+	updated, _ = m.Update(paneRegionMsg{last, m.focus.pane.ScrollGeneration()})
 	m.drainEffects(t)
 	*m = *updated.(*Model)
 	if cmd := m.scrollFocus(-1); cmd == nil && m.focus.pane.Status().ScrollOffset < m.focus.pane.Pane().History {

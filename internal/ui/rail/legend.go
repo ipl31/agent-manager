@@ -147,10 +147,6 @@ func (m Model) ViewLegend(ctx LegendContext) Legend {
 	if m.HideEmptyGroups() {
 		emptyGroupsAction = "show empty"
 	}
-	statusFilterAction := "attention"
-	if m.FilteringAttention() && !ctx.Widest {
-		statusFilterAction = "show all"
-	}
 	archivedAction := "archived"
 	if m.ShowArchived() || ctx.Widest {
 		archivedAction = "back to active"
@@ -188,9 +184,17 @@ func (m Model) ViewLegend(ctx LegendContext) Legend {
 	}
 	add(true, ctx.Messages)
 	add(false, [2]string{strings.TrimSpace(k(keybind.Up) + " " + k(keybind.Down)), "navigate"})
+	filter := [2]string{k(keybind.Filter), "attention"}
+	if m.FilteringAttention() && !ctx.Widest {
+		add(true, [2]string{filter[0], "show all"})
+		filter = [2]string{}
+	}
+	if !ctx.FullLayout && (ctx.Widest || !m.ShowArchived()) {
+		add(false, [2]string{k(keybind.PreviewUp, keybind.PreviewDown), "scroll preview"})
+	}
 	add(true, [][2]string{
 		{k(keybind.NewSession), "new"}, {terminalKey, "terminal"}, {k(keybind.NewGroup), "group"}, {k(keybind.Search), "search"},
-		{k(keybind.Archived), archivedAction}, {k(keybind.Filter), statusFilterAction}, {emptyGroupsKey, emptyGroupsAction},
+		{k(keybind.Archived), archivedAction}, filter, {emptyGroupsKey, emptyGroupsAction},
 		{k(keybind.Help), "keys"}, {k(keybind.Quit), "quit"}, {k(keybind.NewConnection), "connection"},
 	}...)
 	add(false, [2]string{k(keybind.ReorderUp, keybind.ReorderDown), "reorder"})

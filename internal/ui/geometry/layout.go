@@ -65,18 +65,21 @@ func (l Layout) PreviewWidth(ratio float64) int {
 // PreviewHeight is the rows of session pane content the preview shows with
 // nothing transient over it, which is what tmux is pinned to.
 func (l Layout) PreviewHeight(ratio float64) int {
-	inner := max(l.PreviewWidth(ratio)-2*Gutter, 1)
 	if l.Height < 1 {
 		return 1
 	}
-	avail := max(l.RestingBodyHeight(), 1)
-	rest := avail - l.detailRows(inner) - 1
-	if rest < 3 {
-		// The preview section is hidden; keep a tiny pane for the create and
-		// attach paths.
-		return 3
+	// The preview can be hidden; create and attach still need a pane.
+	return max(l.PreviewRows(ratio), 3)
+}
+
+// PreviewRows is the visible height of the split preview, or zero when hidden.
+func (l Layout) PreviewRows(ratio float64) int {
+	inner := max(l.PreviewWidth(ratio)-2*Gutter, 1)
+	rows := l.RestingBodyHeight() - l.detailRows(inner) - 1
+	if rows < 3 {
+		return 0
 	}
-	return rest
+	return rows
 }
 
 // PaneSize is the tmux window size sessions are pinned to: the preview panel's

@@ -1,21 +1,118 @@
 package ui
 
 import (
-	uistartup "github.com/YoanWai/agent-manager/internal/ui/startup"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/YoanWai/agent-manager/internal/execution"
+	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/testenv"
 	uifocus "github.com/YoanWai/agent-manager/internal/ui/focus"
+	focusruntime "github.com/YoanWai/agent-manager/internal/ui/focus/runtime"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	uicapture "github.com/YoanWai/agent-manager/internal/ui/preview/capture"
+	uisettings "github.com/YoanWai/agent-manager/internal/ui/settings"
+	uistartup "github.com/YoanWai/agent-manager/internal/ui/startup"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 )
+
+func TestPreviewKeyboardAndWheelUseTheScrollStep(t *testing.T) {
+	for _, tt := range []struct {
+		setting string
+		lines   int
+	}{{"", 3}, {"1", 1}, {"5", 5}} {
+		m := previewModel(status.Idle, "live\n")
+		m.services.listKeys = keybind.DefaultList()
+		m.poller = &poller{runner: &execution.Runner{}}
+		m.mirrorPreference(uisettings.ScrollStepSetting, tt.setting)
+		m.Update(focusruntime.FrameMsg{SessionID: "boot", History: 7, Preview: "live\n"})
+		initial, _ := m.rail.Selected()
+		_, bottom := m.bodyYRange()
+		previewWheel := func(button tea.MouseButton) tea.MouseMsg {
+			return tea.MouseMsg{X: m.dividerX() + 5, Y: bottom - 1, Button: button, Action: tea.MouseActionPress}
+		}
+		for _, input := range []struct {
+			msg    tea.Msg
+			offset int
+		}{
+			{tea.KeyMsg{Type: tea.KeyCtrlU}, tt.lines},
+			{previewWheel(tea.MouseButtonWheelDown), 0},
+			{previewWheel(tea.MouseButtonWheelUp), tt.lines},
+			{tea.KeyMsg{Type: tea.KeyCtrlD}, 0},
+		} {
+			_, cmd := m.Update(input.msg)
+			if cmd == nil {
+				t.Fatalf("step %q: %v did not request a capture", tt.setting, input.msg)
+			}
+			msg := cmd().(paneRegionMsg)
+			if msg.Offset != input.offset || msg.Rows != m.previewScrollRows() || msg.SessionID != "boot" {
+				t.Fatalf("step %q: %v requested %+v, want offset %d", tt.setting, input.msg, msg, input.offset)
+			}
+			msg.OK, msg.Preview = true, "captured viewport\n"
+			m.Update(msg)
+			if m.workspace.preview != msg.Preview {
+				t.Fatalf("capture did not paint: %q", m.workspace.preview)
+			}
+			if input.offset > 0 {
+				m.Update(focusruntime.FrameMsg{SessionID: "boot", History: 7, Preview: "new live frame\n"})
+				if m.workspace.preview != msg.Preview {
+					t.Fatalf("live frame replaced scrolled preview: %q", m.workspace.preview)
+				}
+			}
+			if selected, _ := m.rail.Selected(); selected != initial {
+				t.Fatalf("preview scroll moved selection to %+v", selected)
+			}
+		}
+
+		m.mirrorPreference(uisettings.ScrollStepSetting, "10")
+		_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
+		if cmd == nil || cmd().(paneRegionMsg).Offset != 7 {
+			t.Fatal("preview scroll did not clamp at the top of history")
+		}
+		if _, cmd := m.Update(previewWheel(tea.MouseButtonWheelUp)); cmd != nil {
+			t.Fatal("wheel beyond history scheduled a capture")
+		}
+	}
+}
+
+func TestPreviewScrollDropsResultsFromAnEarlierSelection(t *testing.T) {
+	m := previewModel(status.Idle, "live\n")
+	m.services.listKeys = keybind.DefaultList()
+	m.poller = &poller{runner: &execution.Runner{}}
+	m.workspace.sessions = append(m.workspace.sessions, store.Session{ID: "other", Name: "other"})
+	m.rebuildRows()
+	m.Update(focusruntime.FrameMsg{SessionID: "boot", History: 30, Preview: "live\n"})
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
+	old := cmd().(paneRegionMsg)
+	old.OK, old.Preview = true, "stale history\n"
+
+	m.moveCursor(1)
+	m.Update(focusruntime.FrameMsg{SessionID: "other", History: 30, Preview: "other live\n"})
+	if _, cmd := m.Update(old); cmd != nil || m.workspace.preview != "other live\n" || m.focus.pane.ScrolledBack() {
+		t.Fatalf("old scroll survived selection change: %q", m.workspace.preview)
+	}
+	m.moveCursor(-1)
+	m.Update(focusruntime.FrameMsg{SessionID: "boot", History: 30, Preview: "boot live\n"})
+	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
+	current := cmd().(paneRegionMsg)
+	if _, cmd := m.Update(old); cmd != nil || m.workspace.preview != "boot live\n" {
+		t.Fatalf("old scroll landed after selecting the same session again: %q", m.workspace.preview)
+	}
+	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlU}); cmd != nil {
+		t.Fatal("old scroll completion released the current capture")
+	}
+	current.OK, current.Preview = true, "boot history\n"
+	_, cmd = m.Update(current)
+	if cmd == nil || cmd().(paneRegionMsg).Offset != 6 {
+		t.Fatal("current capture did not coalesce to the latest scroll offset")
+	}
+}
 
 func TestPreviewSettleDropsStaleGen(t *testing.T) {
 	m := &Model{layout: layoutState{width: 120, height: 40}}

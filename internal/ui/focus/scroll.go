@@ -4,8 +4,16 @@ import "strings"
 
 const defaultScrollStep = 3
 
-// SetScrollStep sets the lines a wheel notch or shift+↑↓ moves.
+// SetScrollStep sets the lines a wheel notch or fine-scroll key moves.
 func (m *Model) SetScrollStep(lines int) { m.step = lines }
+
+func (m Model) ScrollGeneration() uint64 { return m.scrollGen }
+
+func (m *Model) ResetScroll() {
+	m.scroll = 0
+	m.fetchInFlight = false
+	m.scrollGen++
+}
 
 func (m *Model) scrollStep() int {
 	if m.step <= 0 {

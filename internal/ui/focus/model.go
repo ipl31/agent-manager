@@ -26,6 +26,7 @@ type Model struct {
 	step     int
 
 	fetchInFlight bool
+	scrollGen     uint64
 
 	previewGen uint64
 	watchedGen uint64
@@ -121,8 +122,7 @@ func (m *Model) Enter(ctx EnterContext) {
 	m.forward = forwardedGesture{}
 	m.ForgetPointer()
 	m.cursorOn = true
-	m.scroll = 0
-	m.fetchInFlight = false
+	m.ResetScroll()
 	if !ctx.KeepPaneFacts || m.pane.sessionID != ctx.SessionID {
 		m.pane.mouse = false
 		m.pane.alt = false

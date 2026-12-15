@@ -4,6 +4,9 @@
               │                    Tell your agent to manage sessions and terminals in Agent Manager.    │
               │   ↑ / k            move the cursor up                                                    │
               │   ↓ / j            move the cursor down                                                  │
+              │   ctrl+u           scroll the split preview up by the Settings scroll step               │
+              │   ctrl+d           scroll the split preview down by the Settings scroll step             │
+              │   wheel            scroll the preview or move the cursor over the sessions list          │
               │   click            focus from a row or the preview in the split, select otherwise        │
               │   double click     fold or unfold a group, focus a session full screen                   │
               │   […]              the row's actions, or right click                                     │
@@ -20,9 +23,6 @@
               │   /                search the list by name                                               │
               │   w                filter to what needs attention (waiting, finished, errored)           │
               │   t                archived view                                                         │
-              │   e                hide / show empty groups                                              │
-              │   F                fold / unfold every group (active view)                               │
-              │   ctrl+]           resize the split (←→ or hl, drag; ↵ commits, esc cancels)             │
               │   ↓ more below…                                                                          │
               │                                                                                          │
               ├──────────────────────────────────────────────────────────────────────────────────────────┤

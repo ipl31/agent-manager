@@ -47,10 +47,18 @@ func (m *Model) routeFocusMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.clearErr()
 		return routed(m, nil)
 
-	case focusruntime.ScrollMsg:
-		return routed(m, m.focus.pane.ApplyScroll(uifocus.ScrollMessage(msg), focusFrameHost{m}))
+	case paneRegionMsg:
+		if msg.generation != m.focus.pane.ScrollGeneration() {
+			return routed(m, nil)
+		}
+		return routed(m, m.focus.pane.ApplyScroll(uifocus.ScrollMessage(msg.ScrollMsg), focusFrameHost{m}))
 
 	case focusruntime.FrameMsg:
+		if !m.focused() && m.focus.pane.ScrolledBack() && (msg.Alt || msg.History == 0) {
+			if sess, ok := m.selected(); ok && sess.ID == msg.SessionID {
+				m.resetPreviewScroll()
+			}
+		}
 		return routed(m, m.focus.pane.ApplyFrame(uifocus.FrameMessage(msg), focusFrameHost{m}))
 
 	case focusruntime.ClipboardMsg:
@@ -70,15 +78,15 @@ func (m *Model) routeFocusMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 // sequence.
 func ReadExtendedKey(msg tea.Msg) tea.Msg { return uifocus.ExtendedKey(msg) }
 
-// routeExtendedOnTheList sends a modified key the list's own table names
-// through the list, for a terminal that reads it as a CSI sequence: a resize
-// key set to ctrl+@ arrives that way, and the list would drop it.
+// routeExtendedOnTheList lets resize and preview scroll keys reach the list
+// from terminals that report them as extended CSI sequences.
 func (m *Model) routeExtendedOnTheList(msg uifocus.ExtendedKeyMsg) (tea.Model, tea.Cmd, bool) {
 	key, ok := uifocus.BindableKey(msg.Name)
 	if !ok || m.effects.Quitting || m.base != baseList {
 		return nil, nil, false
 	}
-	if !m.services.listKeys.Binding(keybind.Resize).Has(key.String()) {
+	action, _ := m.services.listKeys.ActionFor(key.String())
+	if action != keybind.Resize && action != keybind.PreviewUp && action != keybind.PreviewDown {
 		return nil, nil, false
 	}
 	top, _ := m.top()
@@ -303,10 +311,19 @@ func (m *Model) focusRegionCmd(sessID string, offset int) tea.Cmd {
 	})
 }
 
+type paneRegionMsg struct {
+	focusruntime.ScrollMsg
+	generation uint64
+}
+
 func (m *Model) focusRegionRequestCmd(request uifocus.RegionRequest) tea.Cmd {
 	watch := m.focus.runtime.Watch
+	generation := m.focus.pane.ScrollGeneration()
 	return func() tea.Msg {
-		return focusruntime.Scroll(watch, request.SessionID, request.Offset, request.Rows)
+		return paneRegionMsg{
+			ScrollMsg:  focusruntime.Scroll(watch, request.SessionID, request.Offset, request.Rows),
+			generation: generation,
+		}
 	}
 }
 

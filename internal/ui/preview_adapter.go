@@ -124,6 +124,33 @@ func (m *Model) setPreview(sessID, preview string) {
 	m.workspace.preview = preview
 }
 
+func (m *Model) resetPreviewScroll() {
+	if m.focus.pane.ScrolledBack() {
+		m.workspace.preview = ""
+	}
+	m.focus.pane.ResetScroll()
+}
+
+func (m *Model) previewScrollRows() int {
+	if m.prefs.fullLayout {
+		return 0
+	}
+	return m.geometryLayout().PreviewRows(m.layout.split.Ratio)
+}
+
+func (m *Model) scrollPreview(step int) tea.Cmd {
+	sess, ok := m.selected()
+	pane := m.focus.pane.Pane()
+	if step == 0 || !ok || sess.Archived || sess.Status == status.Starting || pane.SessionID != sess.ID || pane.Alt {
+		return nil
+	}
+	rows := m.previewScrollRows()
+	if rows == 0 {
+		return nil
+	}
+	return (focusFrameHost{m}).Region(m.focus.pane.Scroll(step, sess.ID, rows))
+}
+
 func (m *Model) reviewNeedsLoader() bool {
 	state := m.review.Snapshot()
 	if m.base != baseReview || !state.Active {

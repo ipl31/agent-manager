@@ -181,6 +181,10 @@ func (m *Model) action(action string, ctx KeyContext) Decision {
 		return m.requestReorder(-1)
 	case keybind.ReorderDown:
 		return m.requestReorder(1)
+	case keybind.PreviewUp:
+		return Decision{Consumed: true, PreviewStep: -1}
+	case keybind.PreviewDown:
+		return Decision{Consumed: true, PreviewStep: 1}
 	case keybind.Open:
 		if row, ok := m.row(); ok && row.folds() {
 			return m.toggleCollapse()

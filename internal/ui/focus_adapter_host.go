@@ -118,7 +118,12 @@ func (h focusFrameHost) Session() (string, bool) {
 	return sess.ID, true
 }
 
-func (h focusFrameHost) PaneRows() int { return h.m.focusPaneRows() }
+func (h focusFrameHost) PaneRows() int {
+	if h.m.focused() {
+		return h.m.focusPaneRows()
+	}
+	return h.m.previewScrollRows()
+}
 
 func (h focusFrameHost) Region(request *uifocus.RegionRequest) tea.Cmd {
 	if request == nil {

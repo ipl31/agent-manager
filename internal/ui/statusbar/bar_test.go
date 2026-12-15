@@ -75,11 +75,15 @@ func TestLineNamesTheHoveredLink(t *testing.T) {
 // session whose scrollback tmux holds also answers a page key.
 func TestLineNamesTheCatchUpKeys(t *testing.T) {
 	tones := testTones()
-	plain := ansi.Strip(Line(Message{ScrolledBack: true, ScrollOffset: 12}, testGlyphs(), tones))
+	preview := ansi.Strip(Line(Message{ScrolledBack: true, ScrollOffset: 12, PreviewDownKey: "ctrl+d"}, testGlyphs(), tones))
+	if !strings.Contains(preview, "12 lines back · wheel down or ctrl+d to catch up") {
+		t.Fatalf("preview scroll notice = %q", preview)
+	}
+	plain := ansi.Strip(Line(Message{Focused: true, ScrolledBack: true, ScrollOffset: 12}, testGlyphs(), tones))
 	if !strings.Contains(plain, "12 lines back · wheel down or type to catch up") {
 		t.Fatalf("scroll notice = %q", plain)
 	}
-	paged := ansi.Strip(Line(Message{ScrolledBack: true, ScrollOffset: 12, PagesScrollback: true}, testGlyphs(), tones))
+	paged := ansi.Strip(Line(Message{Focused: true, ScrolledBack: true, ScrollOffset: 12, PagesScrollback: true}, testGlyphs(), tones))
 	if !strings.Contains(paged, "wheel down, pgdn or type to catch up") {
 		t.Fatalf("scroll notice = %q", paged)
 	}

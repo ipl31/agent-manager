@@ -242,6 +242,8 @@ const (
 	Down        = "down"
 	ReorderUp   = "reorder_up"
 	ReorderDown = "reorder_down"
+	PreviewUp   = "preview_up"
+	PreviewDown = "preview_down"
 	Open        = "open"
 	Attach      = "attach"
 	StepIn      = "step_in"
@@ -300,6 +302,8 @@ var listActions = []Action{
 	{StepOut, "step out: close the group", keys("left")},
 	{ReorderUp, "move the row up among its siblings", keys("shift+up", "K")},
 	{ReorderDown, "move the row down among its siblings", keys("shift+down", "J")},
+	{PreviewUp, "scroll the preview up", keys("ctrl+u")},
+	{PreviewDown, "scroll the preview down", keys("ctrl+d")},
 	{NewSession, "new session", keys("n")},
 	{Terminal, "new terminal tab", keys("T")},
 	{NewGroup, "new group", keys("g")},

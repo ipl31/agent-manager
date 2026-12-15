@@ -91,6 +91,7 @@ type Message struct {
 	ScrolledBack    bool
 	ScrollOffset    int
 	PagesScrollback bool
+	PreviewDownKey  string
 	Copied          int
 	Link            string
 
@@ -112,9 +113,14 @@ func Line(msg Message, glyphs presentation.GlyphSet, tones Tones) string {
 	case msg.Link != "":
 		return tones.Key.Render("link ") + tones.Subtle.Render(presentation.EscapeControlsInline(msg.Link))
 	case msg.ScrolledBack:
-		catchUp := "wheel down or type"
-		if msg.PagesScrollback {
+		catchUp := "wheel down"
+		switch {
+		case msg.Focused && msg.PagesScrollback:
 			catchUp = "wheel down, pgdn or type"
+		case msg.Focused:
+			catchUp = "wheel down or type"
+		case msg.PreviewDownKey != "":
+			catchUp += " or " + msg.PreviewDownKey
 		}
 		return tones.Key.Render("scrolled ") +
 			tones.Subtle.Render(fmt.Sprintf("%d lines back · %s to catch up", msg.ScrollOffset, catchUp))

@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 
+	"github.com/YoanWai/agent-manager/internal/keybind"
 	uiframe "github.com/YoanWai/agent-manager/internal/ui/frame"
 	uistatusbar "github.com/YoanWai/agent-manager/internal/ui/statusbar"
 	uitheme "github.com/YoanWai/agent-manager/internal/ui/theme"
@@ -88,6 +89,7 @@ func (m *Model) statusLine() string {
 		ScrolledBack:    m.focus.pane.ScrolledBack(),
 		ScrollOffset:    focusStatus.ScrollOffset,
 		PagesScrollback: pagesScrollback,
+		PreviewDownKey:  m.listGlyph(keybind.PreviewDown),
 		Copied:          focusStatus.CopiedChars,
 		Link:            m.hoveredLink(),
 		ResizeMode:      m.layout.split.ResizeMode,

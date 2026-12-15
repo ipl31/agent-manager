@@ -32,8 +32,8 @@ const (
 	FocusKeySetting   = "focus_key"
 	// ArrowStepSetting is the ←→ step in/out pair.
 	ArrowStepSetting = "arrow_step_keys"
-	// ScrollStepSetting is the lines a wheel notch or shift+↑↓ moves a
-	// focused pane's history.
+	// ScrollStepSetting is the lines each wheel notch or fine-scroll key
+	// moves through preview or focused pane history.
 	ScrollStepSetting = "scroll_step"
 	// MouseSetting is app-wide mouse reporting: "off" gives the rail and
 	// content column back to the terminal's own click-drag text selection,
