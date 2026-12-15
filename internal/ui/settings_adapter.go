@@ -381,6 +381,9 @@ func (m *Model) mirrorFlag(key string, on bool) {
 	case uisettings.ListDensitySetting:
 		m.prefs.comfortableRows = on
 	case uisettings.SessionLayoutSetting:
+		if m.prefs.fullLayout != on {
+			m.workspace.scrollback.Reset()
+		}
 		m.prefs.fullLayout = on
 	case uisettings.HideHeaderSetting:
 		m.prefs.hideHeader = on

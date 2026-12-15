@@ -3,11 +3,13 @@ package connections
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	remote "github.com/YoanWai/agent-manager/internal/remote/value"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
+	uipreview "github.com/YoanWai/agent-manager/internal/ui/preview"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -24,6 +26,8 @@ type Preview struct {
 	// drop ends the read that is out.
 	drop context.CancelFunc
 }
+
+func (p Preview) Text() string { return p.text }
 
 // Read is one read of a remote screen the root runs off the update path.
 // Ctx ends once the selection leaves the row, so a read nobody will see
@@ -90,6 +94,7 @@ func (p *Preview) Apply(read Read, text string, err error) {
 type ScreenView struct {
 	Err, Muted lipgloss.Style
 	ExpandTabs func(line string, width int) string
+	Scrollback []string
 }
 
 // Screen is the last read as plain text, its bottom rows kept the way a
@@ -98,19 +103,18 @@ func (p *Preview) Screen(width, height int, view ScreenView) []string {
 	if height <= 0 {
 		return []string{}
 	}
-	if p.err != "" {
+	lines := slices.Clone(view.Scrollback)
+	if lines == nil && p.err != "" {
 		return []string{view.Err.Render(ansi.Truncate(presentation.EscapeControlsInline(p.err), width, "…"))}
 	}
-	text := strings.TrimRight(p.text, "\n ")
-	if text == "" {
+	if lines == nil && strings.TrimRight(p.text, "\n ") == "" {
 		if p.reading {
 			return []string{view.Muted.Render("reading the screen over SSH…")}
 		}
 		return []string{view.Muted.Render("(no output yet)")}
 	}
-	lines := strings.Split(ScreenText(text), "\n")
-	if len(lines) > height {
-		lines = lines[len(lines)-height:]
+	if lines == nil {
+		lines, _ = uipreview.Window(ScreenText(p.text), height, -1)
 	}
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(view.ExpandTabs(line, width), width, "")

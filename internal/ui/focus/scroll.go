@@ -15,7 +15,7 @@ func (m *Model) ResetScroll() {
 	m.scrollGen++
 }
 
-func (m *Model) scrollStep() int {
+func (m Model) ScrollStep() int {
 	if m.step <= 0 {
 		return defaultScrollStep
 	}
@@ -45,7 +45,7 @@ type RegionOutcome struct {
 // Scroll moves the target by wheel delta. Negative delta moves into history,
 // matching the existing focused-pane wheel convention.
 func (m *Model) Scroll(delta int, sessionID string, rows int) *RegionRequest {
-	return m.ScrollLines(delta*m.scrollStep(), sessionID, rows)
+	return m.ScrollLines(delta*m.ScrollStep(), sessionID, rows)
 }
 
 func (m *Model) ScrollLines(lines int, sessionID string, rows int) *RegionRequest {

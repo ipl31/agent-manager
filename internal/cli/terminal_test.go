@@ -139,5 +139,10 @@ func TestReadStyledKeepsColors(t *testing.T) {
 		if strings.Contains(plain.String(), `\u001b[32m`) || !strings.Contains(styled.String(), `\u001b[32m`) {
 			t.Fatalf("%s: plain %s styled %s", tc.name, plain.String(), styled.String())
 		}
+		styled.Reset()
+		testenv.Must(t, tc.run(&styled, []string{"--scrollback", "--styled", "--json", "--", "t1"}))
+		if !strings.Contains(styled.String(), `history\n\u001b[32m`) {
+			t.Fatalf("%s: scrollback %s", tc.name, styled.String())
+		}
 	}
 }

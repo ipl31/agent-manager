@@ -58,12 +58,23 @@ func (c *Client) ReadSession(ctx context.Context, ref Ref) (sessioncmd.SessionSc
 // a preview to paint. A host built before reads took --styled answers in
 // plain text.
 func (c *Client) ReadScreen(ctx context.Context, ref Ref, terminal bool) (string, error) {
+	return c.readScreen(ctx, ref, terminal, false)
+}
+
+func (c *Client) ReadScrollback(ctx context.Context, ref Ref, terminal bool) (string, error) {
+	return c.readScreen(ctx, ref, terminal, true)
+}
+
+func (c *Client) readScreen(ctx context.Context, ref Ref, terminal, scrollback bool) (string, error) {
 	if err := validRef(ref); err != nil {
 		return "", err
 	}
 	command := []string{"read"}
 	if terminal {
 		command = []string{"terminal", "read"}
+	}
+	if scrollback {
+		command = append(command, "--scrollback")
 	}
 	var screen struct {
 		Output string `json:"output"`
@@ -73,6 +84,12 @@ func (c *Client) ReadScreen(ctx context.Context, ref Ref, terminal bool) (string
 		return cleanStyledScreen(screen.Output), nil
 	}
 	if Unreachable(err) || ctx.Err() != nil {
+		return "", err
+	}
+	if scrollback {
+		if strings.Contains(err.Error(), "flag provided but not defined: -scrollback") {
+			return c.ReadScreen(ctx, ref, terminal)
+		}
 		return "", err
 	}
 	if terminal {

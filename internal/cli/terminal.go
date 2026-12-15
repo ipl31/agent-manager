@@ -12,7 +12,7 @@ const (
 	usageTerminalList   = "terminal list [--json]"
 	usageTerminalCreate = "terminal create [--name <name>] [--group <path>] [--directory <path>] [--nest=false] [--json]"
 	usageTerminalSend   = `terminal send <terminal-id> --command "<text>" | --keys <key,key> [--json]`
-	usageTerminalRead   = "terminal read <terminal-id> [--styled] [--json]"
+	usageTerminalRead   = "terminal read <terminal-id> [--styled] [--scrollback] [--json]"
 	usageTerminalClose  = "terminal close <terminal-id>"
 )
 
@@ -22,6 +22,7 @@ type terminalCommands interface {
 	Send(sessionID, terminalID, command string, keys []string) (sessioncmd.TerminalInput, error)
 	Read(sessionID, terminalID string) (sessioncmd.TerminalScreen, error)
 	ReadStyled(sessionID, terminalID string) (sessioncmd.TerminalScreen, error)
+	ReadScrollback(sessionID, terminalID string, styled bool) (sessioncmd.TerminalScreen, error)
 	Close(sessionID, terminalID string) error
 }
 
@@ -109,6 +110,7 @@ func runTerminalSend(out io.Writer, terminals terminalCommands, args []string, s
 func runTerminalRead(out io.Writer, terminals terminalCommands, args []string, sessionID string) error {
 	set := newFlagSet(usageTerminalRead)
 	styled := styledFlag(set)
+	scrollback := set.Bool("scrollback", false, "include retained terminal scrollback")
 	asJSON := jsonFlag(set)
 	operands, err := parseCommand(out, set, args, 1, 1)
 	if err != nil {
@@ -117,6 +119,11 @@ func runTerminalRead(out io.Writer, terminals terminalCommands, args []string, s
 	read := terminals.Read
 	if *styled {
 		read = terminals.ReadStyled
+	}
+	if *scrollback {
+		read = func(caller, target string) (sessioncmd.TerminalScreen, error) {
+			return terminals.ReadScrollback(caller, target, *styled)
+		}
 	}
 	screen, err := read(sessionID, operands[0])
 	if err != nil {

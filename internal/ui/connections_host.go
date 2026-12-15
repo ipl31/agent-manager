@@ -200,6 +200,7 @@ func (m *Model) remoteContentLines(width, height int) ([]contentLine, bool) {
 	lines, ok := m.ssh.Content(row, width, height, uiconnections.Look{
 		StatusGlyph: m.glyphs().StatusGlyph,
 		Prompt:      func() string { return m.listGlyph(keybind.Prompt) },
+		Scrollback:  m.workspace.scrollback.View(uiconnections.SessionPreviewRows(height)),
 	})
 	if !ok {
 		return nil, false

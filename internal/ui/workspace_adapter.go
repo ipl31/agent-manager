@@ -17,6 +17,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/sysstat"
 	"github.com/YoanWai/agent-manager/internal/tmux"
+	uipreview "github.com/YoanWai/agent-manager/internal/ui/preview"
 	uicapture "github.com/YoanWai/agent-manager/internal/ui/preview/capture"
 	uilifecycle "github.com/YoanWai/agent-manager/internal/ui/session/lifecycle"
 	uiworkspace "github.com/YoanWai/agent-manager/internal/ui/workspace"
@@ -45,6 +46,7 @@ type workspace struct {
 	proc           sysstat.ProcStat
 	procFor        string
 	preview        string
+	scrollback     uipreview.Scrollback
 	// capture is what takes the selected pane's preview.
 	capture uicapture.State
 	agents  agentStats

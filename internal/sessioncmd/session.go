@@ -46,6 +46,13 @@ func screenOutput(pane string, styled bool) string {
 	return strings.TrimRight(pane, "\r\n")
 }
 
+func readPane(driver *tmux.Driver, id string, scrollback bool) (string, error) {
+	if scrollback {
+		return driver.CaptureScrollback(id)
+	}
+	return driver.CapturePane(id)
+}
+
 type Sessions struct {
 	commands
 	newGit       func() (*git.Driver, error)
@@ -156,16 +163,20 @@ func (s *Sessions) List(sessionID string) ([]Session, error) {
 }
 
 func (s *Sessions) Read(sessionID, targetID string) (SessionScreen, error) {
-	return s.read(sessionID, targetID, false)
+	return s.read(sessionID, targetID, false, false)
 }
 
 // ReadStyled is Read with the screen's escape sequences kept, for a manager
 // painting it over SSH in its colors.
 func (s *Sessions) ReadStyled(sessionID, targetID string) (SessionScreen, error) {
-	return s.read(sessionID, targetID, true)
+	return s.read(sessionID, targetID, true, false)
 }
 
-func (s *Sessions) read(sessionID, targetID string, styled bool) (SessionScreen, error) {
+func (s *Sessions) ReadScrollback(sessionID, targetID string, styled bool) (SessionScreen, error) {
+	return s.read(sessionID, targetID, styled, true)
+}
+
+func (s *Sessions) read(sessionID, targetID string, styled, scrollback bool) (SessionScreen, error) {
 	runtime, err := s.open()
 	if err != nil {
 		return SessionScreen{}, err
@@ -179,6 +190,9 @@ func (s *Sessions) read(sessionID, targetID string, styled bool) (SessionScreen,
 		return SessionScreen{}, err
 	}
 	if !runtime.driver.Exists(target.ID) {
+		if scrollback {
+			return SessionScreen{}, fmt.Errorf("session %s is not running", target.ID)
+		}
 		snapshot, err := runtime.store.Snapshot(target.ID)
 		if err != nil {
 			return SessionScreen{}, err
@@ -191,7 +205,7 @@ func (s *Sessions) read(sessionID, targetID string, styled bool) (SessionScreen,
 			Output:  screenOutput(snapshot, styled),
 		}, nil
 	}
-	output, err := runtime.driver.CapturePane(target.ID)
+	output, err := readPane(runtime.driver, target.ID, scrollback)
 	if err != nil {
 		return SessionScreen{}, err
 	}

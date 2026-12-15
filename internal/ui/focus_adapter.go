@@ -54,11 +54,6 @@ func (m *Model) routeFocusMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		return routed(m, m.focus.pane.ApplyScroll(uifocus.ScrollMessage(msg.ScrollMsg), focusFrameHost{m}))
 
 	case focusruntime.FrameMsg:
-		if !m.focused() && m.focus.pane.ScrolledBack() && (msg.Alt || msg.History == 0) {
-			if sess, ok := m.selected(); ok && sess.ID == msg.SessionID {
-				m.resetPreviewScroll()
-			}
-		}
 		return routed(m, m.focus.pane.ApplyFrame(uifocus.FrameMessage(msg), focusFrameHost{m}))
 
 	case focusruntime.ClipboardMsg:
@@ -182,6 +177,10 @@ func (m *Model) leaveFocusMode() tea.Cmd {
 	m.rail.ResetClickHistory()
 	m.flushPendingNotice()
 	m.mouse.flickAt = time.Now()
+	if sess, ok := m.selected(); ok && m.focus.pane.ScrolledBack() {
+		m.focus.pane.ResetScroll()
+		return m.focusRegionCmd(sess.ID, 0)
+	}
 	return nil
 }
 
@@ -405,6 +404,7 @@ func (m *Model) loadFocusSaved(msg uipersist.SavedMsg) {
 
 // enterFocus opens the focused surface over the selected session.
 func (m *Model) enterFocus(sess store.Session) tea.Cmd {
+	m.workspace.scrollback.Reset()
 	m.clearSurfaces()
 	m.push(newFocusSurface(m))
 	if m.prefs.fullLayout {

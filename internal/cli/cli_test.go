@@ -118,6 +118,15 @@ func (f *fakeSessions) ReadStyled(sessionID, targetID string) (sessioncmd.Sessio
 	return sessioncmd.SessionScreen{Session: f.session, Output: "\x1b[32mscreen text\x1b[0m"}, f.failWith
 }
 
+func (f *fakeSessions) ReadScrollback(sessionID, targetID string, styled bool) (sessioncmd.SessionScreen, error) {
+	screen, err := f.Read(sessionID, targetID)
+	if styled {
+		screen, err = f.ReadStyled(sessionID, targetID)
+	}
+	screen.Output = "history\n" + screen.Output
+	return screen, err
+}
+
 func (f *fakeSessions) Wait(ctx context.Context, sessionID, targetID string, until []string, timeout time.Duration) (sessioncmd.WaitResult, error) {
 	f.callerID, f.targetID, f.until, f.timeout = sessionID, targetID, until, timeout
 	return f.wait, f.failWith
@@ -290,6 +299,15 @@ func (f *fakeTerminals) Read(sessionID, terminalID string) (sessioncmd.TerminalS
 func (f *fakeTerminals) ReadStyled(sessionID, terminalID string) (sessioncmd.TerminalScreen, error) {
 	f.callerID, f.terminalID = sessionID, terminalID
 	return sessioncmd.TerminalScreen{Output: "\x1b[32mbuild passed\x1b[0m"}, f.failWith
+}
+
+func (f *fakeTerminals) ReadScrollback(sessionID, terminalID string, styled bool) (sessioncmd.TerminalScreen, error) {
+	screen, err := f.Read(sessionID, terminalID)
+	if styled {
+		screen, err = f.ReadStyled(sessionID, terminalID)
+	}
+	screen.Output = "history\n" + screen.Output
+	return screen, err
 }
 
 func sampleSession() sessioncmd.Session {

@@ -32,6 +32,11 @@ func (d *Driver) CapturePaneHistoryContext(ctx context.Context, id string, lines
 	return d.runContext(ctx, "capture-pane", "-p", "-e", "-S", "-"+strconv.Itoa(lines), "-t", PaneTarget(id))
 }
 
+// CaptureScrollback captures the retained history followed by the active screen.
+func (d *Driver) CaptureScrollback(id string) (string, error) {
+	return d.run("capture-pane", "-p", "-e", "-S", "-", "-t", PaneTarget(id))
+}
+
 // CapturePanes is CapturePane for every session in ids, in as few tmux
 // invocations as the multiplexer allows. A session whose pane could not be
 // read is absent from the result.

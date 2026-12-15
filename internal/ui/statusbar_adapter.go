@@ -77,6 +77,10 @@ func (m *Model) routeStatusMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 // body keeps its height whether or not a notice is up.
 func (m *Model) statusLine() string {
 	focusStatus := m.focus.pane.Status()
+	offset := focusStatus.ScrollOffset
+	if !m.focused() {
+		offset = m.workspace.scrollback.Offset()
+	}
 	pagesScrollback := false
 	if sess, ok := m.selected(); ok && m.focus.pane.PagesScrollback(sess.ID) {
 		pagesScrollback = true
@@ -86,8 +90,8 @@ func (m *Model) statusLine() string {
 		Report:          m.errBar.text,
 		Kind:            m.errBar.kind(),
 		Focused:         m.focused(),
-		ScrolledBack:    m.focus.pane.ScrolledBack(),
-		ScrollOffset:    focusStatus.ScrollOffset,
+		ScrolledBack:    offset > 0,
+		ScrollOffset:    offset,
 		PagesScrollback: pagesScrollback,
 		PreviewDownKey:  m.listGlyph(keybind.PreviewDown),
 		Copied:          focusStatus.CopiedChars,

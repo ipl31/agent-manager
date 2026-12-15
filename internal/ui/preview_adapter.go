@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/sysstat"
+	uiconnections "github.com/YoanWai/agent-manager/internal/ui/connections"
 	uidialogs "github.com/YoanWai/agent-manager/internal/ui/dialogs"
 	uifocus "github.com/YoanWai/agent-manager/internal/ui/focus"
 	focusruntime "github.com/YoanWai/agent-manager/internal/ui/focus/runtime"
@@ -125,6 +127,7 @@ func (m *Model) setPreview(sessID, preview string) {
 }
 
 func (m *Model) resetPreviewScroll() {
+	m.workspace.scrollback.Reset()
 	if m.focus.pane.ScrolledBack() {
 		m.workspace.preview = ""
 	}
@@ -135,20 +138,45 @@ func (m *Model) previewScrollRows() int {
 	if m.prefs.fullLayout {
 		return 0
 	}
+	if row, ok := m.remoteRow(); ok && row.Kind == uiconnections.SessionRow {
+		return uiconnections.SessionPreviewRows(m.listBodyHeight())
+	}
 	return m.geometryLayout().PreviewRows(m.layout.split.Ratio)
 }
 
+type previewScrollbackMsg struct {
+	gen  uint64
+	text string
+	err  error
+}
+
 func (m *Model) scrollPreview(step int) tea.Cmd {
-	sess, ok := m.selected()
-	pane := m.focus.pane.Pane()
-	if step == 0 || !ok || sess.Archived || sess.Status == status.Starting || pane.SessionID != sess.ID || pane.Alt {
-		return nil
-	}
 	rows := m.previewScrollRows()
-	if rows == 0 {
+	if step == 0 || rows == 0 {
 		return nil
 	}
-	return (focusFrameHost{m}).Region(m.focus.pane.Scroll(step, sess.ID, rows))
+	var capture func() (string, error)
+	live := m.workspace.preview
+	if row, ok := m.remoteRow(); ok && row.Kind == uiconnections.SessionRow && !row.Archived && row.Status != status.Dead {
+		client := m.ssh.Client
+		live = m.ssh.Preview.Text()
+		capture = func() (string, error) {
+			return client.ReadScrollback(context.Background(), row.Ref, row.Terminal)
+		}
+	} else if sess, ok := m.selected(); ok && !sess.Archived && sess.Status != status.Dead {
+		driver := m.services.tmux
+		capture = func() (string, error) { return driver.CaptureScrollback(sess.ID) }
+	} else {
+		return nil
+	}
+	gen, read := m.workspace.scrollback.Move(-step*m.focus.pane.ScrollStep(), rows, live)
+	if !read {
+		return nil
+	}
+	return func() tea.Msg {
+		text, err := capture()
+		return previewScrollbackMsg{gen: gen, text: text, err: err}
+	}
 }
 
 func (m *Model) reviewNeedsLoader() bool {
@@ -168,6 +196,17 @@ func (m *Model) needsLoaderTick() bool {
 }
 
 func (m *Model) routePreviewMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
+	if result, ok := msg.(previewScrollbackMsg); ok {
+		if m.workspace.scrollback.Accepts(result.gen) {
+			if result.err != nil {
+				m.workspace.scrollback.Reset()
+				m.reportErr(result.err.Error())
+			} else {
+				m.workspace.scrollback.Apply(result.text, m.previewScrollRows())
+			}
+		}
+		return routed(m, nil)
+	}
 	if cmd, ok := uicapture.RouteCaret(caretRoot{m}, msg); ok {
 		return routed(m, cmd)
 	}
@@ -279,9 +318,13 @@ func (m *Model) previewLines(width, height int, gutter string, frameOrigin ...in
 			rows = append(rows, uipreview.Line(line, width))
 		}
 	} else {
-		rows = uipreview.Rows(m.workspace.preview, height, width, m.paneCaretRow(), loaderRow)
+		pane, caret := m.workspace.preview, m.paneCaretRow()
+		if history := m.workspace.scrollback.View(height); len(history) > 0 {
+			pane, caret = strings.Join(history, "\n")+"\n", len(history)-1
+		}
+		rows = uipreview.Rows(pane, height, width, caret, loaderRow)
 		if len(frameOrigin) > 0 && loader == nil {
-			lines := uipreview.Exact(m.workspace.preview, height, width, m.paneCaretRow())
+			lines := uipreview.Exact(pane, height, width, caret)
 			m.layout.previewLinks = uifocus.ReadPaneLinks(lines, uifocus.Box{
 				X: m.focusPaneOriginX(), Y: frameOrigin[0] + height - len(lines),
 				Width: width, Height: len(lines), Valid: true,

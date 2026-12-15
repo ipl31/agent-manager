@@ -498,3 +498,28 @@ func TestReadScreenFallsBackToPlainOnAnOlderHost(t *testing.T) {
 		t.Fatalf("ReadScreen = %q, %v after %d calls", got, err, len(calls))
 	}
 }
+
+func TestReadScrollbackKeepsScreenColorsAndSupportsOlderHosts(t *testing.T) {
+	for _, older := range []bool{false, true} {
+		var calls int
+		c := newTestClient(t, func(_ context.Context, argv []string) ([]byte, []byte, error) {
+			calls++
+			words := remoteWords(t, argv)
+			if calls == 1 {
+				if !slices.Contains(words, "--scrollback") || !slices.Contains(words, "--styled") {
+					t.Fatalf("history request = %v", words)
+				}
+				if older {
+					return nil, []byte("flag provided but not defined: -scrollback\n"), exitStatus(2)
+				}
+			} else if slices.Contains(words, "--scrollback") {
+				t.Fatalf("fallback still requests history: %v", words)
+			}
+			return []byte(`{"output":"first\n\u001b[2J\u001b[32mlast\u001b[0m"}`), nil, nil
+		})
+		got, err := c.ReadScrollback(context.Background(), Ref{Host: "gpu", ID: "a1"}, true)
+		if err != nil || got != "first\n\x1b[32mlast\x1b[0m" || older != (calls == 2) {
+			t.Fatalf("ReadScrollback (older=%t) = %q, %v after %d calls", older, got, err, calls)
+		}
+	}
+}

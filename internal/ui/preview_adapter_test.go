@@ -1,18 +1,19 @@
 package ui
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/YoanWai/agent-manager/internal/execution"
-	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/testenv"
 	uifocus "github.com/YoanWai/agent-manager/internal/ui/focus"
 	focusruntime "github.com/YoanWai/agent-manager/internal/ui/focus/runtime"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
+	uipreview "github.com/YoanWai/agent-manager/internal/ui/preview"
 	uicapture "github.com/YoanWai/agent-manager/internal/ui/preview/capture"
 	uisettings "github.com/YoanWai/agent-manager/internal/ui/settings"
 	uistartup "github.com/YoanWai/agent-manager/internal/ui/startup"
@@ -22,95 +23,141 @@ import (
 	"github.com/muesli/termenv"
 )
 
+func scrollPreviewFixture(t *testing.T) (*Model, store.Session) {
+	t.Helper()
+	m := buildModel(t)
+	createSession(t, m, "scroller", t.TempDir(), "")
+	m.selectSessionRow(t, "scroller")
+	sess := railSelectedSession(m)
+	testenv.Must(t, m.services.tmux.Resize(sess.ID, 80, 65))
+	m.layout.height = 30
+	command := `i=1; while [ "$i" -le 50 ]; do printf 'preview-line-%03d\n' "$i"; i=$((i+1)); done`
+	testenv.Must(t, m.services.tmux.SendText(sess.ID, command))
+	if !testenv.WaitFor(5*time.Second, func() bool {
+		pane, err := m.services.tmux.CapturePane(sess.ID)
+		testenv.Must(t, err)
+		m.workspace.preview = pane
+		return strings.Contains(pane, "preview-line-050")
+	}) {
+		t.Fatal("pane did not print numbered rows")
+	}
+	return m, sess
+}
+
 func TestPreviewKeyboardAndWheelUseTheScrollStep(t *testing.T) {
+	m, sess := scrollPreviewFixture(t)
+	initial, _ := m.rail.Selected()
+	_, bottom := m.bodyYRange()
+	mouse := func(button tea.MouseButton) tea.MouseMsg {
+		return tea.MouseMsg{X: m.dividerX() + 5, Y: bottom - 1, Button: button, Action: tea.MouseActionPress}
+	}
+	history, err := m.services.tmux.Display(sess.ID, "#{history_size}")
+	testenv.Must(t, err)
+	if strings.TrimSpace(history) != "0" {
+		t.Fatalf("fixture has native history %q, want just cropped rows", history)
+	}
+	rows := m.previewScrollRows()
+	live, start := uipreview.Window(m.workspace.preview, rows, -1)
+	full := strings.Split(strings.TrimSuffix(m.workspace.preview, "\n"), "\n")
 	for _, tt := range []struct {
 		setting string
 		lines   int
 	}{{"", 3}, {"1", 1}, {"5", 5}} {
-		m := previewModel(status.Idle, "live\n")
-		m.services.listKeys = keybind.DefaultList()
-		m.poller = &poller{runner: &execution.Runner{}}
 		m.mirrorPreference(uisettings.ScrollStepSetting, tt.setting)
-		m.Update(focusruntime.FrameMsg{SessionID: "boot", History: 7, Preview: "live\n"})
-		initial, _ := m.rail.Selected()
-		_, bottom := m.bodyYRange()
-		previewWheel := func(button tea.MouseButton) tea.MouseMsg {
-			return tea.MouseMsg{X: m.dividerX() + 5, Y: bottom - 1, Button: button, Action: tea.MouseActionPress}
-		}
 		for _, input := range []struct {
-			msg    tea.Msg
-			offset int
+			up, down tea.Msg
 		}{
-			{tea.KeyMsg{Type: tea.KeyCtrlU}, tt.lines},
-			{previewWheel(tea.MouseButtonWheelDown), 0},
-			{previewWheel(tea.MouseButtonWheelUp), tt.lines},
-			{tea.KeyMsg{Type: tea.KeyCtrlD}, 0},
+			{tea.KeyMsg{Type: tea.KeyCtrlU}, tea.KeyMsg{Type: tea.KeyCtrlD}},
+			{mouse(tea.MouseButtonWheelUp), mouse(tea.MouseButtonWheelDown)},
+			{uifocus.ExtendedKeyMsg{Name: "C-u"}, uifocus.ExtendedKeyMsg{Name: "C-d"}},
 		} {
-			_, cmd := m.Update(input.msg)
+			_, cmd := m.handleMsg(input.up)
 			if cmd == nil {
-				t.Fatalf("step %q: %v did not request a capture", tt.setting, input.msg)
+				t.Fatalf("step %q: %v did not request a capture", tt.setting, input.up)
 			}
-			msg := cmd().(paneRegionMsg)
-			if msg.Offset != input.offset || msg.Rows != m.previewScrollRows() || msg.SessionID != "boot" {
-				t.Fatalf("step %q: %v requested %+v, want offset %d", tt.setting, input.msg, msg, input.offset)
+			m.Update(cmd())
+			got := m.workspace.scrollback.View(rows)
+			wantEnd := start + len(live) - tt.lines
+			if len(got) != rows || got[len(got)-1] != full[wantEnd-1] {
+				t.Fatalf("step %q: %v showed %q, want last row %q", tt.setting, input.up, got, full[wantEnd-1])
 			}
-			msg.OK, msg.Preview = true, "captured viewport\n"
-			m.Update(msg)
-			if m.workspace.preview != msg.Preview {
-				t.Fatalf("capture did not paint: %q", m.workspace.preview)
+			m.Update(focusruntime.FrameMsg{SessionID: sess.ID, Preview: "new live frame\n"})
+			if current := m.workspace.scrollback.View(rows); len(current) != rows || current[len(current)-1] != full[wantEnd-1] {
+				t.Fatalf("live frame replaced scrollback: %q", current)
 			}
-			if input.offset > 0 {
-				m.Update(focusruntime.FrameMsg{SessionID: "boot", History: 7, Preview: "new live frame\n"})
-				if m.workspace.preview != msg.Preview {
-					t.Fatalf("live frame replaced scrolled preview: %q", m.workspace.preview)
-				}
+			_, cmd = m.handleMsg(input.down)
+			if cmd != nil || m.workspace.scrollback.Offset() != 0 || m.workspace.preview != "new live frame\n" {
+				t.Fatalf("%v did not return to the live preview", input.down)
 			}
+			m.workspace.preview = strings.Join(full, "\n") + "\n"
 			if selected, _ := m.rail.Selected(); selected != initial {
 				t.Fatalf("preview scroll moved selection to %+v", selected)
 			}
-		}
-
-		m.mirrorPreference(uisettings.ScrollStepSetting, "10")
-		_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
-		if cmd == nil || cmd().(paneRegionMsg).Offset != 7 {
-			t.Fatal("preview scroll did not clamp at the top of history")
-		}
-		if _, cmd := m.Update(previewWheel(tea.MouseButtonWheelUp)); cmd != nil {
-			t.Fatal("wheel beyond history scheduled a capture")
 		}
 	}
 }
 
 func TestPreviewScrollDropsResultsFromAnEarlierSelection(t *testing.T) {
-	m := previewModel(status.Idle, "live\n")
-	m.services.listKeys = keybind.DefaultList()
-	m.poller = &poller{runner: &execution.Runner{}}
-	m.workspace.sessions = append(m.workspace.sessions, store.Session{ID: "other", Name: "other"})
+	m, _ := scrollPreviewFixture(t)
+	m.workspace.sessions = append(m.workspace.sessions, store.Session{ID: "other", Name: "zzz-other"})
 	m.rebuildRows()
-	m.Update(focusruntime.FrameMsg{SessionID: "boot", History: 30, Preview: "live\n"})
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
-	old := cmd().(paneRegionMsg)
-	old.OK, old.Preview = true, "stale history\n"
-
+	_, cmd := m.handleMsg(tea.KeyMsg{Type: tea.KeyCtrlU})
+	old := cmd().(previewScrollbackMsg)
 	m.moveCursor(1)
-	m.Update(focusruntime.FrameMsg{SessionID: "other", History: 30, Preview: "other live\n"})
-	if _, cmd := m.Update(old); cmd != nil || m.workspace.preview != "other live\n" || m.focus.pane.ScrolledBack() {
-		t.Fatalf("old scroll survived selection change: %q", m.workspace.preview)
+	m.Update(old)
+	if m.workspace.scrollback.Offset() != 0 {
+		t.Fatal("old scroll survived selection change")
 	}
 	m.moveCursor(-1)
-	m.Update(focusruntime.FrameMsg{SessionID: "boot", History: 30, Preview: "boot live\n"})
-	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
-	current := cmd().(paneRegionMsg)
-	if _, cmd := m.Update(old); cmd != nil || m.workspace.preview != "boot live\n" {
-		t.Fatalf("old scroll landed after selecting the same session again: %q", m.workspace.preview)
+	_, cmd = m.handleMsg(tea.KeyMsg{Type: tea.KeyCtrlU})
+	current := cmd().(previewScrollbackMsg)
+	m.Update(old)
+	if m.workspace.scrollback.Offset() != 0 {
+		t.Fatal("old scroll landed after selecting the same session again")
 	}
-	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlU}); cmd != nil {
+	if _, cmd := m.handleMsg(tea.KeyMsg{Type: tea.KeyCtrlU}); cmd != nil {
 		t.Fatal("old scroll completion released the current capture")
 	}
-	current.OK, current.Preview = true, "boot history\n"
-	_, cmd = m.Update(current)
-	if cmd == nil || cmd().(paneRegionMsg).Offset != 6 {
-		t.Fatal("current capture did not coalesce to the latest scroll offset")
+	m.Update(current)
+	if got := m.workspace.scrollback.Offset(); got != 6 {
+		t.Fatalf("current capture did not coalesce to the latest scroll offset: %d", got)
+	}
+}
+
+func TestPreviewScrollsRemoteSessionsAndTerminals(t *testing.T) {
+	var out strings.Builder
+	for i := 1; i <= 60; i++ {
+		fmt.Fprintf(&out, "remote-%03d\n", i)
+	}
+	fake := &fakeSSH{screen: out.String()}
+	m := connectedModel(t, fake)
+	for _, id := range []string{"s1", "t1"} {
+		target := boxSession(id)
+		if !m.rail.Focus(target) {
+			t.Fatalf("could not select %s", id)
+		}
+		m.applyCmd(t, m.syncRemotePreview())
+		_, bottom := m.bodyYRange()
+		wheel := tea.MouseMsg{X: m.dividerX() + 5, Y: bottom - 1, Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress}
+		for _, input := range []tea.Msg{tea.KeyMsg{Type: tea.KeyCtrlU}, wheel} {
+			_, cmd := m.handleMsg(input)
+			if cmd == nil {
+				t.Fatalf("%s: %v did not request remote history", id, input)
+			}
+			m.Update(cmd())
+			frame := ansi.Strip(preparedView(m))
+			if !strings.Contains(frame, "remote-057") || strings.Contains(frame, "remote-060") || m.railSelection() != target {
+				t.Fatalf("%s: %v did not scroll the selected preview:\n%s", id, input, frame)
+			}
+			calls := fake.taken()
+			if !slices.Contains(calls[len(calls)-1], "--scrollback") {
+				t.Fatalf("history request = %v", calls[len(calls)-1])
+			}
+			m.handleMsg(tea.KeyMsg{Type: tea.KeyCtrlD})
+			if live := ansi.Strip(preparedView(m)); !strings.Contains(live, "remote-060") {
+				t.Fatalf("%s: Ctrl+D did not return to live output:\n%s", id, live)
+			}
+		}
 	}
 }
 

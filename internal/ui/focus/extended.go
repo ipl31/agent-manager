@@ -38,6 +38,9 @@ var bindableExtendedKeys = map[string]tea.KeyType{
 // BindableKey is the key a decoded extended name stands for, when a table can
 // name it: Ctrl+Space arrives this way and is spelled ctrl+@.
 func BindableKey(name string) (tea.KeyMsg, bool) {
+	if letter, ok := strings.CutPrefix(name, "C-"); ok && len(letter) == 1 && letter[0] >= 'a' && letter[0] <= 'z' {
+		return tea.KeyMsg{Type: tea.KeyType(letter[0] - 'a' + 1)}, true
+	}
 	keyType, ok := bindableExtendedKeys[name]
 	if !ok {
 		return tea.KeyMsg{}, false
@@ -50,6 +53,9 @@ func BindableKey(name string) (tea.KeyMsg, bool) {
 // the bare key. tmux 3.1 to 3.5 turn any other modified key into the bare key,
 // such as Enter for S-Enter, its name typed out, or nothing.
 func reachesLegacyPane(name string) bool {
+	if key, ok := BindableKey(name); ok && key.Type >= tea.KeyCtrlA && key.Type <= tea.KeyCtrlZ {
+		return true
+	}
 	key, alt := strings.CutPrefix(name, "M-")
 	return alt && !strings.Contains(key, "-")
 }
@@ -85,7 +91,7 @@ func unknownCSISequence(msg tea.Msg) ([]byte, bool) {
 
 // ExtendedKeyName decodes CSI <code>;<mods> u and the xterm form
 // CSI 27;<mods>;<code> ~ for Enter, Tab, Backspace, Escape and Space held
-// with Shift, Alt or Ctrl. Any other key, modifier or field is refused.
+// with Shift, Alt or Ctrl, and Ctrl with an ASCII letter.
 func ExtendedKeyName(sequence []byte) (string, bool) {
 	body, ok := strings.CutPrefix(string(sequence), "\x1b[")
 	if !ok {
@@ -110,16 +116,22 @@ func ExtendedKeyName(sequence []byte) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	key, ok := extendedKeyNames[code]
-	if !ok {
-		return "", false
-	}
 	mods, ok := decimal(modsField)
 	if !ok {
 		return "", false
 	}
 	bits := mods - 1
 	if bits <= 0 || bits&^(shiftBit|altBit|ctrlBit) != 0 {
+		return "", false
+	}
+	if bits == ctrlBit && code >= 'a' && code <= 'z' {
+		return "C-" + string(rune(code)), true
+	}
+	if bits == ctrlBit && code >= 'A' && code <= 'Z' {
+		return "C-" + string(rune(code-'A'+'a')), true
+	}
+	key, ok := extendedKeyNames[code]
+	if !ok {
 		return "", false
 	}
 	prefix := ""

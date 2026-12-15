@@ -22,6 +22,10 @@ type Line struct {
 
 const Gutter = 1
 
+const sessionDetailRows = 2
+
+func SessionPreviewRows(height int) int { return max(height-sessionDetailRows-1, 0) }
+
 func (c *Connections) Selected(selection uirail.Selection) (Row, bool) {
 	if !selection.Remote() {
 		return Row{}, false
@@ -41,6 +45,7 @@ func (c *Connections) Selected(selection uirail.Selection) (Row, bool) {
 type Look struct {
 	StatusGlyph func(status string) string
 	Prompt      func() string
+	Scrollback  []string
 }
 
 // Content fills the content column for a remote row: a connection's facts, a
@@ -58,8 +63,11 @@ func (c *Connections) Content(row Row, width, height int, look Look) ([]Line, bo
 			uitheme.SubtleStyle().Render("  on ") + lipgloss.NewStyle().Foreground(uitheme.ColorRemote()).Render(row.Host)}
 		body = []string{uitheme.MutedStyle().Render("press " + look.Prompt() + " to start an agent here")}
 	default:
-		head = c.sessionDetail(row, inner, look.StatusGlyph)
-		body = c.Preview.Screen(inner, height-len(head)-1, ScreenView{Err: uitheme.ErrStyle(), Muted: uitheme.MutedStyle(), ExpandTabs: uipreview.ExpandTabs})
+		detail := c.sessionDetail(row, inner, look.StatusGlyph)
+		head = detail[:]
+		body = c.Preview.Screen(inner, SessionPreviewRows(height), ScreenView{
+			Err: uitheme.ErrStyle(), Muted: uitheme.MutedStyle(), ExpandTabs: uipreview.ExpandTabs, Scrollback: look.Scrollback,
+		})
 	}
 	var lines []Line
 	for _, line := range head {
@@ -111,7 +119,7 @@ func (c *Connections) connectionDetail(host string, width int) []string {
 	return lines
 }
 
-func (c *Connections) sessionDetail(row Row, width int, glyph func(string) string) []string {
+func (c *Connections) sessionDetail(row Row, width int, glyph func(string) string) [sessionDetailRows]string {
 	state := row.Status
 	if row.Archived {
 		state = "archived"
@@ -120,7 +128,7 @@ func (c *Connections) sessionDetail(row Row, width int, glyph func(string) strin
 	name := lipgloss.NewStyle().Foreground(uitheme.ColorBright()).Bold(true).Render(presentation.EscapeControlsInline(row.Name))
 	host := lipgloss.NewStyle().Foreground(uitheme.ColorRemote()).Render(row.Host)
 	group := lipgloss.NewStyle().Foreground(uitheme.ColorAccent2()).Render(presentation.EscapeControlsInline(uiframe.DisplayGroup(row.Group)))
-	return []string{
+	return [sessionDetailRows]string{
 		uipreview.FitColumns([]string{name + uitheme.SubtleStyle().Render("  on ") + host, name},
 			[]string{tint.Render(glyph(row.Status) + " " + presentation.EscapeControlsInline(StatusLabel(state)))}, width),
 		uipreview.FactRow(factLabel("group"), uipreview.PlainValue(group), "", width),

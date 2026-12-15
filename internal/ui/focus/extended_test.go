@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"slices"
 	"testing"
 	"time"
 
@@ -28,6 +29,9 @@ func TestExtendedKeyName(t *testing.T) {
 		{"\x1b[27;2;13~", "S-Enter"},
 		{"\x1b[27;5;13~", "C-Enter"},
 		{"\x1b[27;4;9~", "M-S-Tab"},
+		{"\x1b[117;5u", "C-u"},
+		{"\x1b[27;5;100~", "C-d"},
+		{"\x1b[85;5u", "C-u"},
 	} {
 		got, ok := ExtendedKeyName([]byte(tc.sequence))
 		if !ok || got != tc.want {
@@ -43,7 +47,7 @@ func TestExtendedKeyNameRefusesWhatItCannotName(t *testing.T) {
 		"\x1b[13;10u",     // super
 		"\x1b[13;2:1u",    // an event type
 		"\x1b[13:13;2u",   // an alternate key
-		"\x1b[97;5u",      // a letter, which a manager binding may name
+		"\x1b[97;6u",      // control with shift on a letter
 		"\x1b[57399;2u",   // a keypad key
 		"\x1b[27;2;97~",   // a letter in the xterm form
 		"\x1b[28;2;13~",   // not the xterm modified key form
@@ -70,7 +74,7 @@ func (r *extendedKeyRecorder) Init() tea.Cmd { return nil }
 func (r *extendedKeyRecorder) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(ExtendedKeyMsg); ok {
 		r.got = append(r.got, key)
-		if len(r.got) == 2 {
+		if len(r.got) == 4 {
 			return r, tea.Quit
 		}
 	}
@@ -87,7 +91,7 @@ func TestExtendedKeyReadsBubbleTeasUnknownSequence(t *testing.T) {
 	recorder := &extendedKeyRecorder{}
 	program := tea.NewProgram(recorder,
 		tea.WithContext(ctx),
-		tea.WithInput(bytes.NewReader([]byte("\x1b[13;2u\x1b[27;5;13~"))),
+		tea.WithInput(bytes.NewReader([]byte("\x1b[13;2u\x1b[27;5;13~\x1b[117;5u\x1b[27;5;100~"))),
 		tea.WithOutput(io.Discard),
 		tea.WithoutRenderer(),
 		tea.WithoutSignalHandler(),
@@ -96,8 +100,8 @@ func TestExtendedKeyReadsBubbleTeasUnknownSequence(t *testing.T) {
 	if _, err := program.Run(); err != nil {
 		t.Fatalf("Run: %v, got %v", err, recorder.got)
 	}
-	want := []ExtendedKeyMsg{{Name: "S-Enter"}, {Name: "C-Enter"}}
-	if len(recorder.got) != len(want) || recorder.got[0] != want[0] || recorder.got[1] != want[1] {
+	want := []ExtendedKeyMsg{{Name: "S-Enter"}, {Name: "C-Enter"}, {Name: "C-u"}, {Name: "C-d"}}
+	if !slices.Equal(recorder.got, want) {
 		t.Fatalf("program read %v, want %v", recorder.got, want)
 	}
 }

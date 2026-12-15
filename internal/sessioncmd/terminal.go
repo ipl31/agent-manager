@@ -363,15 +363,19 @@ func (t *Terminals) Send(sessionID, terminalID, command string, keys []string) (
 }
 
 func (t *Terminals) Read(sessionID, terminalID string) (TerminalScreen, error) {
-	return t.read(sessionID, terminalID, false)
+	return t.read(sessionID, terminalID, false, false)
 }
 
 // ReadStyled is Read with the screen's escape sequences kept.
 func (t *Terminals) ReadStyled(sessionID, terminalID string) (TerminalScreen, error) {
-	return t.read(sessionID, terminalID, true)
+	return t.read(sessionID, terminalID, true, false)
 }
 
-func (t *Terminals) read(sessionID, terminalID string, styled bool) (TerminalScreen, error) {
+func (t *Terminals) ReadScrollback(sessionID, terminalID string, styled bool) (TerminalScreen, error) {
+	return t.read(sessionID, terminalID, styled, true)
+}
+
+func (t *Terminals) read(sessionID, terminalID string, styled, scrollback bool) (TerminalScreen, error) {
 	runtime, err := t.open()
 	if err != nil {
 		return TerminalScreen{}, err
@@ -389,7 +393,7 @@ func (t *Terminals) read(sessionID, terminalID string, styled bool) (TerminalScr
 	if !runtime.driver.Exists(terminal.ID) {
 		return TerminalScreen{}, fmt.Errorf("terminal %s is not running; revive it in Agent Manager first", terminal.ID)
 	}
-	output, err := runtime.driver.CapturePane(terminal.ID)
+	output, err := readPane(runtime.driver, terminal.ID, scrollback)
 	if err != nil {
 		return TerminalScreen{}, err
 	}

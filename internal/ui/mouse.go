@@ -318,7 +318,8 @@ func (m *Model) listWheel(msg tea.MouseMsg, ctx uirail.MouseContext) (tea.Model,
 	}
 	if !m.quickPicking() {
 		if m.quick() == nil && !m.rail.Busy() && m.onContentColumn(msg.X, msg.Y) {
-			if _, local := m.selected(); local {
+			selected, ok := m.rail.Selected()
+			if ok && selected.Kind == uirail.SessionRow {
 				_, end := m.bodyYRange()
 				if msg.Y >= end-m.previewScrollRows() {
 					return m, m.scrollPreview(presentation.WheelStep(msg))
