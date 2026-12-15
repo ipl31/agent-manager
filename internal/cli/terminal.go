@@ -12,7 +12,7 @@ const (
 	usageTerminalList   = "terminal list [--json]"
 	usageTerminalCreate = "terminal create [--name <name>] [--group <path>] [--directory <path>] [--nest=false] [--json]"
 	usageTerminalSend   = `terminal send <terminal-id> --command "<text>" | --keys <key,key> [--json]`
-	usageTerminalRead   = "terminal read <terminal-id> [--styled] [--scrollback] [--json]"
+	usageTerminalRead   = "terminal read <terminal-id> [--styled] [--scrollback [--scrollback-before=N]] [--json]"
 	usageTerminalClose  = "terminal close <terminal-id>"
 )
 
@@ -22,7 +22,7 @@ type terminalCommands interface {
 	Send(sessionID, terminalID, command string, keys []string) (sessioncmd.TerminalInput, error)
 	Read(sessionID, terminalID string) (sessioncmd.TerminalScreen, error)
 	ReadStyled(sessionID, terminalID string) (sessioncmd.TerminalScreen, error)
-	ReadScrollback(sessionID, terminalID string, styled bool) (sessioncmd.TerminalScreen, error)
+	ReadScrollback(sessionID, terminalID string, styled bool, before int) (sessioncmd.TerminalScreen, error)
 	Close(sessionID, terminalID string) error
 }
 
@@ -111,6 +111,7 @@ func runTerminalRead(out io.Writer, terminals terminalCommands, args []string, s
 	set := newFlagSet(usageTerminalRead)
 	styled := styledFlag(set)
 	scrollback := set.Bool("scrollback", false, "include retained terminal scrollback")
+	before := set.Int("scrollback-before", 0, "read the page before this scrollback position")
 	asJSON := jsonFlag(set)
 	operands, err := parseCommand(out, set, args, 1, 1)
 	if err != nil {
@@ -122,7 +123,7 @@ func runTerminalRead(out io.Writer, terminals terminalCommands, args []string, s
 	}
 	if *scrollback {
 		read = func(caller, target string) (sessioncmd.TerminalScreen, error) {
-			return terminals.ReadScrollback(caller, target, *styled)
+			return terminals.ReadScrollback(caller, target, *styled, *before)
 		}
 	}
 	screen, err := read(sessionID, operands[0])

@@ -33,8 +33,41 @@ func (d *Driver) CapturePaneHistoryContext(ctx context.Context, id string, lines
 }
 
 // CaptureScrollback captures the retained history followed by the active screen.
-func (d *Driver) CaptureScrollback(id string) (string, error) {
-	return d.run("capture-pane", "-p", "-e", "-S", "-", "-t", PaneTarget(id))
+func (d *Driver) CaptureScrollback(ctx context.Context, id string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, CommandTimeout)
+	defer cancel()
+	return d.runContext(ctx, "capture-pane", "-p", "-e", "-S", "-", "-t", PaneTarget(id))
+}
+
+// CaptureScrollbackPage captures up to limit retained rows. Before is the
+// number of older rows still to read, counted from the oldest retained row.
+// Zero starts at the live screen, which is included only in the first page.
+func (d *Driver) CaptureScrollbackPage(id string, before, limit int) (text string, earlier, historyRows int, err error) {
+	size, err := d.Display(id, "#{history_size}")
+	if err != nil {
+		return "", 0, 0, err
+	}
+	history, err := strconv.Atoi(strings.TrimSpace(size))
+	if err != nil || history < 0 {
+		return "", 0, 0, fmt.Errorf("invalid pane history size %q", size)
+	}
+	if before > 0 && history == 0 {
+		return "", 0, 0, nil
+	}
+	end := history
+	if before > 0 {
+		end = min(before, history)
+	}
+	earlier = max(end-limit, 0)
+	args := []string{"capture-pane", "-p", "-e", "-t", PaneTarget(id)}
+	if earlier < history {
+		args = append(args, "-S", strconv.Itoa(earlier-history))
+	}
+	if before > 0 {
+		args = append(args, "-E", strconv.Itoa(end-history-1))
+	}
+	text, err = d.run(args...)
+	return text, earlier, end - earlier, err
 }
 
 // CapturePanes is CapturePane for every session in ids, in as few tmux

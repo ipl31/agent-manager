@@ -136,6 +136,34 @@ func TestCapturePaneHistoryTargetsTheAgentPane(t *testing.T) {
 	}
 }
 
+func TestCaptureScrollbackPageUsesBoundedRanges(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls")
+	stub := filepath.Join(dir, "tmux")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + ShellQuote(log) + "\n" +
+		"case \" $* \" in *' display-message '*) echo 150175;; *) echo pane;; esac\n"
+	testenv.Must(t, os.WriteFile(stub, []byte(script), 0o700))
+	driver := &Driver{bin: stub, socket: testSocket}
+	_, before, rows, err := driver.CaptureScrollbackPage("x1", 0, 256)
+	testenv.Must(t, err)
+	if before != 149919 || rows != 256 {
+		t.Fatalf("first page = %d earlier, %d rows", before, rows)
+	}
+	_, before, rows, err = driver.CaptureScrollbackPage("x1", before, 256)
+	testenv.Must(t, err)
+	if before != 149663 || rows != 256 {
+		t.Fatalf("second page = %d earlier, %d rows", before, rows)
+	}
+	calls, err := os.ReadFile(log)
+	testenv.Must(t, err)
+	target := "-t " + PaneTarget("x1")
+	if !strings.Contains(string(calls), target+" -S -256\n") ||
+		!strings.Contains(string(calls), target+" -S -512 -E -257\n") {
+		t.Fatalf("unexpected capture ranges:\n%s", calls)
+	}
+}
+
 // A caret read apart from its capture can belong to the next frame. A pane
 // that redraws between two frames as fast as it can still reports each
 // capture with the caret of that capture.

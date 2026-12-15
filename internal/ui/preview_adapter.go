@@ -145,9 +145,29 @@ func (m *Model) previewScrollRows() int {
 }
 
 type previewScrollbackMsg struct {
-	gen  uint64
-	text string
-	err  error
+	gen    uint64
+	text   string
+	before int
+	err    error
+}
+
+type previewScrollbackSource func(context.Context, int) (string, int, error)
+
+func (m *Model) previewScrollbackSource() (previewScrollbackSource, string) {
+	if row, ok := m.remoteRow(); ok && row.Kind == uiconnections.SessionRow && !row.Archived && row.Status != status.Dead {
+		client := m.ssh.Client
+		return func(ctx context.Context, before int) (string, int, error) {
+			return client.ReadScrollback(ctx, row.Ref, row.Terminal, before)
+		}, m.ssh.Preview.Text()
+	}
+	if sess, ok := m.selected(); ok && !sess.Archived && sess.Status != status.Dead {
+		driver := m.services.tmux
+		return func(ctx context.Context, _ int) (string, int, error) {
+			text, err := driver.CaptureScrollback(ctx, sess.ID)
+			return text, 0, err
+		}, m.workspace.preview
+	}
+	return nil, ""
 }
 
 func (m *Model) scrollPreview(step int) tea.Cmd {
@@ -155,27 +175,18 @@ func (m *Model) scrollPreview(step int) tea.Cmd {
 	if step == 0 || rows == 0 {
 		return nil
 	}
-	var capture func() (string, error)
-	live := m.workspace.preview
-	if row, ok := m.remoteRow(); ok && row.Kind == uiconnections.SessionRow && !row.Archived && row.Status != status.Dead {
-		client := m.ssh.Client
-		live = m.ssh.Preview.Text()
-		capture = func() (string, error) {
-			return client.ReadScrollback(context.Background(), row.Ref, row.Terminal)
-		}
-	} else if sess, ok := m.selected(); ok && !sess.Archived && sess.Status != status.Dead {
-		driver := m.services.tmux
-		capture = func() (string, error) { return driver.CaptureScrollback(sess.ID) }
-	} else {
-		return nil
-	}
-	gen, read := m.workspace.scrollback.Move(-step*m.focus.pane.ScrollStep(), rows, live)
-	if !read {
+	source, live := m.previewScrollbackSource()
+	read := m.workspace.scrollback.Move(-step*m.focus.pane.ScrollStep(), rows, live, source != nil)
+	return readPreviewScrollback(source, read)
+}
+
+func readPreviewScrollback(source previewScrollbackSource, read *uipreview.ScrollbackRead) tea.Cmd {
+	if read == nil {
 		return nil
 	}
 	return func() tea.Msg {
-		text, err := capture()
-		return previewScrollbackMsg{gen: gen, text: text, err: err}
+		text, before, err := source(read.Ctx, read.Before)
+		return previewScrollbackMsg{gen: read.Gen, text: text, before: before, err: err}
 	}
 }
 
@@ -198,11 +209,14 @@ func (m *Model) needsLoaderTick() bool {
 func (m *Model) routePreviewMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	if result, ok := msg.(previewScrollbackMsg); ok {
 		if m.workspace.scrollback.Accepts(result.gen) {
+			rows := m.previewScrollRows()
 			if result.err != nil {
-				m.workspace.scrollback.Reset()
+				m.workspace.scrollback.ReadFailed(rows)
 				m.reportErr(result.err.Error())
 			} else {
-				m.workspace.scrollback.Apply(result.text, m.previewScrollRows())
+				source, _ := m.previewScrollbackSource()
+				read := m.workspace.scrollback.Apply(result.text, result.before, rows, source != nil)
+				return routed(m, readPreviewScrollback(source, read))
 			}
 		}
 		return routed(m, nil)

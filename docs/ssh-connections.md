@@ -23,7 +23,7 @@ The protocol is the remote host's own CLI, run over SSH as `agent-manager <comma
 | Inventory | `snapshot --json`: sessions, terminals, groups, and whether a manager is awake |
 | Start the manager | `serve --background` |
 | Read a screen | `read <id> --styled --json`, `terminal read <id> --styled --json`, keeping only its color sequences on this side; a host that predates `--styled` is read again without it |
-| Scroll a preview | Add `--scrollback` to the screen read. Hosts that lack the flag can still scroll within rows from their current screen. |
+| Scroll a preview | Add `--scrollback --scrollback-before=0` to the screen read for the live pane and its newest history page. Use the returned `scrollback_before` position to read earlier pages on demand. Older hosts without paging can scroll within their current pane capture. |
 | Message an agent | `send --from=<sender> --json -- <id> <text>` |
 | Answer an agent from the quick bar | `type --json -- <id> <text>` |
 | Spawn | `spawn --json ...`, `terminal create --json ...` |

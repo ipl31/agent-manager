@@ -79,7 +79,10 @@ func (m *Model) statusLine() string {
 	focusStatus := m.focus.pane.Status()
 	offset := focusStatus.ScrollOffset
 	if !m.focused() {
-		offset = m.workspace.scrollback.Offset()
+		offset = 0
+		if m.workspace.scrollback.ScrolledBack() {
+			offset = m.workspace.scrollback.Offset(m.previewScrollRows())
+		}
 	}
 	pagesScrollback := false
 	if sess, ok := m.selected(); ok && m.focus.pane.PagesScrollback(sess.ID) {

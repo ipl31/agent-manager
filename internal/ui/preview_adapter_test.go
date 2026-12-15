@@ -1,12 +1,15 @@
 package ui
 
 import (
+	"context"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/YoanWai/agent-manager/internal/remote"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/testenv"
@@ -26,16 +29,22 @@ import (
 func scrollPreviewFixture(t *testing.T) (*Model, store.Session) {
 	t.Helper()
 	m := buildModel(t)
-	createSession(t, m, "scroller", t.TempDir(), "")
-	m.selectSessionRow(t, "scroller")
-	sess := railSelectedSession(m)
-	testenv.Must(t, m.services.tmux.Resize(sess.ID, 80, 65))
-	m.layout.height = 30
+	sess := store.Session{ID: newID(), Name: "scroller", Tool: "terminal", Cwd: t.TempDir(), Status: status.Idle}
 	command := `i=1; while [ "$i" -le 50 ]; do printf 'preview-line-%03d\n' "$i"; i=$((i+1)); done`
-	testenv.Must(t, m.services.tmux.SendText(sess.ID, command))
-	if !testenv.WaitFor(5*time.Second, func() bool {
+	if runtime.GOOS == "windows" {
+		command = `1..50 | ForEach-Object { 'preview-line-{0:D3}' -f $_ }`
+	}
+	testenv.Must(t, m.services.tmux.Create(sess.ID, sess.Cwd, command, nil, 80, 65))
+	t.Cleanup(func() { _ = m.services.tmux.Kill(sess.ID) })
+	m.workspace.sessions = append(m.workspace.sessions, sess)
+	m.rebuildRows()
+	m.selectSessionRow(t, "scroller")
+	m.layout.height = 30
+	if !testenv.WaitFor(10*time.Second, func() bool {
 		pane, err := m.services.tmux.CapturePane(sess.ID)
-		testenv.Must(t, err)
+		if err != nil {
+			return false
+		}
 		m.workspace.preview = pane
 		return strings.Contains(pane, "preview-line-050")
 	}) {
@@ -86,7 +95,7 @@ func TestPreviewKeyboardAndWheelUseTheScrollStep(t *testing.T) {
 				t.Fatalf("live frame replaced scrollback: %q", current)
 			}
 			_, cmd = m.handleMsg(input.down)
-			if cmd != nil || m.workspace.scrollback.Offset() != 0 || m.workspace.preview != "new live frame\n" {
+			if cmd != nil || m.workspace.scrollback.Offset(m.previewScrollRows()) != 0 || m.workspace.preview != "new live frame\n" {
 				t.Fatalf("%v did not return to the live preview", input.down)
 			}
 			m.workspace.preview = strings.Join(full, "\n") + "\n"
@@ -105,22 +114,88 @@ func TestPreviewScrollDropsResultsFromAnEarlierSelection(t *testing.T) {
 	old := cmd().(previewScrollbackMsg)
 	m.moveCursor(1)
 	m.Update(old)
-	if m.workspace.scrollback.Offset() != 0 {
+	if m.workspace.scrollback.Offset(m.previewScrollRows()) != 0 {
 		t.Fatal("old scroll survived selection change")
 	}
 	m.moveCursor(-1)
 	_, cmd = m.handleMsg(tea.KeyMsg{Type: tea.KeyCtrlU})
 	current := cmd().(previewScrollbackMsg)
 	m.Update(old)
-	if m.workspace.scrollback.Offset() != 0 {
+	if m.workspace.scrollback.Offset(m.previewScrollRows()) != 0 {
 		t.Fatal("old scroll landed after selecting the same session again")
 	}
 	if _, cmd := m.handleMsg(tea.KeyMsg{Type: tea.KeyCtrlU}); cmd != nil {
 		t.Fatal("old scroll completion released the current capture")
 	}
 	m.Update(current)
-	if got := m.workspace.scrollback.Offset(); got != 6 {
+	if got := m.workspace.scrollback.Offset(m.previewScrollRows()); got != 6 {
 		t.Fatalf("current capture did not coalesce to the latest scroll offset: %d", got)
+	}
+}
+
+func TestPreviewScrollCanReturnToLiveAfterThePaneStops(t *testing.T) {
+	m, sess := scrollPreviewFixture(t)
+	_, cmd := m.handleMsg(tea.KeyMsg{Type: tea.KeyCtrlU})
+	if cmd == nil {
+		t.Fatal("missing history capture")
+	}
+	m.Update(cmd())
+	testenv.Must(t, m.services.tmux.Kill(sess.ID))
+	for i := range m.workspace.sessions {
+		if m.workspace.sessions[i].ID == sess.ID {
+			m.workspace.sessions[i].Status = status.Dead
+		}
+	}
+	m.rebuildRows()
+	m.workspace.preview = "stored final output"
+	_, cmd = m.handleMsg(tea.KeyMsg{Type: tea.KeyCtrlD})
+	if cmd != nil || m.workspace.scrollback.Offset(m.previewScrollRows()) != 0 ||
+		!strings.Contains(ansi.Strip(preparedView(m)), "stored final output") {
+		t.Fatal("scrolling down after the pane stopped did not reveal the final output")
+	}
+}
+
+func TestPreviewScrollCancelsRemoteCapture(t *testing.T) {
+	for _, abandon := range []string{"live", "selection"} {
+		t.Run(abandon, func(t *testing.T) {
+			started := make(chan struct{})
+			released := make(chan tea.Msg, 1)
+			m := connectedModel(t, &fakeSSH{})
+			client := testRemoteClient(t, remote.WithRunner(func(ctx context.Context, _ []string) ([]byte, []byte, error) {
+				close(started)
+				<-ctx.Done()
+				return nil, nil, ctx.Err()
+			}))
+			client.SetConnections([]remote.Connection{{Name: "box", Destination: "me@box"}})
+			m.ssh.Client = client
+			if !m.rail.Focus(boxSession("s1")) {
+				t.Fatal("could not select remote session")
+			}
+			_, cmd := m.handleMsg(tea.KeyMsg{Type: tea.KeyCtrlU})
+			if cmd == nil {
+				t.Fatal("missing remote history capture")
+			}
+			go func() { released <- cmd() }()
+			select {
+			case <-started:
+			case <-time.After(2 * time.Second):
+				t.Fatal("remote history capture did not start")
+			}
+			if abandon == "live" {
+				m.handleMsg(tea.KeyMsg{Type: tea.KeyCtrlD})
+			} else {
+				m.moveCursor(-1)
+			}
+			select {
+			case result := <-released:
+				m.Update(result)
+				if m.errBar.text != "" || m.workspace.scrollback.Offset(m.previewScrollRows()) != 0 {
+					t.Fatal("abandoned capture changed the preview")
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("abandoned capture did not release the SSH request")
+			}
+		})
 	}
 }
 

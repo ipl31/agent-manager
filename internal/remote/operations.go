@@ -58,38 +58,17 @@ func (c *Client) ReadSession(ctx context.Context, ref Ref) (sessioncmd.SessionSc
 // a preview to paint. A host built before reads took --styled answers in
 // plain text.
 func (c *Client) ReadScreen(ctx context.Context, ref Ref, terminal bool) (string, error) {
-	return c.readScreen(ctx, ref, terminal, false)
-}
-
-func (c *Client) ReadScrollback(ctx context.Context, ref Ref, terminal bool) (string, error) {
-	return c.readScreen(ctx, ref, terminal, true)
-}
-
-func (c *Client) readScreen(ctx context.Context, ref Ref, terminal, scrollback bool) (string, error) {
 	if err := validRef(ref); err != nil {
 		return "", err
-	}
-	command := []string{"read"}
-	if terminal {
-		command = []string{"terminal", "read"}
-	}
-	if scrollback {
-		command = append(command, "--scrollback")
 	}
 	var screen struct {
 		Output string `json:"output"`
 	}
-	err := c.decode(ctx, ref.Host, callTimeout, &screen, append(command, "--styled", "--json", "--", ref.ID)...)
+	err := c.decode(ctx, ref.Host, callTimeout, &screen, append(screenCommand(terminal), "--styled", "--json", "--", ref.ID)...)
 	if err == nil {
 		return cleanStyledScreen(screen.Output), nil
 	}
 	if Unreachable(err) || ctx.Err() != nil {
-		return "", err
-	}
-	if scrollback {
-		if strings.Contains(err.Error(), "flag provided but not defined: -scrollback") {
-			return c.ReadScreen(ctx, ref, terminal)
-		}
 		return "", err
 	}
 	if terminal {
@@ -98,6 +77,44 @@ func (c *Client) readScreen(ctx context.Context, ref Ref, terminal, scrollback b
 	}
 	plain, err := c.ReadSession(ctx, ref)
 	return plain.Output, err
+}
+
+func screenCommand(terminal bool) []string {
+	if terminal {
+		return []string{"terminal", "read"}
+	}
+	return []string{"read"}
+}
+
+func (c *Client) ReadScrollback(ctx context.Context, ref Ref, terminal bool, before int) (string, int, error) {
+	if err := validRef(ref); err != nil {
+		return "", 0, err
+	}
+	args := append(screenCommand(terminal), "--scrollback", "--scrollback-before="+strconv.Itoa(before),
+		"--styled", "--json", "--", ref.ID)
+	var page struct {
+		Output string `json:"output"`
+		Before int    `json:"scrollback_before"`
+	}
+	err := c.decode(ctx, ref.Host, callTimeout, &page, args...)
+	if err != nil {
+		// Older parsers count unknown flags as operands and print their
+		// own usage line. Always send the paging flag, even on page one.
+		var failure *Error
+		usage := "usage: agent-manager " + strings.Join(screenCommand(terminal), " ") + " <"
+		if before == 0 && ctx.Err() == nil && errors.As(err, &failure) {
+			message := strings.TrimPrefix(failure.Err.Error(), "flag provided but not defined: -scrollback-before; ")
+			if strings.HasPrefix(message, usage) && !strings.Contains(message, "--scrollback-before") {
+				text, err := c.ReadScreen(ctx, ref, terminal)
+				return text, 0, err
+			}
+		}
+		return "", 0, err
+	}
+	if page.Before < 0 || before > 0 && page.Before >= before {
+		return "", 0, unreadable(ref.Host, "scrollback", errors.New("invalid scrollback position"))
+	}
+	return cleanStyledScreen(page.Output), page.Before, nil
 }
 
 func (c *Client) ReadTerminal(ctx context.Context, ref Ref) (sessioncmd.TerminalScreen, error) {

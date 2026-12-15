@@ -23,7 +23,7 @@ const (
 	usageSpawn         = "spawn [--name <name>] [--prompt <text>] [--saved <name>] [--tool <cli>] [--model <model>] [--effort <level>] [--profile <name>] [--env <name>] [--group <path>] [--directory <path>] [--worktree] [--resume <id>] [--json]"
 	usageSend          = `send <session-id> ["<message>"] [--saved <name>] [--from <name>] [--json]`
 	usageType          = `type <session-id> "<prompt>" [--json]`
-	usageRead          = "read <session-id> [--styled] [--scrollback] [--json]"
+	usageRead          = "read <session-id> [--styled] [--scrollback [--scrollback-before=N]] [--json]"
 	usageFocus         = "focus <session-id> [--json]"
 	usageSelect        = "select <session-id> [--json]"
 	usageWait          = "wait <session-id> [--until <state>] [--timeout <duration>] [--json]"
@@ -52,7 +52,7 @@ type sessionCommands interface {
 	ExpandSaved(name, text string) (string, error)
 	Read(sessionID, targetID string) (sessioncmd.SessionScreen, error)
 	ReadStyled(sessionID, targetID string) (sessioncmd.SessionScreen, error)
-	ReadScrollback(sessionID, targetID string, styled bool) (sessioncmd.SessionScreen, error)
+	ReadScrollback(sessionID, targetID string, styled bool, before int) (sessioncmd.SessionScreen, error)
 	Focus(targetID string, enter bool) (sessioncmd.Session, error)
 	Wait(ctx context.Context, sessionID, targetID string, until []string, timeout time.Duration) (sessioncmd.WaitResult, error)
 	MessageStatus(sessionID string, messageID int64) (sessioncmd.MessageState, error)
@@ -266,6 +266,7 @@ func runRead(out io.Writer, sessions sessionCommands, args []string, sessionID s
 	set := newFlagSet(usageRead)
 	styled := styledFlag(set)
 	scrollback := set.Bool("scrollback", false, "include retained terminal scrollback")
+	before := set.Int("scrollback-before", 0, "read the page before this scrollback position")
 	asJSON := jsonFlag(set)
 	operands, err := parseCommand(out, set, args, 1, 1)
 	if err != nil {
@@ -277,7 +278,7 @@ func runRead(out io.Writer, sessions sessionCommands, args []string, sessionID s
 	}
 	if *scrollback {
 		read = func(caller, target string) (sessioncmd.SessionScreen, error) {
-			return sessions.ReadScrollback(caller, target, *styled)
+			return sessions.ReadScrollback(caller, target, *styled, *before)
 		}
 	}
 	screen, err := read(sessionID, operands[0])

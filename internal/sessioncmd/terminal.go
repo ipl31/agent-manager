@@ -29,8 +29,9 @@ type Terminal struct {
 }
 
 type TerminalScreen struct {
-	Terminal Terminal `json:"terminal"`
-	Output   string   `json:"output" jsonschema:"plain text currently visible in the terminal pane"`
+	Terminal         Terminal `json:"terminal"`
+	Output           string   `json:"output" jsonschema:"plain text currently visible in the terminal pane"`
+	ScrollbackBefore int      `json:"scrollback_before,omitempty"`
 }
 
 // TerminalInput is what one send put into a terminal. Which of the two
@@ -363,19 +364,19 @@ func (t *Terminals) Send(sessionID, terminalID, command string, keys []string) (
 }
 
 func (t *Terminals) Read(sessionID, terminalID string) (TerminalScreen, error) {
-	return t.read(sessionID, terminalID, false, false)
+	return t.read(sessionID, terminalID, false, nil)
 }
 
 // ReadStyled is Read with the screen's escape sequences kept.
 func (t *Terminals) ReadStyled(sessionID, terminalID string) (TerminalScreen, error) {
-	return t.read(sessionID, terminalID, true, false)
+	return t.read(sessionID, terminalID, true, nil)
 }
 
-func (t *Terminals) ReadScrollback(sessionID, terminalID string, styled bool) (TerminalScreen, error) {
-	return t.read(sessionID, terminalID, styled, true)
+func (t *Terminals) ReadScrollback(sessionID, terminalID string, styled bool, before int) (TerminalScreen, error) {
+	return t.read(sessionID, terminalID, styled, &before)
 }
 
-func (t *Terminals) read(sessionID, terminalID string, styled, scrollback bool) (TerminalScreen, error) {
+func (t *Terminals) read(sessionID, terminalID string, styled bool, before *int) (TerminalScreen, error) {
 	runtime, err := t.open()
 	if err != nil {
 		return TerminalScreen{}, err
@@ -393,7 +394,7 @@ func (t *Terminals) read(sessionID, terminalID string, styled, scrollback bool) 
 	if !runtime.driver.Exists(terminal.ID) {
 		return TerminalScreen{}, fmt.Errorf("terminal %s is not running; revive it in Agent Manager first", terminal.ID)
 	}
-	output, err := readPane(runtime.driver, terminal.ID, scrollback)
+	output, earlier, err := readPane(runtime.driver, terminal.ID, styled, before)
 	if err != nil {
 		return TerminalScreen{}, err
 	}
@@ -402,7 +403,8 @@ func (t *Terminals) read(sessionID, terminalID string, styled, scrollback bool) 
 		return TerminalScreen{}, err
 	}
 	return TerminalScreen{
-		Terminal: info,
-		Output:   screenOutput(output, styled),
+		Terminal:         info,
+		Output:           output,
+		ScrollbackBefore: earlier,
 	}, nil
 }

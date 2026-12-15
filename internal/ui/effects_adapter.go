@@ -124,6 +124,7 @@ func (m *Model) requestQuit() (tea.Model, tea.Cmd) {
 		return m, m.effects.Abandon(effectName)
 	}
 	m.prepareSplitForQuit()
+	m.workspace.scrollback.Reset()
 	m.effects.Quitting = true
 	if awaited, ok := m.effects.FirstUnfinished(); ok {
 		m.reportErr("finishing " + effectName(awaited.Request) + " before quitting; press the quit key again to leave without waiting")

@@ -499,27 +499,57 @@ func TestReadScreenFallsBackToPlainOnAnOlderHost(t *testing.T) {
 	}
 }
 
-func TestReadScrollbackKeepsScreenColorsAndSupportsOlderHosts(t *testing.T) {
-	for _, older := range []bool{false, true} {
-		var calls int
-		c := newTestClient(t, func(_ context.Context, argv []string) ([]byte, []byte, error) {
-			calls++
-			words := remoteWords(t, argv)
-			if calls == 1 {
-				if !slices.Contains(words, "--scrollback") || !slices.Contains(words, "--styled") {
-					t.Fatalf("history request = %v", words)
+func TestReadScrollbackKeepsScreenColors(t *testing.T) {
+	c := newTestClient(t, func(_ context.Context, argv []string) ([]byte, []byte, error) {
+		words := remoteWords(t, argv)
+		if !slices.Contains(words, "--scrollback") || !slices.Contains(words, "--scrollback-before=300") {
+			t.Fatalf("history request = %v", words)
+		}
+		return []byte(`{"output":"first\n\u001b[2J\u001b[32mlast\u001b[0m","scrollback_before":44}`), nil, nil
+	})
+	got, before, err := c.ReadScrollback(context.Background(), Ref{Host: "gpu", ID: "a1"}, true, 300)
+	if err != nil || got != "first\n\x1b[32mlast\x1b[0m" || before != 44 {
+		t.Fatalf("ReadScrollback = %q, %d, %v", got, before, err)
+	}
+}
+
+func TestReadScrollbackFallsBackOnOlderHostsUsageError(t *testing.T) {
+	for _, tc := range []struct {
+		terminal bool
+		usage    string
+	}{
+		{false, "usage: agent-manager read <session-id> [--styled] [--json]"},
+		{true, "usage: agent-manager terminal read <terminal-id> [--styled] [--json]"},
+	} {
+		for _, oldScrollback := range []bool{false, true} {
+			var calls int
+			c := newTestClient(t, func(_ context.Context, argv []string) ([]byte, []byte, error) {
+				calls++
+				words := remoteWords(t, argv)
+				command := screenCommand(tc.terminal)
+				if !slices.Equal(words[1:1+len(command)], command) {
+					t.Fatalf("read command = %v", words)
 				}
-				if older {
-					return nil, []byte("flag provided but not defined: -scrollback\n"), exitStatus(2)
+				if calls == 1 {
+					if !slices.Contains(words, "--scrollback-before=0") {
+						t.Fatalf("initial history request = %v", words)
+					}
+					usage := tc.usage
+					if oldScrollback {
+						usage = "flag provided but not defined: -scrollback-before; " +
+							strings.Replace(usage, "[--json]", "[--scrollback] [--json]", 1)
+					}
+					return nil, []byte("agent-manager: " + usage + "\n"), exitStatus(1)
 				}
-			} else if slices.Contains(words, "--scrollback") {
-				t.Fatalf("fallback still requests history: %v", words)
+				if slices.Contains(words, "--scrollback") || slices.Contains(words, "--scrollback-before=0") {
+					t.Fatalf("fallback still requests history: %v", words)
+				}
+				return []byte(`{"output":"live"}`), nil, nil
+			})
+			got, before, err := c.ReadScrollback(context.Background(), Ref{Host: "gpu", ID: "a1"}, tc.terminal, 0)
+			if err != nil || got != "live" || before != 0 || calls != 2 {
+				t.Fatalf("ReadScrollback (%s) = %q, %d, %v after %d calls", tc.usage, got, before, err, calls)
 			}
-			return []byte(`{"output":"first\n\u001b[2J\u001b[32mlast\u001b[0m"}`), nil, nil
-		})
-		got, err := c.ReadScrollback(context.Background(), Ref{Host: "gpu", ID: "a1"}, true)
-		if err != nil || got != "first\n\x1b[32mlast\x1b[0m" || older != (calls == 2) {
-			t.Fatalf("ReadScrollback (older=%t) = %q, %v after %d calls", older, got, err, calls)
 		}
 	}
 }

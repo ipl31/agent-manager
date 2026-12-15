@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -140,8 +141,12 @@ func TestReadStyledKeepsColors(t *testing.T) {
 			t.Fatalf("%s: plain %s styled %s", tc.name, plain.String(), styled.String())
 		}
 		styled.Reset()
-		testenv.Must(t, tc.run(&styled, []string{"--scrollback", "--styled", "--json", "--", "t1"}))
-		if !strings.Contains(styled.String(), `history\n\u001b[32m`) {
+		testenv.Must(t, tc.run(&styled, []string{"--scrollback", "--scrollback-before=44", "--styled", "--json", "--", "t1"}))
+		var page struct {
+			Before int `json:"scrollback_before"`
+		}
+		testenv.Must(t, json.Unmarshal(styled.Bytes(), &page))
+		if !strings.Contains(styled.String(), `history\n\u001b[32m`) || page.Before != 44 {
 			t.Fatalf("%s: scrollback %s", tc.name, styled.String())
 		}
 	}

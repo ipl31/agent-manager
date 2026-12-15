@@ -269,6 +269,7 @@ func (m *Model) openDiffWithReader(reader uireviewsource.Preferences) tea.Cmd {
 	m.reviewNav.Set(uireviewsource.Return{Kind: uireviewsource.ReturnList})
 	m.clearSurfaces()
 	m.base = baseReview
+	m.workspace.scrollback.Reset()
 	m.clearErr()
 	target := uireviewsource.Target(sess)
 	target.Cwd = m.sessionDir(sess)

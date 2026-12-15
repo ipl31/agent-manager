@@ -118,12 +118,13 @@ func (f *fakeSessions) ReadStyled(sessionID, targetID string) (sessioncmd.Sessio
 	return sessioncmd.SessionScreen{Session: f.session, Output: "\x1b[32mscreen text\x1b[0m"}, f.failWith
 }
 
-func (f *fakeSessions) ReadScrollback(sessionID, targetID string, styled bool) (sessioncmd.SessionScreen, error) {
+func (f *fakeSessions) ReadScrollback(sessionID, targetID string, styled bool, before int) (sessioncmd.SessionScreen, error) {
 	screen, err := f.Read(sessionID, targetID)
 	if styled {
 		screen, err = f.ReadStyled(sessionID, targetID)
 	}
 	screen.Output = "history\n" + screen.Output
+	screen.ScrollbackBefore = before
 	return screen, err
 }
 
@@ -301,12 +302,13 @@ func (f *fakeTerminals) ReadStyled(sessionID, terminalID string) (sessioncmd.Ter
 	return sessioncmd.TerminalScreen{Output: "\x1b[32mbuild passed\x1b[0m"}, f.failWith
 }
 
-func (f *fakeTerminals) ReadScrollback(sessionID, terminalID string, styled bool) (sessioncmd.TerminalScreen, error) {
+func (f *fakeTerminals) ReadScrollback(sessionID, terminalID string, styled bool, before int) (sessioncmd.TerminalScreen, error) {
 	screen, err := f.Read(sessionID, terminalID)
 	if styled {
 		screen, err = f.ReadStyled(sessionID, terminalID)
 	}
 	screen.Output = "history\n" + screen.Output
+	screen.ScrollbackBefore = before
 	return screen, err
 }
 

@@ -33,8 +33,9 @@ type Session struct {
 }
 
 type SessionScreen struct {
-	Session Session `json:"session"`
-	Output  string  `json:"output" jsonschema:"plain text currently visible in the session pane"`
+	Session          Session `json:"session"`
+	Output           string  `json:"output" jsonschema:"plain text currently visible in the session pane"`
+	ScrollbackBefore int     `json:"scrollback_before,omitempty"`
 }
 
 // screenOutput is a captured pane without its trailing line breaks, and
@@ -46,11 +47,33 @@ func screenOutput(pane string, styled bool) string {
 	return strings.TrimRight(pane, "\r\n")
 }
 
-func readPane(driver *tmux.Driver, id string, scrollback bool) (string, error) {
-	if scrollback {
-		return driver.CaptureScrollback(id)
+func readPane(driver *tmux.Driver, id string, styled bool, before *int) (string, int, error) {
+	if before == nil {
+		pane, err := driver.CapturePane(id)
+		return screenOutput(pane, styled), 0, err
 	}
-	return driver.CapturePane(id)
+	if *before < 0 {
+		return "", 0, errors.New("scrollback position must be non-negative")
+	}
+	pane, earlier, historyRows, err := driver.CaptureScrollbackPage(id, *before, 256)
+	if err != nil {
+		return "", 0, err
+	}
+	if !styled {
+		pane = ansi.Strip(pane)
+	}
+	// Even at six JSON bytes per input byte, this leaves room under SSH's
+	// 8 MiB limit for the rest of the response.
+	const maxPageBytes = 1 << 20
+	if len(pane) > maxPageBytes {
+		_, tail, found := strings.Cut(pane[len(pane)-maxPageBytes:], "\n")
+		if !found || tail == "" {
+			return "", 0, errors.New("a pane row exceeds the scrollback response limit")
+		}
+		earlier += min(historyRows, strings.Count(pane[:len(pane)-len(tail)], "\n"))
+		pane = tail
+	}
+	return pane, earlier, nil
 }
 
 type Sessions struct {
@@ -163,20 +186,20 @@ func (s *Sessions) List(sessionID string) ([]Session, error) {
 }
 
 func (s *Sessions) Read(sessionID, targetID string) (SessionScreen, error) {
-	return s.read(sessionID, targetID, false, false)
+	return s.read(sessionID, targetID, false, nil)
 }
 
 // ReadStyled is Read with the screen's escape sequences kept, for a manager
 // painting it over SSH in its colors.
 func (s *Sessions) ReadStyled(sessionID, targetID string) (SessionScreen, error) {
-	return s.read(sessionID, targetID, true, false)
+	return s.read(sessionID, targetID, true, nil)
 }
 
-func (s *Sessions) ReadScrollback(sessionID, targetID string, styled bool) (SessionScreen, error) {
-	return s.read(sessionID, targetID, styled, true)
+func (s *Sessions) ReadScrollback(sessionID, targetID string, styled bool, before int) (SessionScreen, error) {
+	return s.read(sessionID, targetID, styled, &before)
 }
 
-func (s *Sessions) read(sessionID, targetID string, styled, scrollback bool) (SessionScreen, error) {
+func (s *Sessions) read(sessionID, targetID string, styled bool, before *int) (SessionScreen, error) {
 	runtime, err := s.open()
 	if err != nil {
 		return SessionScreen{}, err
@@ -190,7 +213,7 @@ func (s *Sessions) read(sessionID, targetID string, styled, scrollback bool) (Se
 		return SessionScreen{}, err
 	}
 	if !runtime.driver.Exists(target.ID) {
-		if scrollback {
+		if before != nil {
 			return SessionScreen{}, fmt.Errorf("session %s is not running", target.ID)
 		}
 		snapshot, err := runtime.store.Snapshot(target.ID)
@@ -205,12 +228,13 @@ func (s *Sessions) read(sessionID, targetID string, styled, scrollback bool) (Se
 			Output:  screenOutput(snapshot, styled),
 		}, nil
 	}
-	output, err := readPane(runtime.driver, target.ID, scrollback)
+	output, earlier, err := readPane(runtime.driver, target.ID, styled, before)
 	if err != nil {
 		return SessionScreen{}, err
 	}
 	return SessionScreen{
-		Session: runtime.sessionInfo(target, true, target.ID == sessionID),
-		Output:  screenOutput(output, styled),
+		Session:          runtime.sessionInfo(target, true, target.ID == sessionID),
+		Output:           output,
+		ScrollbackBefore: earlier,
 	}, nil
 }
