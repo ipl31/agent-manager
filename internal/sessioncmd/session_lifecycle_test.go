@@ -286,6 +286,30 @@ default_status = "idle"
 	waitForSessionOutput(t, h.sessions, h.caller.ID, created.ID, "resumed conv-held")
 }
 
+func TestKillStillStopsWhenConversationReadFails(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	h := newSessionHarness(t)
+	h.sessions.loadConfig = testConfigLoader(t, sessionConfig+`
+[tools.holder]
+command = "echo holding; exec cat"
+session_report = "muse"
+default_status = "idle"
+`)
+	created, err := h.sessions.Create(h.caller.ID, CreateSessionOptions{Name: "holder", Tool: "holder"})
+	testenv.Must(t, err)
+	waitForSessionOutput(t, h.sessions, h.caller.ID, created.ID, "holding")
+	path := hooks.NewManager(h.sessions.configDir).AgentFile(created.ID)
+	testenv.Must(t, os.Remove(path))
+	testenv.Must(t, os.Mkdir(path, 0o700))
+
+	_, err = h.sessions.Kill(h.caller.ID, created.ID)
+	row, readErr := h.store.Get(created.ID)
+	testenv.Must(t, readErr)
+	if err == nil || !strings.Contains(err.Error(), "could not read which conversation") || h.driver.Exists(created.ID) || row.Status != status.Dead {
+		t.Fatalf("kill should stop the pane and report the lookup failure: status=%q error=%v", row.Status, err)
+	}
+}
+
 // Grok's log keeps the last conversation each process was on after it has
 // quit, which a revive reads when no manager screen followed the switch.
 func TestReviveReadsTheConversationAQuitAgentLogged(t *testing.T) {

@@ -18,6 +18,20 @@ import (
 // live. TestMain tears it down before and after the run.
 const testSocket = "amtmuxtest"
 
+func TestNoServerDiagnostic(t *testing.T) {
+	for diagnostic, want := range map[string]bool{
+		"no server running on /tmp/agentmgr\n":                                  true,
+		"psmux: no server running on C:\\Users\\User\\.psmux (-L agentmgr)\r\n": true,
+		"error connecting to /tmp/agentmgr (No such file or directory)\n":       true,
+		"error connecting to /tmp/agentmgr (Permission denied)\n":               false,
+		"psmux: error connecting to agentmgr (Permission denied)\r\n":           false,
+	} {
+		if got := noServer(diagnostic); got != want {
+			t.Errorf("noServer(%q) = %t, want %t", diagnostic, got, want)
+		}
+	}
+}
+
 // argsFileEnv makes a rerun of this test binary write the arguments it was
 // given to the named file, one per line, and exit: a stand-in agent CLI.
 const argsFileEnv = "AM_TMUX_TEST_ARGS_FILE"

@@ -20,7 +20,7 @@ import (
 func TestQuitStopsFilteredAndArchivedSessionsAndPreservesResume(t *testing.T) {
 	t.Parallel()
 	m := buildModel(t)
-	t.Cleanup(m.StopEffects)
+	t.Cleanup(m.ReleaseWorkspaceLock)
 	dir := t.TempDir()
 	for _, name := range []string{"visible", "hidden", "archived"} {
 		createSession(t, m, name, dir, "")
@@ -57,6 +57,7 @@ func TestQuitStopsFilteredAndArchivedSessionsAndPreservesResume(t *testing.T) {
 		t.Fatalf("shutdown completion = %T, want quit", msg)
 	}
 	m.StopEffects()
+	m.ReleaseWorkspaceLock()
 	for _, sess := range sessions {
 		got, err := m.services.store.Get(sess.ID)
 		testenv.Must(t, err)
@@ -90,7 +91,7 @@ func TestQuitStopsFilteredAndArchivedSessionsAndPreservesResume(t *testing.T) {
 func TestQuitShutdownIncludesAnAcceptedSpawn(t *testing.T) {
 	t.Parallel()
 	m := buildModel(t)
-	t.Cleanup(m.StopEffects)
+	t.Cleanup(m.ReleaseWorkspaceLock)
 	spawn := submitFormSpawn(t, m, "spawning", t.TempDir())
 	if _, cmd := m.quitWithSessions(true); cmd != nil || !m.effects.stopOnDrain {
 		t.Fatal("shutdown should wait for the accepted spawn")
@@ -106,7 +107,7 @@ func TestQuitShutdownIncludesAnAcceptedSpawn(t *testing.T) {
 func TestQuitShutdownKeepsManagerOpenOnPartialFailure(t *testing.T) {
 	t.Parallel()
 	m := buildModel(t)
-	t.Cleanup(m.StopEffects)
+	t.Cleanup(m.ReleaseWorkspaceLock)
 	dir := t.TempDir()
 	createSession(t, m, "blocked", dir, "")
 	m.selectSessionRow(t, "blocked")
@@ -147,7 +148,7 @@ func TestQuitShutdownReadsTheConversationBeforeStoppingItsProcess(t *testing.T) 
 	for _, style := range []string{"muse", "antigravity"} {
 		t.Run(style, func(t *testing.T) {
 			m := buildModel(t)
-			t.Cleanup(m.StopEffects)
+			t.Cleanup(m.ReleaseWorkspaceLock)
 			dir, ext := filepath.Join(t.TempDir(), "muse", "sessions"), ".json"
 			if style == "antigravity" {
 				dir, ext = filepath.Join(t.TempDir(), "antigravity-cli", "presence"), ".lock"
@@ -173,6 +174,19 @@ func TestQuitShutdownReadsTheConversationBeforeStoppingItsProcess(t *testing.T) 
 			testenv.Must(t, m.services.store.SetAgentSessionID(sess.ID, "previous"))
 			testenv.Must(t, m.services.tmux.SendKeys(sess.ID, "Enter"))
 			waitForText("switched-conversation")
+			agentFile := m.services.hooks.AgentFile(sess.ID)
+			original, err := os.ReadFile(agentFile)
+			testenv.Must(t, err)
+			testenv.Must(t, os.Remove(agentFile))
+			testenv.Must(t, os.Mkdir(agentFile, 0o700))
+			m.quitWithSessions(true)
+			m.drainEffects(t)
+			if m.effects.Quitting || !m.services.tmux.Exists(sess.ID) || !strings.Contains(m.errBar.text, "reading the current conversation") {
+				t.Fatalf("shutdown should keep the pane live if the conversation is unreadable: %q", m.errBar.text)
+			}
+			testenv.Must(t, os.Remove(agentFile))
+			testenv.Must(t, os.WriteFile(agentFile, original, 0o600))
+
 			m.quitWithSessions(true)
 			m.drainEffects(t)
 			row, err := m.services.store.Get(sess.ID)
@@ -225,7 +239,7 @@ func TestQuitShutdownReportsSocketPermissionDenied(t *testing.T) {
 func TestQuitShutdownBlocksLaunchThroughCompletion(t *testing.T) {
 	t.Parallel()
 	m := buildModel(t)
-	t.Cleanup(m.StopEffects)
+	t.Cleanup(m.ReleaseWorkspaceLock)
 	dir := t.TempDir()
 	createSession(t, m, "first", dir, "")
 	waitForPreview(t, m)
@@ -257,7 +271,63 @@ func TestQuitShutdownBlocksLaunchThroughCompletion(t *testing.T) {
 		t.Fatalf("launch before quitting finished: %v", err)
 	}
 	m.StopEffects()
+	if err := launch(); err == nil || !strings.Contains(err.Error(), "shutdown in progress") {
+		t.Fatalf("launch during runtime teardown: %v", err)
+	}
+	m.ReleaseWorkspaceLock()
 	testenv.Must(t, launch())
+}
+
+func TestQuitShutdownRetriesBookkeepingAfterPaneDies(t *testing.T) {
+	t.Parallel()
+	m := buildModel(t)
+	t.Cleanup(m.ReleaseWorkspaceLock)
+	createSession(t, m, "archived", t.TempDir(), "")
+	sess := m.sessionRows()[0]
+	st := m.services.store
+	testenv.Must(t, st.SetArchived(sess.ID, true))
+	testenv.Must(t, st.UpdateStatus(sess.ID, status.Starting))
+	path := m.services.hooks.StatusFile(sess.ID)
+	testenv.Must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	testenv.Must(t, os.RemoveAll(path))
+	testenv.Must(t, os.Mkdir(path, 0o700))
+	testenv.Must(t, os.WriteFile(filepath.Join(path, "obstruction"), []byte("test"), 0o600))
+
+	m.quitWithSessions(true)
+	m.drainEffects(t)
+	row, err := st.Get(sess.ID)
+	testenv.Must(t, err)
+	if m.effects.Quitting || m.services.tmux.Exists(sess.ID) || row.Status != status.Starting || len(m.effects.shutdownRetry) != 1 {
+		t.Fatalf("expected a stopped pane with unfinished cleanup: status=%q retry=%v error=%q", row.Status, m.effects.shutdownRetry, m.errBar.text)
+	}
+	testenv.Must(t, os.RemoveAll(path))
+	testenv.Must(t, os.WriteFile(path, []byte("stale"), 0o600))
+
+	m.quitWithSessions(true)
+	m.drainEffects(t)
+	row, err = st.Get(sess.ID)
+	testenv.Must(t, err)
+	_, statErr := os.Stat(path)
+	if !m.effects.Quitting || row.Status != status.Dead || !row.Archived || !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("shutdown retry left unfinished cleanup: row=%+v status file=%v error=%q", row, statErr, m.errBar.text)
+	}
+}
+
+func TestQuitShutdownRefusesUnmatchedSessionsBeforeKilling(t *testing.T) {
+	t.Parallel()
+	m := buildModel(t)
+	dir := t.TempDir()
+	createSession(t, m, "owned", dir, "")
+	owned := m.sessionRows()[0].ID
+	foreign := newID()
+	testenv.Must(t, m.services.tmux.Create(foreign, dir, "", nil, 80, 24))
+
+	m.quitWithSessions(true)
+	m.drainEffects(t)
+	if m.effects.Quitting || !strings.Contains(m.errBar.text, "outside this profile: "+foreign) ||
+		!m.services.tmux.Exists(owned) || !m.services.tmux.Exists(foreign) {
+		t.Fatalf("unmatched session did not block shutdown before any kills: %q", m.errBar.text)
+	}
 }
 
 func TestQuitShutdownVerifiesTheFinalInventory(t *testing.T) {

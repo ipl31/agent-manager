@@ -337,6 +337,7 @@ func (d *Driver) SessionExistsContext(ctx context.Context, id string) (bool, err
 // connecting to <socket> (No such file or directory)".
 func noServer(out string) bool {
 	out = strings.TrimSpace(out)
+	out = strings.TrimPrefix(out, "psmux: ")
 	return out == "no server running" || strings.HasPrefix(out, "no server running on ") ||
 		(strings.Contains(out, "error connecting to ") && strings.HasSuffix(out, " (No such file or directory)"))
 }

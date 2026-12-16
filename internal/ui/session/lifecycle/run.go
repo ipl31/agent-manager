@@ -78,7 +78,7 @@ type Result struct {
 	Survivor bool
 	Notice   string
 	Warning  error
-	// ReleaseWorkspace keeps launches out until the UI finishes quitting.
+	// ReleaseWorkspace keeps launches out through runtime teardown.
 	ReleaseWorkspace func()
 }
 
@@ -104,6 +104,10 @@ func Run(services Services, request Request) (Result, error) {
 	if request.StopWorkspace {
 		return stopWorkspace(services, request)
 	}
+	return run(services, request)
+}
+
+func run(services Services, request Request) (Result, error) {
 	result := Result{}
 	target, err := validateSelection(services.Store, request.Target)
 	if err != nil {
@@ -142,19 +146,23 @@ func Run(services Services, request Request) (Result, error) {
 				var err error
 				switch target.Action {
 				case Kill:
-					exists, probeErr := services.Driver.SessionExists(sess.ID)
-					if probeErr != nil {
-						err = fmt.Errorf("checking %s: %w", sess.Name, probeErr)
-						break
-					}
-					if !exists {
-						continue
-					}
 					var killed store.Session
-					killed, err = services.Lifecycle.Kill(sess)
-					if err == nil {
-						result.Changed = append(result.Changed, killed)
+					if request.StopWorkspace {
+						killed, err = services.Lifecycle.KillForShutdown(sess)
 					} else {
+						exists, probeErr := services.Driver.SessionExists(sess.ID)
+						if probeErr != nil {
+							err = fmt.Errorf("checking %s: %w", sess.Name, probeErr)
+							break
+						}
+						if !exists {
+							continue
+						}
+						killed, err = services.Lifecycle.Kill(sess)
+					}
+					if killed.ID != "" {
+						result.Changed = append(result.Changed, killed)
+					} else if err != nil {
 						err = fmt.Errorf("stopping %s: %w", sess.Name, err)
 					}
 				case Restart, Revive:

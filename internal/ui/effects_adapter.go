@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/YoanWai/agent-manager/internal/store"
 	uilink "github.com/YoanWai/agent-manager/internal/ui/connections/link"
 	uiapply "github.com/YoanWai/agent-manager/internal/ui/dialogs/apply"
 	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
@@ -24,6 +25,7 @@ type effectState struct {
 	latestObservation time.Time
 	stopOnDrain       bool
 	releaseWorkspace  func()
+	shutdownRetry     []store.Session
 }
 
 func (m *Model) laneFor(request uieffects.Request) *uieffects.Lane {
@@ -45,6 +47,10 @@ var effectStopWait = 5 * time.Second
 // AbandonedEffects.
 func (m *Model) StopEffects() {
 	m.effects.Stop(effectStopWait, effectName)
+}
+
+// ReleaseWorkspaceLock runs after the runtime drains its lifecycle hooks.
+func (m *Model) ReleaseWorkspaceLock() {
 	if m.effects.releaseWorkspace != nil {
 		m.effects.releaseWorkspace()
 		m.effects.releaseWorkspace = nil
@@ -69,7 +75,7 @@ func (m *Model) nextEffectCmd() tea.Cmd {
 			m.effects.stopOnDrain = false
 			m.reportErr("stopping all local sessions before quitting")
 			m.enqueueEffect(uilifecycle.Request{
-				Target:        uilifecycle.Target{Action: uilifecycle.Kill, Batch: true},
+				Target:        uilifecycle.Target{Action: uilifecycle.Kill, Batch: true, Sessions: m.effects.shutdownRetry},
 				StopWorkspace: true,
 				Watched:       m.focus.runtime.Watching(),
 			}, 0, true)
@@ -173,7 +179,10 @@ func (m *Model) handleEffectCompleted(msg uieffects.Completed) (tea.Model, tea.C
 	}
 	if request, ok := job.Request.(uilifecycle.Request); ok && request.StopWorkspace {
 		m.effects.Quitting = msg.Err == nil
-		m.effects.releaseWorkspace = as[uilifecycle.Result](msg.Result).ReleaseWorkspace
+		if result, ok := msg.Result.(uilifecycle.Result); ok {
+			m.effects.releaseWorkspace = result.ReleaseWorkspace
+			m.effects.shutdownRetry = result.Failed
+		}
 	}
 	// Keys, paste and mouse change no stored row, so they neither fence a
 	// listing nor ask for a poll; a typed prompt records LastPrompt and does.

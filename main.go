@@ -366,7 +366,11 @@ func run(reporter *crashreport.Reporter) (resultErr error) {
 		return err
 	}
 	closeLocal := true
+	var releaseWorkspace func()
 	defer func() {
+		if releaseWorkspace != nil {
+			defer releaseWorkspace()
+		}
 		if closeLocal {
 			resultErr = errors.Join(resultErr, local.Close())
 		}
@@ -379,6 +383,7 @@ func run(reporter *crashreport.Reporter) (resultErr error) {
 	if err != nil {
 		return err
 	}
+	releaseWorkspace = model.ReleaseWorkspaceLock
 
 	// Mouse reporting claims the wheel for the app, so a notch neither
 	// scrolls the host's scrollback out from under the manager nor arrives

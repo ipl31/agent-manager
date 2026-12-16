@@ -298,10 +298,16 @@ func (l *Lifecycle) Launch(request LaunchRequest) (LaunchResult, error) {
 // Kill leaves the row and conversation intact for revive. Pane capture is
 // best effort, but a captured frame must be persisted before the pane dies.
 func (l *Lifecycle) Kill(sess store.Session) (store.Session, error) {
-	return l.kill(sess, lifecyclehook.ReasonKill)
+	return l.kill(sess, lifecyclehook.ReasonKill, false)
 }
 
-func (l *Lifecycle) kill(sess store.Session, reason string) (store.Session, error) {
+// KillForShutdown keeps the agent alive if reading its conversation fails.
+// A retry can finish cleanup for a pane that an earlier attempt stopped.
+func (l *Lifecycle) KillForShutdown(sess store.Session) (store.Session, error) {
+	return l.kill(sess, lifecyclehook.ReasonKill, true)
+}
+
+func (l *Lifecycle) kill(sess store.Session, reason string, requireConversation bool) (store.Session, error) {
 	if err := l.requireHooks(); err != nil {
 		return store.Session{}, err
 	}
@@ -309,6 +315,7 @@ func (l *Lifecycle) kill(sess store.Session, reason string) (store.Session, erro
 	if err != nil {
 		return store.Session{}, err
 	}
+	var followErr error
 	if exists {
 		if pane, err := l.runtime.Driver.CapturePane(sess.ID); err == nil && pane != "" {
 			if err := l.runtime.Snapshot(sess.ID, pane); err != nil {
@@ -319,9 +326,9 @@ func (l *Lifecycle) kill(sess store.Session, reason string) (store.Session, erro
 			// Muse and Antigravity name the conversation in files held
 			// open by the agent. Revive cannot read them after the kill.
 			tool := l.runtime.Config.Tools[sess.Tool]
-			sess, err = FollowConversation(l.runtime.Store, l.runtime.Hooks, &conversation.Reader{}, sess, tool.SessionReport)
-			if err != nil {
-				return store.Session{}, fmt.Errorf("reading the current conversation: %w", err)
+			sess, followErr = FollowConversation(l.runtime.Store, l.runtime.Hooks, &conversation.Reader{}, sess, tool.SessionReport)
+			if followErr != nil && requireConversation {
+				return store.Session{}, fmt.Errorf("reading the current conversation: %w", followErr)
 			}
 		}
 		if err := l.runtime.Driver.Kill(sess.ID); err != nil {
@@ -337,6 +344,9 @@ func (l *Lifecycle) kill(sess store.Session, reason string) (store.Session, erro
 	}
 	sess.Status = status.Dead
 	l.emitKilled(sess, reason, previous)
+	if followErr != nil {
+		return sess, fmt.Errorf("killed %s, but could not read which conversation it was on: %w", sess.Name, followErr)
+	}
 	return sess, nil
 }
 
@@ -425,7 +435,7 @@ func (l *Lifecycle) Restart(listed store.Session, pane PaneSize) (RelaunchResult
 		return RelaunchResult{}, fmt.Errorf("working directory no longer exists: %s", sess.Cwd)
 	}
 	if l.runtime.Driver.Exists(sess.ID) {
-		if _, err := l.kill(sess, lifecyclehook.ReasonRestart); err != nil {
+		if _, err := l.kill(sess, lifecyclehook.ReasonRestart, false); err != nil {
 			return RelaunchResult{}, err
 		}
 	}
@@ -562,7 +572,7 @@ func (l *Lifecycle) ArchiveForHuman(selection ArchiveSelection) (ArchiveResult, 
 		killed := sess
 		if l.runtime.Driver.Exists(sess.ID) {
 			var err error
-			killed, err = l.kill(sess, killReason)
+			killed, err = l.kill(sess, killReason, false)
 			if err != nil {
 				return partial(archived, false), err
 			}
@@ -806,7 +816,7 @@ func (l *Lifecycle) EndAfterTurn(id string) (EndAfterTurnResult, error) {
 		result.Sessions = archived.Sessions
 	} else {
 		for _, each := range sessions {
-			killed, err := l.kill(each, lifecyclehook.ReasonAfterTurn)
+			killed, err := l.kill(each, lifecyclehook.ReasonAfterTurn, false)
 			if err != nil {
 				return EndAfterTurnResult{}, err
 			}

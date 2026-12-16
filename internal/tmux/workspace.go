@@ -41,9 +41,22 @@ func (d *Driver) ManagedSessionIDs() ([]string, error) {
 		}
 		return nil, err
 	}
+	return parseManagedSessionIDs(out)
+}
+
+func parseManagedSessionIDs(out string) ([]string, error) {
+	if out == "" {
+		return nil, nil
+	}
 	var ids []string
-	for _, name := range strings.Split(out, "\n") {
-		if id, managed := strings.CutPrefix(strings.TrimSpace(name), prefix); managed {
+	// psmux prints an empty row if a live server does not answer its
+	// session-name request. Drop only the record terminator.
+	for _, row := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+		name := strings.TrimSpace(row)
+		if name == "" || name == prefix {
+			return nil, errors.New("tmux returned an unreadable session name")
+		}
+		if id, managed := strings.CutPrefix(name, prefix); managed {
 			ids = append(ids, id)
 		}
 	}
