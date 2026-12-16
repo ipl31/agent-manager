@@ -224,6 +224,57 @@ func TestConfirmAcceptPopsOnceAndRunsTheRequest(t *testing.T) {
 	}
 }
 
+func TestQuitChoicesByKeyAndClick(t *testing.T) {
+	for _, mouse := range []bool{false, true} {
+		for _, choice := range []string{"k", "s", "esc"} {
+			input := "key"
+			if mouse {
+				input = "mouse"
+			}
+			t.Run(input+"/"+choice, func(t *testing.T) {
+				m := buildModel(t)
+				createSession(t, m, "agent", t.TempDir(), "")
+				id := m.sessionRows()[0].ID
+				press := func(key string) {
+					t.Helper()
+					if !mouse {
+						msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)}
+						if key == "esc" {
+							msg = namedKey(tea.KeyEsc)
+						}
+						m.Update(msg)
+						return
+					}
+					m.View()
+					for _, hit := range m.layout.keyHits {
+						if hit.Key.String() == key {
+							msg := tea.MouseMsg{X: hit.X0, Y: hit.Y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}
+							m.Update(msg)
+							msg.Action = tea.MouseActionRelease
+							m.Update(msg)
+							return
+						}
+					}
+					t.Fatalf("no clickable %q in frame:\n%s", key, ansi.Strip(m.View()))
+				}
+
+				press("q")
+				if _, ok := mustTop(t, m).(*uidialogs.QuitSurface); !ok || m.effects.Quitting {
+					t.Fatal("quit should open the choices before taking action")
+				}
+				press(choice)
+				m.drainEffects(t)
+				if _, ok := m.top(); ok || m.effects.Quitting != (choice != "esc") {
+					t.Fatalf("after %s, screen=%v quitting=%t", choice, m.screenID(), m.effects.Quitting)
+				}
+				if alive := m.services.tmux.Exists(id); alive != (choice != "s") {
+					t.Fatalf("after %s, session running=%t, err=%q", choice, alive, m.errBar.text)
+				}
+			})
+		}
+	}
+}
+
 func mustTop(t *testing.T, m *Model) uisurface.Surface {
 	t.Helper()
 	top, ok := m.top()

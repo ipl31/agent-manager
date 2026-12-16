@@ -156,6 +156,20 @@ func (m *Model) confirmCard(title, question, consequence string, destructive boo
 	return m.CardSized(width, title, body, uidialogs.ConfirmHints(answer))
 }
 
+type quitRoot struct{ m *Model }
+
+func (r quitRoot) PaintQuit(hints [][2]string) string {
+	width := r.m.cardWidth()
+	tone := lipgloss.NewStyle().Foreground(uitheme.ColorAccent()).Bold(true)
+	body := uidialogs.ConfirmBody("Keep local sessions running in the background?", "Stopping all includes archived sessions and interrupts any active turns.", uiframe.CardInnerWidth(width), tone, uitheme.MutedStyle())
+	return r.m.CardSized(width, "Quit Agent Manager", body, hints)
+}
+
+func (r quitRoot) Quit(stopSessions bool) tea.Cmd {
+	_, cmd := r.m.quitWithSessions(stopSessions)
+	return cmd
+}
+
 // closeLaunchHint takes the card down once its install has the screen,
 // without dropping the images the install now owns.
 func (m *Model) closeLaunchHint() {

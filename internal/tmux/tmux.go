@@ -283,11 +283,15 @@ func (d *Driver) ClearRequest(id string) error {
 }
 
 func (d *Driver) Kill(id string) error {
-	if !d.Exists(id) {
+	exists, err := d.SessionExists(id)
+	if err != nil {
+		return err
+	}
+	if !exists {
 		removeScripts(id)
 		return nil
 	}
-	_, err := d.run("kill-session", "-t", sessionName(id))
+	_, err = d.run("kill-session", "-t", sessionName(id))
 	removeScripts(id)
 	return err
 }

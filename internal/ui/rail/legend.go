@@ -189,9 +189,9 @@ func (m Model) ViewLegend(ctx LegendContext) Legend {
 	add(true, ctx.Messages)
 	add(false, [2]string{strings.TrimSpace(k(keybind.Up) + " " + k(keybind.Down)), "navigate"})
 	add(true, [][2]string{
-		{k(keybind.NewSession), "new"}, {terminalKey, "terminal"}, {k(keybind.NewGroup), "group"}, {k(keybind.Search), "search"},
+		{k(keybind.NewSession), "new"}, {k(keybind.Quit), "quit…"}, {terminalKey, "terminal"}, {k(keybind.NewGroup), "group"}, {k(keybind.Search), "search"},
 		{k(keybind.Archived), archivedAction}, {k(keybind.Filter), statusFilterAction}, {emptyGroupsKey, emptyGroupsAction},
-		{k(keybind.Help), "keys"}, {k(keybind.Quit), "quit"}, {k(keybind.NewConnection), "connection"},
+		{k(keybind.Help), "keys"}, {k(keybind.NewConnection), "connection"},
 	}...)
 	add(false, [2]string{k(keybind.ReorderUp, keybind.ReorderDown), "reorder"})
 	tail := [][2]string{{foldAllKey, foldAllAction}}

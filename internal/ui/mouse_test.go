@@ -2132,6 +2132,7 @@ var mouseOpeners = map[string]func(t *testing.T, m *Model){
 	"dialogs.ConfirmSurface": func(t *testing.T, m *Model) {
 		m.openConfirm(confirmTarget{prompt: uidialogs.Confirm{Action: uidialogs.ConfirmKill, Label: "kill alpha?"}, lifecycle: uilifecycle.Target{Action: uilifecycle.Action(uidialogs.ConfirmKill)}})
 	},
+	"dialogs.QuitSurface":   func(t *testing.T, m *Model) { m.Update(key("q")) },
 	"dialogs.MoveSurface":   func(t *testing.T, m *Model) { m.openMove() },
 	"dialogs.RenameSurface": func(t *testing.T, m *Model) { m.openRename() },
 	"dialogs.ForkSurface": func(t *testing.T, m *Model) {

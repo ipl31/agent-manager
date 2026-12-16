@@ -351,7 +351,7 @@ func TestKeyEndingAnArmedFocusedResizeKeepsTheNudge(t *testing.T) {
 }
 
 // The armed gesture hands a key it does not own back to a focused agent, and
-// the quit key is one of those: on the list it still quits.
+// the quit key is one of those: on the list it opens quit options.
 func TestQuitKeyDuringAnArmedFocusedResizeReachesTheAgent(t *testing.T) {
 	t.Parallel()
 	m := focusedModel(t)
@@ -389,7 +389,8 @@ func TestQuitKeyDuringAnArmedFocusedResizeReachesTheAgent(t *testing.T) {
 	if !m.layout.split.ResizeMode {
 		t.Fatal("test setup: the list's divider should be armed")
 	}
-	updated, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	updated, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("k")})
 	m = updated.(*Model)
 	m.drainEffects(t)
 	if !m.effects.Quitting || cmd == nil {

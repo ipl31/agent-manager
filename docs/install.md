@@ -288,7 +288,7 @@ Later, `agent-manager update` brings the binary to the newest release without re
 
 ## Uninstalling
 
-Agent sessions keep running on their own server after the manager quits. Stop them first with `X` in the manager, which kills every live session in view. On macOS and Linux, `tmux -L agentmgr kill-server` ends all of them at once. It touches only the manager's private `agentmgr` server, never your own tmux.
+Press `q` and choose `s` to stop all local sessions and quit, including sessions hidden by a filter or archived. Choose `k` to leave the sessions running in the background.
 
 Then remove the binary with the route that installed it:
 

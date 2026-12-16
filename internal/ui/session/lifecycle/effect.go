@@ -10,6 +10,9 @@ import (
 // EffectName is the action as a quit notice names it: the confirm card
 // spells a delete with its zero value, so the package names it here.
 func (r Request) EffectName() string {
+	if r.StopWorkspace {
+		return "workspace shutdown"
+	}
 	if r.Target.Action == Remove {
 		return "session delete"
 	}

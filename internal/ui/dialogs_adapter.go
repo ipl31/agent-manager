@@ -32,6 +32,14 @@ func (m *Model) openConfirm(target confirmTarget) {
 	m.push(uidialogs.NewConfirmSurface(confirmRoot{m, target}, target.prompt, m.prefs.glyphMode))
 }
 
+func (m *Model) openQuit() (tea.Model, tea.Cmd) {
+	if m.quitAllowed() {
+		m.clearErr()
+		m.push(uidialogs.NewQuitSurface(quitRoot{m}))
+	}
+	return m, nil
+}
+
 // listClear is the list with no card over it: what "mode is the list" meant
 // while the cards were modes. The quick bar and a resize sit on the list
 // without covering it.

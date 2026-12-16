@@ -298,7 +298,11 @@ func (l *Lifecycle) kill(sess store.Session, reason string) (store.Session, erro
 	if err := l.requireHooks(); err != nil {
 		return store.Session{}, err
 	}
-	if l.runtime.Driver.Exists(sess.ID) {
+	exists, err := l.runtime.Driver.SessionExists(sess.ID)
+	if err != nil {
+		return store.Session{}, err
+	}
+	if exists {
 		if pane, err := l.runtime.Driver.CapturePane(sess.ID); err == nil && pane != "" {
 			if err := l.runtime.Snapshot(sess.ID, pane); err != nil {
 				return store.Session{}, err

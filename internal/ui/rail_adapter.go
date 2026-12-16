@@ -510,7 +510,7 @@ func (m *Model) runRailIntent(intent uirail.Intent) (tea.Model, tea.Cmd) {
 	}
 	switch intent.Kind {
 	case uirail.Quit:
-		return m.requestQuit()
+		return m.openQuit()
 	case uirail.Focus:
 		return m.focusSelected()
 	case uirail.Attach:

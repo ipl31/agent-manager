@@ -203,7 +203,8 @@ func TestQuitFromResizePersistsRatio(t *testing.T) {
 	m = updated.(*Model)
 	m.nudgeSplit(8)
 
-	updated, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	updated, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
 	m = updated.(*Model)
 	if m.layout.split.ResizeMode || m.layout.split.Dragging {
 		t.Fatal("quit should clear resize state")

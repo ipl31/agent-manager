@@ -64,7 +64,7 @@ Tell your agent what you want to review in Agent Manager. Your agent will set up
 | `e` | Hide / show empty groups |
 | `/` | Search the list by name. The field takes an accent fill while it is open, and the query lights up inside every matching session and group name |
 | `?` | The key map for the current screen. From the list it shows every group; from review it shows only review bindings. It scrolls (`↑↓`/`jk`, `pgup`/`pgdn`, `g`/`G`) and `/` searches it down to one line. |
-| `q` | Quit (sessions keep running) |
+| `q` | Quit options (`k` keeps sessions running, `s` stops all local sessions and quits, `Esc` cancels) |
 
 In a focused session, PgUp/PgDn scroll the pane's tmux history a page at a time, and Shift+Up/Shift+Down by the Settings `scroll step` (1, 3, 5 or 10 lines, default 3, also the wheel's step), when the pane is on its normal screen, has not claimed mouse input, and has history to show. Otherwise the agent gets them, and alt+PgUp/alt+PgDn always reach the agent. Hermes recalls earlier prompts with Up/Down.
 

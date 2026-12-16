@@ -22,6 +22,7 @@ import (
 type effectState struct {
 	uieffects.Queue
 	latestObservation time.Time
+	stopOnDrain       bool
 }
 
 func (m *Model) laneFor(request uieffects.Request) *uieffects.Lane {
@@ -55,7 +56,20 @@ func (m *Model) enqueueEffect(request uieffects.Request, chain uint64, first boo
 	m.effects.Push(m.laneFor(request), request, chain, first, m.bindEffect(request))
 }
 
-func (m *Model) nextEffectCmd() tea.Cmd { return m.effects.Next(m.heldBy) }
+func (m *Model) nextEffectCmd() tea.Cmd {
+	if m.effects.stopOnDrain {
+		if _, busy := m.effects.FirstUnfinished(); !busy {
+			m.effects.stopOnDrain = false
+			m.reportErr("stopping all local sessions before quitting; press the quit key again to leave without waiting")
+			m.enqueueEffect(uilifecycle.Request{
+				Target:        uilifecycle.Target{Action: uilifecycle.Kill, Batch: true},
+				StopWorkspace: true,
+				Watched:       m.focus.runtime.Watching(),
+			}, 0, true)
+		}
+	}
+	return m.effects.Next(m.heldBy)
+}
 
 // heldSessions names the panes a main-lane job kills or relaunches: the
 // sessions a lifecycle action targets, and a session ending after its turn
@@ -98,10 +112,10 @@ func (m *Model) heldBy(main, input *uieffects.Job) bool {
 	return ok && slices.Contains(m.heldSessions(main.Request), id)
 }
 
-func (m *Model) requestQuit() (tea.Model, tea.Cmd) {
+func (m *Model) quitAllowed() bool {
 	if install := m.ledger.install.Pending; install != nil {
 		m.reportErr("install may still be running in " + install.Name + "; finish it, kill its terminal with the session controls, or attach and interrupt it before quitting")
-		return m, nil
+		return false
 	}
 	starting := func(job *uieffects.Job) (uiinstall.StartRequest, bool) {
 		if job == nil {
@@ -112,19 +126,33 @@ func (m *Model) requestQuit() (tea.Model, tea.Cmd) {
 	}
 	if request, ok := starting(m.effects.Main.Active); ok {
 		m.reportErr("install for " + request.Binary + " is still starting; wait for its installer shell before quitting")
-		return m, nil
+		return false
 	}
 	for _, job := range m.effects.Main.Pending {
 		if request, ok := starting(job); ok {
 			m.reportErr("install for " + request.Binary + " is still queued; wait for its installer shell before quitting")
-			return m, nil
+			return false
 		}
 	}
+	return true
+}
+
+func (m *Model) requestQuit() (tea.Model, tea.Cmd) { return m.quitWithSessions(false) }
+
+func (m *Model) quitWithSessions(stopSessions bool) (tea.Model, tea.Cmd) {
+	if !m.quitAllowed() {
+		return m, nil
+	}
 	if m.effects.Quitting {
+		if m.effects.stopOnDrain {
+			m.effects.stopOnDrain = false
+			m.effects.Abandoned = append(m.effects.Abandoned, "workspace shutdown never started")
+		}
 		return m, m.effects.Abandon(effectName)
 	}
 	m.prepareSplitForQuit()
 	m.effects.Quitting = true
+	m.effects.stopOnDrain = stopSessions
 	if awaited, ok := m.effects.FirstUnfinished(); ok {
 		m.reportErr("finishing " + effectName(awaited.Request) + " before quitting; press the quit key again to leave without waiting")
 	}
@@ -135,6 +163,9 @@ func (m *Model) handleEffectCompleted(msg uieffects.Completed) (tea.Model, tea.C
 	job := m.effects.Finish(msg.ID)
 	if job == nil {
 		return m, nil
+	}
+	if request, ok := job.Request.(uilifecycle.Request); ok && request.StopWorkspace && msg.Err != nil {
+		m.effects.Quitting = false
 	}
 	// Keys, paste and mouse change no stored row, so they neither fence a
 	// listing nor ask for a poll; a typed prompt records LastPrompt and does.

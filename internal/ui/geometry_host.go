@@ -52,7 +52,10 @@ func (h geometryHost) ListMouse(msg tea.MouseMsg) tea.Cmd {
 
 func (h geometryHost) TakeForeground() { h.m.takeForeground() }
 
-func (h geometryHost) Quit() tea.Cmd { return h.m.quit() }
+func (h geometryHost) Quit() tea.Cmd {
+	_, cmd := h.m.openQuit()
+	return cmd
+}
 
 func (h geometryHost) AgentOwnsKeys() bool { return h.m.focused() }
 

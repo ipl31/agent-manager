@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/YoanWai/agent-manager/internal/lifecyclehook"
@@ -104,6 +105,16 @@ func Run(services Services, request Request) (Result, error) {
 	if err != nil {
 		return result, err
 	}
+	if request.StopWorkspace {
+		target.Sessions, err = services.Store.ListSessions(true)
+		if err != nil {
+			return result, fmt.Errorf("listing local sessions for shutdown: %w", err)
+		}
+		socket := services.Driver.SocketPath()
+		target.Sessions = slices.DeleteFunc(target.Sessions, func(sess store.Session) bool {
+			return sess.TmuxSocket != "" && sess.TmuxSocket != socket
+		})
+	}
 	ids := make([]string, 0, len(target.Sessions))
 	for _, sess := range target.Sessions {
 		ids = append(ids, sess.ID)
@@ -137,13 +148,20 @@ func Run(services Services, request Request) (Result, error) {
 				var err error
 				switch target.Action {
 				case Kill:
-					if !services.Driver.Exists(sess.ID) {
+					exists, probeErr := services.Driver.SessionExists(sess.ID)
+					if probeErr != nil {
+						err = fmt.Errorf("checking %s: %w", sess.Name, probeErr)
+						break
+					}
+					if !exists {
 						continue
 					}
 					var killed store.Session
 					killed, err = services.Lifecycle.Kill(sess)
 					if err == nil {
 						result.Changed = append(result.Changed, killed)
+					} else if request.StopWorkspace {
+						err = fmt.Errorf("stopping %s: %w", sess.Name, err)
 					}
 				case Restart, Revive:
 					if target.Action == Revive && !request.AllowLive && services.Driver.Exists(sess.ID) {
@@ -181,6 +199,9 @@ func Run(services Services, request Request) (Result, error) {
 	})
 	if holdErr != nil {
 		return result, holdErr
+	}
+	if request.StopWorkspace && operationErr != nil {
+		result.Notice = fmt.Sprintf("stopped %d local sessions; %d could not be checked or stopped. First error: %s", len(result.Changed), len(result.Failed), operationErr)
 	}
 	// The notice reads the revived row: the listed copy can predate the
 	// conversation the agent last reported.
@@ -305,6 +326,8 @@ type Request struct {
 	Watched     string
 	AllowLive   bool
 	EmptyNotice string
+	// StopWorkspace reads all rows when the quit drain reaches the kill.
+	StopWorkspace bool
 }
 
 // AfterTurnRequest is the archive or kill a session asked for once its turn
