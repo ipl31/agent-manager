@@ -233,6 +233,7 @@ func TestQuitChoicesByKeyAndClick(t *testing.T) {
 			}
 			t.Run(input+"/"+choice, func(t *testing.T) {
 				m := buildModel(t)
+				t.Cleanup(m.StopEffects)
 				createSession(t, m, "agent", t.TempDir(), "")
 				id := m.sessionRows()[0].ID
 				press := func(key string) {

@@ -23,6 +23,7 @@ type effectState struct {
 	uieffects.Queue
 	latestObservation time.Time
 	stopOnDrain       bool
+	releaseWorkspace  func()
 }
 
 func (m *Model) laneFor(request uieffects.Request) *uieffects.Lane {
@@ -42,7 +43,13 @@ var effectStopWait = 5 * time.Second
 // StopEffects refuses new effects and waits briefly for running ones. A quit
 // the user forced, or work that outlives the wait, is recorded in
 // AbandonedEffects.
-func (m *Model) StopEffects() { m.effects.Stop(effectStopWait, effectName) }
+func (m *Model) StopEffects() {
+	m.effects.Stop(effectStopWait, effectName)
+	if m.effects.releaseWorkspace != nil {
+		m.effects.releaseWorkspace()
+		m.effects.releaseWorkspace = nil
+	}
+}
 
 // AbandonedEffects lists effects whose outcome the manager could not confirm
 // before it exited.
@@ -60,7 +67,7 @@ func (m *Model) nextEffectCmd() tea.Cmd {
 	if m.effects.stopOnDrain {
 		if _, busy := m.effects.FirstUnfinished(); !busy {
 			m.effects.stopOnDrain = false
-			m.reportErr("stopping all local sessions before quitting; press the quit key again to leave without waiting")
+			m.reportErr("stopping all local sessions before quitting")
 			m.enqueueEffect(uilifecycle.Request{
 				Target:        uilifecycle.Target{Action: uilifecycle.Kill, Batch: true},
 				StopWorkspace: true,
@@ -164,8 +171,9 @@ func (m *Model) handleEffectCompleted(msg uieffects.Completed) (tea.Model, tea.C
 	if job == nil {
 		return m, nil
 	}
-	if request, ok := job.Request.(uilifecycle.Request); ok && request.StopWorkspace && msg.Err != nil {
-		m.effects.Quitting = false
+	if request, ok := job.Request.(uilifecycle.Request); ok && request.StopWorkspace {
+		m.effects.Quitting = msg.Err == nil
+		m.effects.releaseWorkspace = as[uilifecycle.Result](msg.Result).ReleaseWorkspace
 	}
 	// Keys, paste and mouse change no stored row, so they neither fence a
 	// listing nor ask for a poll; a typed prompt records LastPrompt and does.

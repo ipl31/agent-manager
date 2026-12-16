@@ -2,20 +2,25 @@ package ui
 
 import (
 	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/YoanWai/agent-manager/internal/sessioncmd"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/testenv"
+	"github.com/YoanWai/agent-manager/internal/tmux"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestQuitStopsFilteredAndArchivedSessionsAndPreservesResume(t *testing.T) {
 	t.Parallel()
 	m := buildModel(t)
+	t.Cleanup(m.StopEffects)
 	dir := t.TempDir()
 	for _, name := range []string{"visible", "hidden", "archived"} {
 		createSession(t, m, name, dir, "")
@@ -51,6 +56,7 @@ func TestQuitStopsFilteredAndArchivedSessionsAndPreservesResume(t *testing.T) {
 	if _, ok := msg.(tea.QuitMsg); !ok {
 		t.Fatalf("shutdown completion = %T, want quit", msg)
 	}
+	m.StopEffects()
 	for _, sess := range sessions {
 		got, err := m.services.store.Get(sess.ID)
 		testenv.Must(t, err)
@@ -84,6 +90,7 @@ func TestQuitStopsFilteredAndArchivedSessionsAndPreservesResume(t *testing.T) {
 func TestQuitShutdownIncludesAnAcceptedSpawn(t *testing.T) {
 	t.Parallel()
 	m := buildModel(t)
+	t.Cleanup(m.StopEffects)
 	spawn := submitFormSpawn(t, m, "spawning", t.TempDir())
 	if _, cmd := m.quitWithSessions(true); cmd != nil || !m.effects.stopOnDrain {
 		t.Fatal("shutdown should wait for the accepted spawn")
@@ -99,6 +106,7 @@ func TestQuitShutdownIncludesAnAcceptedSpawn(t *testing.T) {
 func TestQuitShutdownKeepsManagerOpenOnPartialFailure(t *testing.T) {
 	t.Parallel()
 	m := buildModel(t)
+	t.Cleanup(m.StopEffects)
 	dir := t.TempDir()
 	createSession(t, m, "blocked", dir, "")
 	m.selectSessionRow(t, "blocked")
@@ -131,5 +139,145 @@ func TestQuitShutdownKeepsManagerOpenOnPartialFailure(t *testing.T) {
 	m.drainEffects(t)
 	if !m.effects.Quitting || m.services.tmux.Exists(blocked.ID) {
 		t.Fatalf("retry did not stop remaining session: %q", m.errBar.text)
+	}
+}
+
+func TestQuitShutdownReadsTheConversationBeforeStoppingItsProcess(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	for _, style := range []string{"muse", "antigravity"} {
+		t.Run(style, func(t *testing.T) {
+			m := buildModel(t)
+			t.Cleanup(m.StopEffects)
+			dir, ext := filepath.Join(t.TempDir(), "muse", "sessions"), ".json"
+			if style == "antigravity" {
+				dir, ext = filepath.Join(t.TempDir(), "antigravity-cli", "presence"), ".lock"
+			}
+			testenv.Must(t, os.MkdirAll(dir, 0o755))
+			tool := m.services.cfg.Tools["claude"]
+			tool.SessionReport = style
+			script := "exec 3>\"$1\"; echo ready-to-switch; read answer; exec 3>\"$2\"; echo switched-conversation; exec cat"
+			tool.Command = "sh -c " + tmux.ShellQuote(script) + " -- " + tmux.ShellQuote(filepath.Join(dir, "previous"+ext)) + " " + tmux.ShellQuote(filepath.Join(dir, "current"+ext))
+			m.services.cfg.Tools["claude"] = tool
+			createSession(t, m, "switching", t.TempDir(), "")
+			sess := m.sessionRows()[0]
+			waitForText := func(marker string) {
+				t.Helper()
+				if !testenv.WaitFor(10*time.Second, func() bool {
+					pane, err := m.services.tmux.CapturePane(sess.ID)
+					return err == nil && strings.Contains(pane, marker)
+				}) {
+					t.Fatalf("session never drew %q", marker)
+				}
+			}
+			waitForText("ready-to-switch")
+			testenv.Must(t, m.services.store.SetAgentSessionID(sess.ID, "previous"))
+			testenv.Must(t, m.services.tmux.SendKeys(sess.ID, "Enter"))
+			waitForText("switched-conversation")
+			m.quitWithSessions(true)
+			m.drainEffects(t)
+			row, err := m.services.store.Get(sess.ID)
+			testenv.Must(t, err)
+			if row.AgentSessionID != "current" || row.Status != status.Dead {
+				t.Fatalf("shutdown stored conversation %q and status %q: %s", row.AgentSessionID, row.Status, m.errBar.text)
+			}
+		})
+	}
+}
+
+func TestQuitShutdownRefusesItsHostingPane(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	m := buildModel(t)
+	for _, name := range []string{"first", "host"} {
+		createSession(t, m, name, t.TempDir(), "")
+	}
+	m.selectSessionRow(t, "host")
+	host := railSelectedSession(m)
+	raw, err := exec.Command(tmux.Binary, tmux.SocketArgs(m.services.tmux.SocketName(), "display-message", "-p", "-t", tmux.PaneTarget(host.ID), "#{socket_path},#{pid},0 #{pane_id}")...).Output()
+	testenv.Must(t, err)
+	env, pane, _ := strings.Cut(strings.TrimSpace(string(raw)), " ")
+	t.Setenv("TMUX", env)
+	t.Setenv("TMUX_PANE", pane)
+
+	m.quitWithSessions(true)
+	m.drainEffects(t)
+	if m.effects.Quitting || !strings.Contains(m.errBar.text, "running inside a managed session") {
+		t.Fatalf("hosting pane was not refused: %q", m.errBar.text)
+	}
+	for _, sess := range m.sessionRows() {
+		if !m.services.tmux.Exists(sess.ID) {
+			t.Errorf("session %s was killed before the refusal", sess.Name)
+		}
+	}
+}
+
+func TestQuitShutdownReportsSocketPermissionDenied(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	m := buildModel(t)
+	createSession(t, m, "live", t.TempDir(), "")
+	tmuxThroughWrapper(t, m, `case " $* " in *" list-sessions "*) echo 'error connecting to /tmp/agentmgr (Permission denied)' >&2; exit 1 ;; esac`)
+	m.quitWithSessions(true)
+	m.drainEffects(t)
+	if m.effects.Quitting || !strings.Contains(m.errBar.text, "Permission denied") || !m.services.tmux.Exists(m.sessionRows()[0].ID) {
+		t.Fatalf("permission denial did not leave the manager and session running: %q", m.errBar.text)
+	}
+}
+
+func TestQuitShutdownBlocksLaunchThroughCompletion(t *testing.T) {
+	t.Parallel()
+	m := buildModel(t)
+	t.Cleanup(m.StopEffects)
+	dir := t.TempDir()
+	createSession(t, m, "first", dir, "")
+	waitForPreview(t, m)
+	otherDriver, err := tmux.NewWithSocket(m.services.tmux.SocketName())
+	testenv.Must(t, err)
+	other, err := sessioncmd.NewLifecycle(sessioncmd.Runtime{
+		Config: m.services.cfg, Store: m.services.store, Driver: otherDriver, Hooks: m.services.hooks,
+		Snapshot: m.services.store.SetSnapshot,
+	})
+	testenv.Must(t, err)
+	var during error
+	launch := func() error {
+		_, err := other.Launch(sessioncmd.LaunchRequest{
+			Session: store.Session{ID: newID(), Name: "late", Cwd: dir, Tool: shellToolName, Status: status.Starting},
+			Tool:    m.services.cfg.Tools[shellToolName],
+		})
+		return err
+	}
+	m.services.setSnapshot = func(id, pane string) error {
+		during = launch()
+		return m.services.store.SetSnapshot(id, pane)
+	}
+	m.quitWithSessions(true)
+	m.drainEffects(t)
+	if !m.effects.Quitting || during == nil || !strings.Contains(during.Error(), "shutdown in progress") {
+		t.Fatalf("shutdown=%t, concurrent launch error=%v, UI error=%q", m.effects.Quitting, during, m.errBar.text)
+	}
+	if err := launch(); err == nil || !strings.Contains(err.Error(), "shutdown in progress") {
+		t.Fatalf("launch before quitting finished: %v", err)
+	}
+	m.StopEffects()
+	testenv.Must(t, launch())
+}
+
+func TestQuitShutdownVerifiesTheFinalInventory(t *testing.T) {
+	t.Parallel()
+	m := buildModel(t)
+	dir := t.TempDir()
+	createSession(t, m, "first", dir, "")
+	waitForPreview(t, m)
+	late := newID()
+	var launchErr error
+	m.services.setSnapshot = func(id, pane string) error {
+		// An older manager or someone using tmux directly can bypass
+		// the workspace lock.
+		launchErr = m.services.tmux.Create(late, dir, "", nil, 80, 24)
+		return m.services.store.SetSnapshot(id, pane)
+	}
+	m.quitWithSessions(true)
+	m.drainEffects(t)
+	testenv.Must(t, launchErr)
+	if m.effects.Quitting || !strings.Contains(m.errBar.text, "still running after shutdown") || !m.services.tmux.Exists(late) {
+		t.Fatalf("new session was not detected: %q", m.errBar.text)
 	}
 }

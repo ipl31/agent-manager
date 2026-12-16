@@ -19,6 +19,26 @@ func lockServerContext(ctx context.Context, socket string, exclusive bool) (unlo
 	return lockFileContext(ctx, "tmux server lock", socketPathFromEnv(socket)+".attach-gate", exclusive)
 }
 
+func (d *Driver) workspaceLockPath() string { return socketPathFromEnv(d.socket) + ".workspace-gate" }
+
+func tryWorkspaceLock(file *os.File, exclusive bool) (bool, error) {
+	mode := syscall.LOCK_SH
+	if exclusive {
+		mode = syscall.LOCK_EX
+	}
+	for {
+		err := syscall.Flock(int(file.Fd()), mode|syscall.LOCK_NB)
+		switch {
+		case err == nil:
+			return true, nil
+		case errors.Is(err, syscall.EWOULDBLOCK), errors.Is(err, syscall.EAGAIN):
+			return false, nil
+		case !errors.Is(err, syscall.EINTR):
+			return false, err
+		}
+	}
+}
+
 // lockPaneSend holds one pane's send lock across processes: a manager's
 // poller and an `agent-manager type` run as separate processes on one host,
 // and the in-process gate alone cannot keep their pastes apart.

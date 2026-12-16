@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/config"
+	"github.com/YoanWai/agent-manager/internal/conversation"
 	"github.com/YoanWai/agent-manager/internal/launch"
 	"github.com/YoanWai/agent-manager/internal/lifecyclehook"
 	"github.com/YoanWai/agent-manager/internal/status"
@@ -237,6 +238,12 @@ func (l *Lifecycle) Launch(request LaunchRequest) (LaunchResult, error) {
 			l.discardWorktree(sess)
 		}
 	}
+	release, err := l.runtime.Driver.LockWorkspace(false)
+	if err != nil {
+		discard()
+		return LaunchResult{}, err
+	}
+	defer release()
 	profile, err := l.runtime.Store.LaunchEnv(sess.Environment)
 	if err != nil {
 		discard()
@@ -308,6 +315,15 @@ func (l *Lifecycle) kill(sess store.Session, reason string) (store.Session, erro
 				return store.Session{}, err
 			}
 		}
+		if reason == lifecyclehook.ReasonKill {
+			// Muse and Antigravity name the conversation in files held
+			// open by the agent. Revive cannot read them after the kill.
+			tool := l.runtime.Config.Tools[sess.Tool]
+			sess, err = FollowConversation(l.runtime.Store, l.runtime.Hooks, &conversation.Reader{}, sess, tool.SessionReport)
+			if err != nil {
+				return store.Session{}, fmt.Errorf("reading the current conversation: %w", err)
+			}
+		}
 		if err := l.runtime.Driver.Kill(sess.ID); err != nil {
 			return store.Session{}, err
 		}
@@ -332,6 +348,11 @@ func (l *Lifecycle) Revive(listed store.Session, pane PaneSize) (RelaunchResult,
 	if err := l.requireHooks(); err != nil {
 		return RelaunchResult{}, err
 	}
+	release, err := l.runtime.Driver.LockWorkspace(false)
+	if err != nil {
+		return RelaunchResult{}, err
+	}
+	defer release()
 	sess, err := l.runtime.Store.RequireSession(listed.ID)
 	if err != nil {
 		return RelaunchResult{}, err
@@ -384,6 +405,11 @@ func (l *Lifecycle) Restart(listed store.Session, pane PaneSize) (RelaunchResult
 	if err := l.requireHooks(); err != nil {
 		return RelaunchResult{}, err
 	}
+	release, err := l.runtime.Driver.LockWorkspace(false)
+	if err != nil {
+		return RelaunchResult{}, err
+	}
+	defer release()
 	sess, err := l.runtime.Store.RequireSession(listed.ID)
 	if err != nil {
 		return RelaunchResult{}, err
@@ -565,6 +591,11 @@ func (l *Lifecycle) ArchiveForHuman(selection ArchiveSelection) (ArchiveResult, 
 }
 
 func (l *Lifecycle) RestoreForHuman(selection ArchiveSelection, pane PaneSize) (result ArchiveResult, operationErr error) {
+	release, err := l.runtime.Driver.LockWorkspace(false)
+	if err != nil {
+		return ArchiveResult{}, err
+	}
+	defer release()
 	restored := make([]store.Session, 0, len(selection.Sessions))
 	started := map[string]bool{}
 	groupChanged := false

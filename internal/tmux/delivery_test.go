@@ -220,6 +220,12 @@ func TestSessionExistsContextSeparatesAbsenceFromTransportFailure(t *testing.T) 
 	if err != nil || exists {
 		t.Fatalf("missing session = exists %v, err %v", exists, err)
 	}
+	denied := filepath.Join(dir, "denied-tmux")
+	testenv.Must(t, os.WriteFile(denied, []byte("#!/bin/sh\necho 'error connecting to /tmp/agentmgr (Permission denied)' >&2\nexit 1\n"), 0o700))
+	exists, err = (&Driver{bin: denied, socket: testSocket}).SessionExistsContext(context.Background(), "x1")
+	if exists || err == nil || !strings.Contains(err.Error(), "Permission denied") {
+		t.Fatalf("inaccessible socket = exists %v, err %v", exists, err)
+	}
 
 	blocked := filepath.Join(dir, "blocked-tmux")
 	testenv.Must(t, os.WriteFile(blocked, []byte("#!/bin/sh\nwhile :; do sleep 1; done\n"), 0o700))

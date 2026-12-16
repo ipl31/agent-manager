@@ -3,7 +3,6 @@ package lifecycle
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/YoanWai/agent-manager/internal/lifecyclehook"
@@ -79,6 +78,8 @@ type Result struct {
 	Survivor bool
 	Notice   string
 	Warning  error
+	// ReleaseWorkspace keeps launches out until the UI finishes quitting.
+	ReleaseWorkspace func()
 }
 
 // Watcher stops watching a pane the action is about to end, so the client
@@ -100,20 +101,13 @@ type Services struct {
 
 // Run carries out a confirmed session action off the event loop.
 func Run(services Services, request Request) (Result, error) {
+	if request.StopWorkspace {
+		return stopWorkspace(services, request)
+	}
 	result := Result{}
 	target, err := validateSelection(services.Store, request.Target)
 	if err != nil {
 		return result, err
-	}
-	if request.StopWorkspace {
-		target.Sessions, err = services.Store.ListSessions(true)
-		if err != nil {
-			return result, fmt.Errorf("listing local sessions for shutdown: %w", err)
-		}
-		socket := services.Driver.SocketPath()
-		target.Sessions = slices.DeleteFunc(target.Sessions, func(sess store.Session) bool {
-			return sess.TmuxSocket != "" && sess.TmuxSocket != socket
-		})
 	}
 	ids := make([]string, 0, len(target.Sessions))
 	for _, sess := range target.Sessions {
@@ -160,7 +154,7 @@ func Run(services Services, request Request) (Result, error) {
 					killed, err = services.Lifecycle.Kill(sess)
 					if err == nil {
 						result.Changed = append(result.Changed, killed)
-					} else if request.StopWorkspace {
+					} else {
 						err = fmt.Errorf("stopping %s: %w", sess.Name, err)
 					}
 				case Restart, Revive:
@@ -199,9 +193,6 @@ func Run(services Services, request Request) (Result, error) {
 	})
 	if holdErr != nil {
 		return result, holdErr
-	}
-	if request.StopWorkspace && operationErr != nil {
-		result.Notice = fmt.Sprintf("stopped %d local sessions; %d could not be checked or stopped. First error: %s", len(result.Changed), len(result.Failed), operationErr)
 	}
 	// The notice reads the revived row: the listed copy can predate the
 	// conversation the agent last reported.

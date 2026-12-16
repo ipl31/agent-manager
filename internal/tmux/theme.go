@@ -73,7 +73,7 @@ func (d *Driver) PushPaneTheme() error {
 		return nil
 	}
 	return d.eachServer(func(id string) error {
-		if _, err := d.runIn(id, paneThemeArgs(*theme)...); err != nil && !noServer(err.Error()) {
+		if out, err := d.runIn(id, paneThemeArgs(*theme)...); err != nil && !noServer(out) {
 			return fmt.Errorf("tmux set pane theme: %w", err)
 		}
 		return nil

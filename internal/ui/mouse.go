@@ -56,6 +56,12 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 // after the release and never receives it.
 func (m *Model) routeMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	target, onTarget := m.clickTargetAt(msg)
+	if m.effects.Quitting && onTarget {
+		hit, key := m.paintedKeyAt(msg.X, msg.Y)
+		if !key || m.routeQuit(hit.Key) != quitNow {
+			target, onTarget = clickTarget{}, false
+		}
+	}
 	switch {
 	case msg.Action == tea.MouseActionPress:
 		m.mouse.pressed = target
@@ -68,6 +74,9 @@ func (m *Model) routeMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if onTarget && target == pressed {
 			return m.click(msg, target)
 		}
+	}
+	if m.effects.Quitting {
+		return m, nil
 	}
 	top, _ := m.top()
 	switch taker, takes := top.(mouseTaker); {
@@ -145,7 +154,7 @@ func (m *Model) click(msg tea.MouseMsg, target clickTarget) (tea.Model, tea.Cmd)
 // row menu keep the mouse: typing owns the keys the list footer names, and
 // the menu floats above it.
 func (m *Model) paintedKeyAt(x, y int) (keyHit, bool) {
-	if m.base == baseList && (m.rail.Searching() || m.rail.MenuOpen()) {
+	if !m.effects.Quitting && m.base == baseList && (m.rail.Searching() || m.rail.MenuOpen()) {
 		return keyHit{}, false
 	}
 	return m.layout.keyHits.At(x, y)

@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"strings"
 	"testing"
 
 	"github.com/YoanWai/agent-manager/internal/keybind"
@@ -74,6 +75,39 @@ func TestSecondQuitBindingAbandonsDrain(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestQuitFooterClickAbandonsShutdownDrain(t *testing.T) {
+	t.Parallel()
+	m := buildModel(t)
+	m.queueRail([]uirail.Mutation{{Kind: uirail.SaveCollapsed, Collapsed: []string{"a"}}}, 0, false)
+	m.Update(key("q"))
+	m.Update(key("s"))
+	if !m.effects.stopOnDrain || m.effects.Main.Active == nil || !strings.Contains(m.View(), "leave without waiting") {
+		t.Fatal("expected the drain to wait and display the quit action")
+	}
+	for _, hit := range m.layout.keyHits {
+		if hit.Key.String() != "q" {
+			continue
+		}
+		msg := tea.MouseMsg{X: hit.X0, Y: hit.Y, Button: tea.MouseButtonLeft, Action: tea.MouseActionRelease}
+		if _, cmd := m.Update(msg); cmd != nil {
+			t.Fatal("a release without a matching press abandoned the drain")
+		}
+		msg.Action = tea.MouseActionPress
+		m.Update(msg)
+		msg.Action = tea.MouseActionRelease
+		_, cmd := m.Update(msg)
+		if cmd == nil {
+			t.Fatal("quit click did not abandon the drain")
+		}
+		got := cmd()
+		if _, ok := got.(tea.QuitMsg); !ok || m.effects.stopOnDrain || len(m.AbandonedEffects()) != 2 {
+			t.Fatalf("quit click returned %T, staged shutdown=%t, abandoned=%v", got, m.effects.stopOnDrain, m.AbandonedEffects())
+		}
+		return
+	}
+	t.Fatal("the drain footer had no clickable quit action")
 }
 
 // A capture tick that captures nothing leaves the drawn frame standing, and

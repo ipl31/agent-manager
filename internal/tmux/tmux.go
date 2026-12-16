@@ -217,7 +217,7 @@ func (d *Driver) runContextStarted(ctx context.Context, started func(), args ...
 		if contextErr := ctx.Err(); contextErr != nil {
 			err = contextErr
 		}
-		return "", fmt.Errorf("tmux %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(out.String()))
+		return out.String(), fmt.Errorf("tmux %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(out.String()))
 	}
 	return out.String(), nil
 }
@@ -322,11 +322,11 @@ func (d *Driver) ExistsContext(ctx context.Context, id string) bool {
 }
 
 func (d *Driver) SessionExistsContext(ctx context.Context, id string) (bool, error) {
-	_, err := d.runContext(ctx, "has-session", "-t", sessionName(id))
+	out, err := d.runContext(ctx, "has-session", "-t", sessionName(id))
 	if err == nil {
 		return true, nil
 	}
-	if noServer(err.Error()) || strings.Contains(err.Error(), "can't find session") || sessionMissingExit(err) {
+	if noServer(out) || strings.HasPrefix(out, "can't find session: ") || (strings.TrimSpace(out) == "" && sessionMissingExit(err)) {
 		return false, nil
 	}
 	return false, err
@@ -336,6 +336,7 @@ func (d *Driver) SessionExistsContext(ctx context.Context, id string) (bool, err
 // "no server running on <socket>" and, on Linux since 3.4, "error
 // connecting to <socket> (No such file or directory)".
 func noServer(out string) bool {
-	return strings.Contains(out, "no server running") ||
-		strings.Contains(out, "error connecting to")
+	out = strings.TrimSpace(out)
+	return out == "no server running" || strings.HasPrefix(out, "no server running on ") ||
+		(strings.Contains(out, "error connecting to ") && strings.HasSuffix(out, " (No such file or directory)"))
 }

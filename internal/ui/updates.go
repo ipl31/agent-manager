@@ -10,9 +10,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.requestQuit()
 	}
 	if m.effects.Quitting {
-		switch msg.(type) {
-		case tea.KeyMsg, tea.MouseMsg:
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
 			return m, nil
+		case tea.MouseMsg:
+			return m.routeMouse(msg)
 		}
 	}
 	model, cmd := m.handleMsg(msg)

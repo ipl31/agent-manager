@@ -306,6 +306,12 @@ func (m *Model) viewFooter() string { return m.footer().Text }
 func (m *Model) footer() legend {
 	footer := m.footerOf()
 	switch {
+	case m.effects.Quitting:
+		key := m.listGlyph(keybind.Quit)
+		if key == "" {
+			key = "ctrl+c"
+		}
+		return footer.Transient(legendSection{Pairs: [][2]string{{key, "leave without waiting"}}, ActionPairs: []bool{true}})
 	case m.rail.Reordering():
 		return m.transientFooter(legendOf(m.rail.ReorderLegend(m.prefs.glyphMode)))
 	case m.quick() != nil:

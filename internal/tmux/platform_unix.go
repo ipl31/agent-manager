@@ -433,7 +433,7 @@ func (d *Driver) SessionOfPane(tmuxEnv, paneID string) (string, error) {
 		return "", nil
 	}
 	socket, pid, ok := socketAndPid(tmuxEnv)
-	if !ok {
+	if !ok || resolvedSocket(socket) != resolvedSocket(socketPathFromEnv(d.socket)) {
 		return "", nil
 	}
 	out, err := d.run("display-message", "-p", "-t", paneID, "#{socket_path} #{pid} #{session_name}")

@@ -205,10 +205,13 @@ func (d *Driver) ensureBindingsIn(id string) error {
 	// list-keys starts a server that exits again straight away when it has
 	// no sessions, so the list can find none. Nothing needs the setup then:
 	// Create runs this again once a session brings the server up.
-	if _, err = d.runIn(id, commandList(commands...)...); err != nil && noServer(err.Error()) {
-		return nil
+	if out, err := d.runIn(id, commandList(commands...)...); err != nil {
+		if noServer(out) {
+			return nil
+		}
+		return err
 	}
-	return err
+	return nil
 }
 
 // RefreshChrome re-applies the prefix and status bar chrome, keeping the session's name label.
