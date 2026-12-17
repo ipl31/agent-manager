@@ -197,7 +197,7 @@ func AwakeLine(working, queued int, unavailable bool, scope string, tones Tones)
 	}
 	label := "Keeping awake"
 	if scope != "" {
-		label = scope + " · keeping awake"
+		label = scope
 	}
 	switch {
 	case working > 0 && queued > 0:

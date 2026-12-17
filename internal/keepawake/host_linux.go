@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/wsl"
@@ -17,7 +18,7 @@ func acquireHost(ctx context.Context) (lease, error) {
 	if wsl.Detect() {
 		return acquireWSL(ctx)
 	}
-	return acquireLinux(ctx)
+	return acquireLogind(ctx)
 }
 
 const linuxRecheckInterval = 5 * time.Second
@@ -25,68 +26,16 @@ const linuxRecheckInterval = 5 * time.Second
 const inhibitReason = "Managed sessions have work in flight"
 const inhibitorCommand = "printf 'ready\\n'; exec /bin/cat >/dev/null"
 
-func acquireLinux(ctx context.Context) (lease, error) {
-	gnome, gnomeErr := acquireGNOME(ctx)
-	logind, logindErr := acquireLogind(ctx)
-	switch {
-	case gnomeErr != nil && logindErr != nil:
-		return lease{}, errors.Join(gnomeErr, logindErr)
-	case gnomeErr != nil:
-		logind.scope = "logind only"
-		return logind, nil
-	case logindErr != nil:
-		gnome.scope = "GNOME only"
-		return gnome, nil
-	}
-
-	released := make(chan struct{})
-	ended := make(chan struct{})
-	go func() {
-		defer close(ended)
-		select {
-		case <-gnome.ended:
-		case <-logind.ended:
-		case <-released:
-		}
-	}()
-	return lease{scope: "GNOME + logind", ended: ended, release: func() {
-		close(released)
-		gnome.release()
-		logind.release()
-	}}, nil
-}
-
-func acquireGNOME(ctx context.Context) (lease, error) {
+func gnomeSessionPresent(ctx context.Context) bool {
 	address := os.Getenv("DBUS_SESSION_BUS_ADDRESS")
 	if address == "" {
 		// An SSH login or a lingering manager can share the desktop user's bus.
 		address = fmt.Sprintf("unix:path=/run/user/%d/bus", os.Getuid())
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	owner := func(ctx context.Context) (string, error) {
-		output, err := exec.CommandContext(ctx, "busctl", "--address="+address,
-			"call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
-			"GetNameOwner", "s", "org.gnome.SessionManager").Output()
-		return strings.TrimSpace(string(output)), err
-	}
-	initialOwner, err := owner(probeCtx)
-	if err != nil {
-		return lease{}, err
-	}
-	// The suspend flag is separate from GNOME's idle flag, which also
-	// inhibits screen locking and blanking.
-	cmd := exec.Command("gnome-session-inhibit", "--inhibit", "suspend", "--app-id", "agent-manager",
-		"--reason", inhibitReason, "/bin/sh", "-c", inhibitorCommand)
-	cmd.Env = append(os.Environ(), "DBUS_SESSION_BUS_ADDRESS="+address)
-	acquired, err := acquireCommand(probeCtx, cmd)
-	if err != nil {
-		return lease{}, err
-	}
-	return watchLinuxLease(acquired, linuxRecheckInterval, func(ctx context.Context) bool {
-		current, err := owner(ctx)
-		return err == nil && current == initialOwner
-	}), nil
+	owned, err := exec.CommandContext(ctx, "busctl", "--address="+address,
+		"call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+		"NameHasOwner", "s", "org.gnome.SessionManager").Output()
+	return err == nil && strings.TrimSpace(string(owned)) == "b true"
 }
 
 func logindSleepsWhenIdle(ctx context.Context) bool {
@@ -116,11 +65,30 @@ func acquireLogind(ctx context.Context) (lease, error) {
 	if err != nil {
 		return lease{}, err
 	}
-	return watchLinuxLease(acquired, linuxRecheckInterval, logindSleepsWhenIdle), nil
+	// GNOME forwards its suspend inhibitor as a logind sleep lock, which
+	// can block user-requested sleep. Probe only for its presence so a
+	// desktop login during work updates the warning without dropping our lock.
+	var gnomePresent atomic.Bool
+	probeCtx, cancel := context.WithTimeout(ctx, time.Second)
+	gnomePresent.Store(gnomeSessionPresent(probeCtx))
+	cancel()
+	watched := watchLinuxLease(acquired, linuxRecheckInterval, func(ctx context.Context) bool {
+		if !logindSleepsWhenIdle(ctx) {
+			return false
+		}
+		gnomePresent.Store(gnomeSessionPresent(ctx))
+		return true
+	})
+	watched.scope = func() string {
+		if gnomePresent.Load() {
+			return "GNOME idle sleep unprotected · logind active"
+		}
+		return "logind only · keeping awake"
+	}
+	return watched, nil
 }
 
-// End the lease when logind reloads a different idle policy or GNOME loses
-// its bus name. Neither change necessarily stops the inhibitor helper.
+// A logind policy reload can leave the inhibitor helper running.
 func watchLinuxLease(acquired lease, interval time.Duration, valid func(context.Context) bool) lease {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

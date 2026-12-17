@@ -47,15 +47,15 @@ func TestCommandLeaseCleansUpFailedStarts(t *testing.T) {
 	})
 }
 
-func TestLinuxKeepsSleepInhibitorsSeparateFromLocking(t *testing.T) {
+func linuxInhibitorFixture(t *testing.T) (ownerPath, logPath string) {
+	t.Helper()
 	dir := t.TempDir()
 	for name, script := range map[string]string{
 		"busctl": `
 case "$1" in
 	--system) printf 's "%s"\n' "$TEST_IDLE_ACTION" ;;
-	--address=*) test "$*" = "--address=unix:path=/desktop/bus call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetNameOwner s org.gnome.SessionManager" || exit 1
-		test "$TEST_GNOME_PRESENT" = true || exit 1
-		printf 's ":1.2"\n' ;;
+	--address=*) test "$*" = "--address=unix:path=/desktop/bus call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus NameHasOwner s org.gnome.SessionManager" || exit 1
+		printf 'b %s\n' "$(/bin/cat "$TEST_GNOME_OWNER")" ;;
 esac
 `,
 		"systemd-inhibit": `
@@ -65,11 +65,8 @@ shift 4
 exec "$@"
 `,
 		"gnome-session-inhibit": `
-test "$1" = --inhibit && test "$2" = suspend || exit 1
-if [ "$TEST_GNOME_FAILS" = true ]; then exit 1; fi
 printf 'GNOME\n' >> "$TEST_INHIBITORS"
-shift 6
-exec "$@"
+exit 1
 `,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o700); err != nil {
@@ -78,42 +75,81 @@ exec "$@"
 	}
 	t.Setenv("PATH", dir)
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/desktop/bus")
+	ownerPath, logPath = filepath.Join(dir, "owner"), filepath.Join(dir, "inhibitors")
+	t.Setenv("TEST_GNOME_OWNER", ownerPath)
+	t.Setenv("TEST_INHIBITORS", logPath)
+	return ownerPath, logPath
+}
 
+func TestLinuxKeepsSleepInhibitorsSeparateFromLocking(t *testing.T) {
 	for _, test := range []struct {
-		action, gnome, gnomeFails string
-		inhibitors, scope         string
+		action, gnome string
+		scope         string
 	}{
-		{action: "lock", gnome: "false"},
+		{action: "lock", gnome: "true"},
 		{action: "ignore", gnome: "false"},
 		{action: "poweroff", gnome: "false"},
-		{action: "lock", gnome: "true", inhibitors: "GNOME\n", scope: "GNOME only"},
-		{action: "suspend", gnome: "false", inhibitors: "logind\n", scope: "logind only"},
-		{action: "hibernate", gnome: "true", inhibitors: "GNOME\nlogind\n", scope: "GNOME + logind"},
-		{action: "suspend-then-hibernate", gnome: "true", gnomeFails: "true", inhibitors: "logind\n", scope: "logind only"},
-		{action: "lock", gnome: "true", gnomeFails: "true"},
+		{action: "suspend", gnome: "false", scope: "logind only · keeping awake"},
+		{action: "hibernate", gnome: "true", scope: "GNOME idle sleep unprotected · logind active"},
 	} {
-		t.Run(test.action+"/"+test.gnome+"/"+test.gnomeFails, func(t *testing.T) {
-			logPath := filepath.Join(t.TempDir(), "inhibitors")
+		t.Run(test.action, func(t *testing.T) {
+			ownerPath, logPath := linuxInhibitorFixture(t)
+			writeGNOMEState(t, ownerPath, test.gnome)
 			t.Setenv("TEST_IDLE_ACTION", test.action)
-			t.Setenv("TEST_GNOME_PRESENT", test.gnome)
-			t.Setenv("TEST_GNOME_FAILS", test.gnomeFails)
-			t.Setenv("TEST_INHIBITORS", logPath)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			controller := Controller{acquire: acquireLinux}
+			controller := Controller{acquire: acquireLogind}
 			defer controller.Close()
-			got := controller.Update(ctx, Activity{Working: 1})
+			got := controller.Update(context.Background(), Activity{Working: 1})
 			if got.Active != (test.scope != "") || got.Unavailable != (test.scope == "") || got.Scope != test.scope {
 				t.Fatalf("state = %+v, want scope %q", got, test.scope)
 			}
-			inhibitors, err := os.ReadFile(logPath)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				t.Fatal(err)
+			want := ""
+			if test.scope != "" {
+				want = "logind\n"
 			}
-			if string(inhibitors) != test.inhibitors {
-				t.Fatalf("inhibitors = %q, want %q", inhibitors, test.inhibitors)
-			}
+			assertInhibitors(t, logPath, want)
 		})
+	}
+}
+
+func TestLinuxReportsGNOMELoginWithoutReplacingLogindInhibitor(t *testing.T) {
+	ownerPath, logPath := linuxInhibitorFixture(t)
+	t.Setenv("TEST_IDLE_ACTION", "suspend")
+	writeGNOMEState(t, ownerPath, "false")
+	controller := Controller{acquire: acquireLogind}
+	defer controller.Close()
+	activity := Activity{Working: 1}
+	got := controller.Update(context.Background(), activity)
+	if !got.Active || got.Scope != "logind only · keeping awake" {
+		t.Fatalf("initial state = %+v", got)
+	}
+	original := controller.lease.ended
+	writeGNOMEState(t, ownerPath, "true")
+	deadline := time.Now().Add(2*linuxRecheckInterval + time.Second)
+	for got.Scope != "GNOME idle sleep unprotected · logind active" && time.Now().Before(deadline) {
+		time.Sleep(25 * time.Millisecond)
+		got = controller.Update(context.Background(), activity)
+	}
+	if !got.Active || got.Scope != "GNOME idle sleep unprotected · logind active" || controller.lease.ended != original {
+		t.Fatalf("state after desktop login = %+v, same lease = %v", got, controller.lease.ended == original)
+	}
+	assertInhibitors(t, logPath, "logind\n")
+}
+
+func writeGNOMEState(t *testing.T, ownerPath, value string) {
+	t.Helper()
+	if err := os.WriteFile(ownerPath, []byte(value), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertInhibitors(t *testing.T, logPath, want string) {
+	t.Helper()
+	inhibitors, err := os.ReadFile(logPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if string(inhibitors) != want {
+		t.Fatalf("inhibitors = %q, want %q", inhibitors, want)
 	}
 }
 

@@ -166,7 +166,8 @@ func TestAwakeLine(t *testing.T) {
 		{working: 2, want: "Keeping awake · 2 working"},
 		{queued: 1, want: "Keeping awake · 1 queued"},
 		{working: 1, queued: 2, want: "Keeping awake · 1 working · 2 queued"},
-		{working: 1, scope: "logind only", want: "logind only · keeping awake · 1 working"},
+		{working: 1, scope: "logind only · keeping awake", want: "logind only · keeping awake · 1 working"},
+		{queued: 1, scope: "GNOME idle sleep unprotected · logind active", want: "GNOME idle sleep unprotected · logind active · 1 queued"},
 		{working: 1, unavailable: true, want: "Keep awake unavailable"},
 	} {
 		got := ansi.Strip(AwakeLine(test.working, test.queued, test.unavailable, test.scope, testTones()))
