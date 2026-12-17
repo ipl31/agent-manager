@@ -478,7 +478,7 @@ func (m *Model) viewListFrame() string {
 	if m.focused() && m.focus.pane.FrameBox().Valid {
 		bottom = m.focusBottomRule(leftWidth+1, m.layout.width)
 	}
-	frame = append(frame, bottom)
+	frame = append(frame, m.awakeRule(bottom))
 	m.placeListFooter(footer, len(frame))
 	for _, line := range uitheme.SplitLines(footer.Text) {
 		frame = append(frame, uitheme.Paint(line, m.layout.width, uitheme.BackdropHex()))
@@ -509,7 +509,7 @@ func (m *Model) viewFullListFrame() string {
 	}
 	frame = append(frame, m.railTopRow(railWidth, m.layout.width))
 	frame = append(frame, uitheme.JoinColumns(edge, paintContent(railRows, railWidth, bodyHeight, uitheme.PanelHex()))...)
-	frame = append(frame, m.boundedRuleRow(railWidth, m.layout.width, "▄"))
+	frame = append(frame, m.awakeRule(m.boundedRuleRow(railWidth, m.layout.width, "▄")))
 	m.placeListFooter(footer, len(frame))
 	for _, line := range uitheme.SplitLines(footer.Text) {
 		frame = append(frame, uitheme.Paint(line, m.layout.width, uitheme.BackdropHex()))

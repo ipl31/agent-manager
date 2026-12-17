@@ -129,6 +129,8 @@ var table = []Setting{
 		Flag: func(s *State) *bool { return &s.Notifications }, True: "on", False: "off"},
 	{Spec: Spec{Key: NotifyFinishedSetting, Values: onOff, Default: "off", Row: "notify on finish"}, Field: FieldNotifyFinish,
 		Flag: func(s *State) *bool { return &s.NotifyFinished }, True: "on", False: "off"},
+	{Spec: Spec{Key: KeepAwakeSetting, Values: onOff, Default: "on", Row: "keep awake"}, Field: FieldKeepAwake,
+		Flag: func(s *State) *bool { return &s.KeepAwake }, True: "on", False: "off", TrueLabel: "while working or queued"},
 	{Spec: Spec{Key: CrashReportsSetting, Values: onOff, Default: "off", Row: "crash reports"}, Field: FieldCrashReports,
 		Flag: func(s *State) *bool { return &s.CrashReports }, True: "on", False: "off"},
 	{Spec: Spec{Key: NotifyCommandSetting}},

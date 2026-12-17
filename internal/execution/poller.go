@@ -34,6 +34,7 @@ import (
 type Runner struct {
 	store         *store.Store
 	inboxOwner    sessioncmd.InboxMaintenance
+	keepAwake     awakeController
 	tmux          *tmux.Driver
 	engine        *status.Engine
 	hooks         *hooks.Manager
@@ -204,7 +205,7 @@ func (p *Runner) RequestRefresh() {
 // Cancellation is observed between steps; tmux calls already in flight finish
 // first, except the deep quote capture, which ctx cuts short.
 func (p *Runner) Run(ctx context.Context) <-chan Result {
-	return p.run(ctx, func() Result { return p.step(ctx) })
+	return p.run(ctx, p.awakeStep(ctx, p.step))
 }
 
 func (p *Runner) run(ctx context.Context, step func() Result) <-chan Result {
@@ -217,6 +218,7 @@ func (p *Runner) run(ctx context.Context, step func() Result) <-chan Result {
 	go func() {
 		defer close(results)
 		defer func() { p.runMu.Lock(); p.stopped = true; p.runMu.Unlock(); p.captureWait.Wait() }()
+		defer p.keepAwake.Close()
 		ticker := time.NewTicker(p.interval)
 		defer ticker.Stop()
 		for {
@@ -407,6 +409,7 @@ func (p *Runner) step(ctx context.Context) Result {
 	panePrompts := make(map[string]string, len(sessions))
 	followFailures := make(map[string]error, len(sessions))
 	var turnsEnded []string
+	var launchSent map[string]bool
 	for i, sess := range sessions {
 		if sess.Archived || held[sess.ID] {
 			continue
@@ -522,6 +525,10 @@ func (p *Runner) step(ctx context.Context) Result {
 					return Result{Err: err}
 				}
 				if sent {
+					if launchSent == nil {
+						launchSent = make(map[string]bool)
+					}
+					launchSent[sess.ID] = true
 					if prompt := launch.DeliveredPrompt(sess.PendingInputs[0]); prompt != "" {
 						if err := ignoreDeletedSession(p.store.SetLastPrompt(sess.ID, prompt)); err != nil {
 							return Result{Err: err}
@@ -691,6 +698,7 @@ func (p *Runner) step(ctx context.Context) Result {
 		Preview:        preview,
 		Agents:         agents,
 		QueuedMessages: queued,
+		workInFlight:   workInFlight(sessions, panes, queued, launchSent, socket, leading),
 		PaneLines:      paneLastLines,
 		PanePrompts:    panePrompts,
 		Panes:          panes,

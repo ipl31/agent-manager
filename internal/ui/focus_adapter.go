@@ -465,7 +465,7 @@ func (m *Model) viewFullFocusFrame() string {
 	frame = append(frame, uitheme.Paint(m.focusEdge(m.layout.width), m.layout.width, uitheme.BackdropHex()))
 	paneRows := m.previewLines(m.layout.width, bodyHeight, strings.Repeat(" ", contentGutter))
 	frame = append(frame, paintContent(paneRows, m.layout.width, bodyHeight, uitheme.BackdropHex())...)
-	frame = append(frame, uitheme.Paint(m.focusEdge(m.layout.width), m.layout.width, uitheme.BackdropHex()))
+	frame = append(frame, m.awakeRule(uitheme.Paint(m.focusEdge(m.layout.width), m.layout.width, uitheme.BackdropHex())))
 	m.placeKeys(footer.Hits, 0, len(frame))
 	for _, line := range uitheme.SplitLines(footer.Text) {
 		frame = append(frame, uitheme.Paint(line, m.layout.width, uitheme.BackdropHex()))

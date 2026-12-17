@@ -2,9 +2,11 @@ package persist
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/YoanWai/agent-manager/internal/keybind"
+	"github.com/YoanWai/agent-manager/internal/store"
 	uisettings "github.com/YoanWai/agent-manager/internal/ui/settings"
 )
 
@@ -166,5 +168,42 @@ func TestRunKeysCommitsListThenSession(t *testing.T) {
 	}
 	if len(order) != 2 || order[0] != keybind.ScopeList || order[1] != keybind.ScopeSession {
 		t.Fatalf("write order %v, want list then session", order)
+	}
+}
+
+func TestKeepAwakeRoundTripsThroughStateDB(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	writer := StoreWriter{Store: st}
+	options := uisettings.Snapshot{Theme: "classic"}
+	load := func() uisettings.State {
+		t.Helper()
+		result, err := Load(writer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var state State
+		state.Take(result)
+		options.Values = state.Cache.Values()
+		return uisettings.FromSnapshot(options)
+	}
+	s := load()
+	if !s.KeepAwake {
+		t.Fatal("an existing database without the key should default on")
+	}
+	s.MarkBaseline()
+	s.Field = uisettings.FieldKeepAwake
+	s.Cycle(1)
+	if _, err := RunSave(SaveRequest{Values: s.ChangedValues()}, writer); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := st.Setting(uisettings.KeepAwakeSetting); raw != "off" || err != nil {
+		t.Fatalf("stored keep awake = %q, %v", raw, err)
+	}
+	if load().KeepAwake {
+		t.Fatal("reopening settings lost the saved off value")
 	}
 }

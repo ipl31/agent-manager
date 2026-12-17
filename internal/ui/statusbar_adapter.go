@@ -7,6 +7,7 @@ import (
 	uistatusbar "github.com/YoanWai/agent-manager/internal/ui/statusbar"
 	uitheme "github.com/YoanWai/agent-manager/internal/ui/theme"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // errBar is what the manager last put on the status bar: the text, the run
@@ -136,3 +137,20 @@ func (m *Model) overlayTopRight(frame string, box []string, top int) string {
 // spliceAtColumn overpaints a run of cells inside a styled row, keeping the
 // escape state on both sides of the patch intact.
 func spliceAtColumn(row, patch string, left int) string { return uistatusbar.Splice(row, patch, left) }
+
+// awakeRule uses an existing rule row so the pane retains its dimensions.
+func (m *Model) awakeRule(row string) string {
+	state := m.workspace.keepAwake
+	if m.layout.width < 2 || (!state.Active && !state.Unavailable) {
+		return row
+	}
+	label := uistatusbar.AwakeLine(state.Working, state.Queued, state.Unavailable, uistatusbar.TonesFor(uitheme.Current()))
+	label = " " + label + " "
+	width := ansi.StringWidth(label)
+	if width >= m.layout.width {
+		label = ansi.Truncate(label, m.layout.width-1, "…")
+		width = ansi.StringWidth(label)
+	}
+	patch := uitheme.Paint(label, width, uitheme.BackdropHex())
+	return uistatusbar.Splice(row, patch, m.layout.width-width-1)
+}

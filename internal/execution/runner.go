@@ -6,6 +6,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/git"
 	"github.com/YoanWai/agent-manager/internal/hooks"
+	"github.com/YoanWai/agent-manager/internal/keepawake"
 	"github.com/YoanWai/agent-manager/internal/lifecyclehook"
 	"github.com/YoanWai/agent-manager/internal/mcpreg"
 	"github.com/YoanWai/agent-manager/internal/notify"
@@ -63,6 +64,8 @@ type Snapshot struct {
 	ProcFor, Preview       string
 	Agents                 AgentStats
 	QueuedMessages         map[string]int
+	KeepAwake              *keepawake.State
+	workInFlight           keepawake.Activity
 	PaneLines, PanePrompts map[string]string
 	Panes                  map[string]tmux.Pane
 	TmuxSocket             string
@@ -107,7 +110,7 @@ func New(deps Dependencies, opts Options) *Runner {
 		mcpStyles: opts.MCPStyles, reportStyles: opts.ReportStyles, shellTools: opts.ShellTools, binaries: opts.Binaries,
 		interval: interval, poke: make(chan struct{}, 1), paneHashes: map[string]uint64{}, turnMarks: map[string]turnMark{},
 		transcripts: map[string]transcriptTailCache{}, quietSince: map[string]quietTimer{}, waitingScreens: map[string]uint64{},
-		recaptureSeen: map[string]recaptureSighting{},
+		recaptureSeen: map[string]recaptureSighting{}, keepAwake: keepawake.New(),
 	}
 }
 

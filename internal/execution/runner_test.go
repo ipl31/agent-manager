@@ -27,7 +27,7 @@ func TestRunCancellationClosesResults(t *testing.T) {
 func TestBlockedSubscriberDoesNotBlockCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
-		runner := &Runner{interval: time.Millisecond, poke: make(chan struct{}, 1)}
+		runner := New(Dependencies{}, Options{Interval: time.Millisecond})
 		var count atomic.Int32
 		results := runner.run(ctx, func() Result {
 			next := count.Add(1)

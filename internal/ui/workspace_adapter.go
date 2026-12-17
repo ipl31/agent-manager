@@ -11,6 +11,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/execution"
 	"github.com/YoanWai/agent-manager/internal/git"
 	"github.com/YoanWai/agent-manager/internal/hooks"
+	"github.com/YoanWai/agent-manager/internal/keepawake"
 	"github.com/YoanWai/agent-manager/internal/notify"
 	"github.com/YoanWai/agent-manager/internal/sessioncmd"
 	"github.com/YoanWai/agent-manager/internal/status"
@@ -46,8 +47,9 @@ type workspace struct {
 	procFor        string
 	preview        string
 	// capture is what takes the selected pane's preview.
-	capture uicapture.State
-	agents  agentStats
+	capture   uicapture.State
+	agents    agentStats
+	keepAwake keepawake.State
 	// queuedMessages is replaced whole on every refresh rather than merged,
 	// so a delivered message's badge clears itself.
 	queuedMessages map[string]int
@@ -100,15 +102,23 @@ func newPoller(st *store.Store, driver *tmux.Driver, engine *status.Engine, hook
 	return &poller{runner: execution.New(deps, opts), dependencies: deps, options: opts}
 }
 
+type pollFailedMsg struct {
+	err       error
+	keepAwake keepawake.State
+}
+
 func pollMessage(result execution.Result) tea.Msg {
+	s := result.Snapshot
 	if result.Err != nil {
+		if s.KeepAwake != nil {
+			return pollFailedMsg{result.Err, *s.KeepAwake}
+		}
 		return errMsg{result.Err}
 	}
-	s := result.Snapshot
 	return refreshMsg{sessions: s.Sessions, listedAt: s.ListedAt, groups: s.Groups, groupPaths: s.GroupPaths,
 		groupWorktrees: s.GroupWorktrees, groupBases: s.GroupBases, groupEnvs: s.GroupEnvs, envProfiles: s.EnvProfiles, envKeys: s.EnvKeys, archivedGroups: s.ArchivedGroups, snap: s.Snap, snapOK: s.SnapOK,
 		proc: s.Proc, procFor: s.ProcFor, preview: s.Preview, agents: agentStats{count: s.Agents.Count, cpu: s.Agents.CPU, ram: s.Agents.RAM, rss: s.Agents.RSS},
-		queuedMessages: s.QueuedMessages, paneLines: s.PaneLines, panePrompts: s.PanePrompts, panes: s.Panes,
+		keepAwake: s.KeepAwake, queuedMessages: s.QueuedMessages, paneLines: s.PaneLines, panePrompts: s.PanePrompts, panes: s.Panes,
 		tmuxSocket: s.TmuxSocket, leadingManager: s.LeadingManager, focusID: s.FocusID, turnsEnded: s.TurnsEnded, followWarning: s.FollowWarning,
 		hookFailures: s.HookFailures, hooksConfigError: s.HooksConfigError, notifyNotCarried: s.NotifyNotCarried, notifyFailed: s.NotifyFailed}
 }
@@ -165,6 +175,7 @@ type refreshMsg struct {
 	preview        string
 	agents         agentStats
 	queuedMessages map[string]int
+	keepAwake      *keepawake.State
 	paneLines      map[string]string
 	panePrompts    map[string]string
 	// panes is the pass's agent pane geometry, read off the UI loop with
@@ -320,6 +331,10 @@ func (m *Model) listingFenced(listedAt time.Time) bool {
 
 func (m *Model) routeRefreshMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	switch msg := msg.(type) {
+	case pollFailedMsg:
+		m.workspace.keepAwake = msg.keepAwake
+		m.reportErr(msg.err.Error())
+		return routed(m, nil)
 	case refreshMsg:
 		m.notices.HookFailures = hookFailuresFrom(msg.hookFailures)
 		m.notices.HooksConfigError = msg.hooksConfigError
@@ -374,6 +389,9 @@ func (m *Model) routeRefreshMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.workspace.panes = msg.panes
 		m.workspace.agents = msg.agents
 		m.workspace.queuedMessages = msg.queuedMessages
+		if msg.keepAwake != nil {
+			m.workspace.keepAwake = *msg.keepAwake
+		}
 		if m.workspace.paneLines == nil {
 			m.workspace.paneLines = map[string]string{}
 		}

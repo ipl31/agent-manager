@@ -14,7 +14,7 @@ var listOrder = []string{
 	DefaultToolSetting, ThemeSetting, ThemeAutoSetting, GlyphModeSetting, AgentIconsSetting, BackgroundSetting,
 	ListDensitySetting, SessionLayoutSetting, HideHeaderSetting, HideStatsSetting, DiffLayoutSetting, ReviewScopeSetting,
 	FocusKeySetting, ArrowStepSetting, ScrollStepSetting, MouseSetting, WorktreeSetting, BaseFetchSetting,
-	CoordinationSetting, NotificationsSetting, NotifyFinishedSetting, CrashReportsSetting, NotifyCommandSetting,
+	CoordinationSetting, NotificationsSetting, NotifyFinishedSetting, KeepAwakeSetting, CrashReportsSetting, NotifyCommandSetting,
 	EditorSetting, HiddenToolsSetting,
 }
 

@@ -222,3 +222,16 @@ func TestKeyPickerFitsAShortTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepAwakeMouseToggle(t *testing.T) {
+	ctx, view := testContext(), viewContext()
+	s := openState(ctx)
+	clickText(t, &s, ctx, view, "keep awake")
+	if s.Field != FieldKeepAwake || !s.KeepAwake {
+		t.Fatal("first click should select the on row")
+	}
+	clickText(t, &s, ctx, view, "keep awake")
+	if s.KeepAwake || !s.Dirty {
+		t.Fatal("second click should stage the off value")
+	}
+}

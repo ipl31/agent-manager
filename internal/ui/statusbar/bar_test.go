@@ -154,3 +154,22 @@ func TestToastWrapsAtItsWidest(t *testing.T) {
 		}
 	}
 }
+
+func TestAwakeLine(t *testing.T) {
+	for _, test := range []struct {
+		working, queued int
+		unavailable     bool
+		want            string
+	}{
+		{want: ""},
+		{working: 2, want: "Keeping awake · 2 working"},
+		{queued: 1, want: "Keeping awake · 1 queued"},
+		{working: 1, queued: 2, want: "Keeping awake · 1 working · 2 queued"},
+		{working: 1, unavailable: true, want: "Keep awake unavailable"},
+	} {
+		got := ansi.Strip(AwakeLine(test.working, test.queued, test.unavailable, testTones()))
+		if got != test.want {
+			t.Errorf("AwakeLine(%+v) = %q", test, got)
+		}
+	}
+}

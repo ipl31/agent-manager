@@ -233,3 +233,16 @@ func TestArrowStepRowStepsThroughAttach(t *testing.T) {
 		t.Fatalf("a save writes %v, want arrow_step_keys attach", s.ChangedValues())
 	}
 }
+
+func TestKeepAwakeKeyboardToggle(t *testing.T) {
+	ctx := testContext()
+	s := openState(ctx)
+	s.Field = FieldKeepAwake
+	if !s.KeepAwake {
+		t.Fatal("keep awake should default on")
+	}
+	press(&s, ctx, "right")
+	if got := s.ChangedValues(); !slices.Equal(got, []Value{{Key: KeepAwakeSetting, Value: "off"}}) {
+		t.Fatalf("keep awake keyboard save = %+v", got)
+	}
+}

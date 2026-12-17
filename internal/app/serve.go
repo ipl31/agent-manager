@@ -34,7 +34,14 @@ type Starter func(args []string, logPath string) (int, error)
 // turn ended needs no screen, so that is carried out here. A failed pass is
 // reported and the next one runs regardless.
 func (l *Local) Serve(ctx context.Context, errs io.Writer) {
+	unavailable := false
 	for result := range l.Execution.Run(ctx) {
+		if state := result.Snapshot.KeepAwake; state != nil {
+			if state.Unavailable && !unavailable {
+				fmt.Fprintln(errs, "agent-manager serve: keep awake unavailable")
+			}
+			unavailable = state.Unavailable
+		}
 		if result.Err != nil {
 			fmt.Fprintln(errs, "agent-manager serve:", result.Err)
 			continue

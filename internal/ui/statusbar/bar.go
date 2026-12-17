@@ -189,3 +189,20 @@ func paint(s string, width int, bg string) string {
 	}
 	return fill + s + "\x1b[0m"
 }
+
+// AwakeLine describes the workspace's idle-sleep assertion.
+func AwakeLine(working, queued int, unavailable bool, tones Tones) string {
+	if unavailable {
+		return tones.Warn.Render("Keep awake unavailable")
+	}
+	switch {
+	case working > 0 && queued > 0:
+		return tones.Key.Render(fmt.Sprintf("Keeping awake · %d working · %d queued", working, queued))
+	case working > 0:
+		return tones.Key.Render(fmt.Sprintf("Keeping awake · %d working", working))
+	case queued > 0:
+		return tones.Key.Render(fmt.Sprintf("Keeping awake · %d queued", queued))
+	default:
+		return ""
+	}
+}

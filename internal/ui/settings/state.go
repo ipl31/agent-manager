@@ -48,6 +48,7 @@ const (
 	NotificationsSetting  = "notifications"
 	CrashReportsSetting   = "crash_reports"
 	NotifyFinishedSetting = "notify_finished"
+	KeepAwakeSetting      = "keep_awake"
 	// NotifyCommandSetting is the leftover of the shell command an older
 	// release ran on a notification. It stays so an old export still
 	// imports. The command now lives in hooks.toml, and a non-empty
@@ -83,6 +84,7 @@ const (
 	FieldCoordination
 	FieldNotify
 	FieldNotifyFinish
+	FieldKeepAwake
 	FieldCrashReports
 	FieldEditor
 	FieldKeybindings
@@ -122,6 +124,7 @@ type State struct {
 	CrashReports    bool
 	Notifications   bool
 	NotifyFinished  bool
+	KeepAwake       bool
 	ThemeAuto       bool
 	// TerminalBackground is the background row's choice, applied to the
 	// model as it is stepped so the frame previews it.

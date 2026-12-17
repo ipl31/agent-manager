@@ -131,7 +131,7 @@ func (m *Model) viewDiffFull() string {
 		m.bleedColumn(bodyHeight),
 		uitheme.PaintRows(codeLines, codeWidth, bodyHeight, uitheme.BackdropHex()),
 	)...)
-	frame = append(frame, m.boundedRuleRow(fileWidth+1, m.layout.width, "▄"))
+	frame = append(frame, m.awakeRule(m.boundedRuleRow(fileWidth+1, m.layout.width, "▄")))
 	status := m.viewDiffStatus()
 	if m.errBar.text == "" {
 		m.placePainted(m.review.StatusKeys(), 0, len(frame))
