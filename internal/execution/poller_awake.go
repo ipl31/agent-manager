@@ -40,8 +40,8 @@ func (p *Runner) awakeStep(ctx context.Context, step func(context.Context) Resul
 	}
 }
 
-func workInFlight(sessions []store.Session, panes map[string]tmux.Pane, queued map[string]int, launchSent map[string]bool, socket string, leading bool) keepawake.Activity {
-	var activity keepawake.Activity
+func workInFlight(sessions []store.Session, panes map[string]tmux.Pane, queued map[string]int, launchSent map[string]bool, pendingLaunchInputs int, socket string, leading bool) keepawake.Activity {
+	activity := keepawake.Activity{Queued: pendingLaunchInputs}
 	for _, sess := range sessions {
 		live := panes[sess.ID].PID > 0
 		if sess.Archived || (sess.TmuxSocket != socket && (sess.TmuxSocket != "" || (!live && !leading))) {
@@ -51,7 +51,6 @@ func workInFlight(sessions []store.Session, panes map[string]tmux.Pane, queued m
 		if !live {
 			continue
 		}
-		activity.Queued += len(sess.PendingInputs)
 		if sess.Status == status.Working || launchSent[sess.ID] {
 			activity.Working++
 		}

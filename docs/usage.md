@@ -500,7 +500,7 @@ A command that should also run when a session changes, such as a push to your ph
 
 **Keep awake** in Settings (`s`) is on by default. While a session is working or a message is queued, the manager inhibits idle sleep on the machine running its poller. The divider shows how many sessions are working and how many inputs are queued. The assertion clears when work rests, the setting is turned off, or the manager exits. Use `agent-manager settings set keep_awake off` to turn it off from a shell.
 
-The display timeout and lid-close policy still apply. On Linux, the setting uses the systemd-logind idle inhibitor, which requires `systemd-inhibit` and covers logind-managed idle sleep. WSL uses Windows PowerShell interop to inhibit idle sleep on the Windows host. If the assertion cannot be acquired, the divider says **Keep awake unavailable**.
+The display timeout and lid-close policy still apply. On Linux, GNOME automatic suspend is inhibited through the user session with `gnome-session-inhibit`. The manager uses the systemd-logind idle inhibitor only when logind has a sleep-related `IdleAction`. An automatic lock configured in logind still runs. These backends use `busctl` to check availability. The divider names the Linux power managers covered by the assertion. WSL uses Windows PowerShell interop to inhibit idle sleep on the Windows host. If the assertion cannot be acquired, the divider says **Keep awake unavailable**.
 
 ## Stats
 

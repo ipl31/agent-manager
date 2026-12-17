@@ -144,7 +144,7 @@ func (m *Model) awakeRule(row string) string {
 	if m.layout.width < 2 || (!state.Active && !state.Unavailable) {
 		return row
 	}
-	label := uistatusbar.AwakeLine(state.Working, state.Queued, state.Unavailable, uistatusbar.TonesFor(uitheme.Current()))
+	label := uistatusbar.AwakeLine(state.Working, state.Queued, state.Unavailable, state.Scope, uistatusbar.TonesFor(uitheme.Current()))
 	label = " " + label + " "
 	width := ansi.StringWidth(label)
 	if width >= m.layout.width {

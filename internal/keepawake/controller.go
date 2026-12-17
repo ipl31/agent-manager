@@ -15,11 +15,13 @@ type State struct {
 	Activity
 	Active      bool
 	Unavailable bool
+	Scope       string
 }
 
 type lease struct {
 	release func()
 	ended   <-chan struct{}
+	scope   string
 }
 
 type Controller struct {
@@ -56,6 +58,7 @@ func (c *Controller) Update(ctx context.Context, activity Activity) State {
 	}
 	state.Active = c.lease.release != nil
 	state.Unavailable = !state.Active
+	state.Scope = c.lease.scope
 	return state
 }
 

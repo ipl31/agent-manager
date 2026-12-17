@@ -410,6 +410,7 @@ func (p *Runner) step(ctx context.Context) Result {
 	followFailures := make(map[string]error, len(sessions))
 	var turnsEnded []string
 	var launchSent map[string]bool
+	pendingLaunchInputs := 0
 	for i, sess := range sessions {
 		if sess.Archived || held[sess.ID] {
 			continue
@@ -568,6 +569,9 @@ func (p *Runner) step(ctx context.Context) Result {
 					readAhead, histories = false, nil
 				}
 			}
+			if agentAlive {
+				pendingLaunchInputs += len(sessions[i].PendingInputs)
+			}
 		}
 		// A row claimed on this pass is written even when the status did not
 		// move, because the row was anyone's until the claim: a manager that
@@ -698,7 +702,7 @@ func (p *Runner) step(ctx context.Context) Result {
 		Preview:        preview,
 		Agents:         agents,
 		QueuedMessages: queued,
-		workInFlight:   workInFlight(sessions, panes, queued, launchSent, socket, leading),
+		workInFlight:   workInFlight(sessions, panes, queued, launchSent, pendingLaunchInputs, socket, leading),
 		PaneLines:      paneLastLines,
 		PanePrompts:    panePrompts,
 		Panes:          panes,
