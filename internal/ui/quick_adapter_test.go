@@ -15,6 +15,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/keybind/keybindtest"
 	"github.com/YoanWai/agent-manager/internal/tmux"
 	"github.com/YoanWai/agent-manager/internal/ui/composer"
+	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	uiquick "github.com/YoanWai/agent-manager/internal/ui/quick"
 	uiquicksend "github.com/YoanWai/agent-manager/internal/ui/quick/send"
@@ -1383,15 +1384,16 @@ func TestBlockedQuickSendsKeepUpdateResponsiveRunFIFOAndDrainOnQuit(t *testing.T
 	m.openQuickMode()
 	m.quick().Input.SetValue("first")
 	_, first := m.submitQuick()
+	lane := m.effects.Pane(uieffects.PaneKey{ID: m.sessionRows()[0].ID})
 	if first == nil {
 		t.Fatal("first send did not activate its effect")
 	}
-	if _, duplicate := m.submitQuick(); duplicate != nil || len(m.effects.Main.Pending) != 0 {
-		t.Fatalf("an Enter on the emptied bar queued a send: cmd=%v pending=%d", duplicate != nil, len(m.effects.Main.Pending))
+	if _, duplicate := m.submitQuick(); duplicate != nil || len(lane.Pending) != 0 {
+		t.Fatalf("an Enter on the emptied bar queued a send: cmd=%v pending=%d", duplicate != nil, len(lane.Pending))
 	}
 	m.quick().Input.SetValue("second")
-	if _, second := m.submitQuick(); second != nil || len(m.effects.Main.Pending) != 1 {
-		t.Fatalf("second send did not queue behind the first: cmd=%v pending=%d", second != nil, len(m.effects.Main.Pending))
+	if _, second := m.submitQuick(); second != nil || len(lane.Pending) != 1 {
+		t.Fatalf("second send did not queue behind the first: cmd=%v pending=%d", second != nil, len(lane.Pending))
 	}
 	m.quick().Input.SetValue("still typing")
 
@@ -1414,15 +1416,14 @@ func TestBlockedQuickSendsKeepUpdateResponsiveRunFIFOAndDrainOnQuit(t *testing.T
 	if got := m.quick().Input.Value(); got != "still typing" {
 		t.Fatalf("first completion replaced newer composer: %q", got)
 	}
-	if m.effects.Main.Active == nil {
+	if lane.Active == nil {
 		t.Fatal("quit drain did not activate the queued quick send")
 	}
-	updated, quit := m.Update(m.effects.Main.Active.Command())
-	m = updated.(*Model)
+	_, quit := m.Update(lane.Active.Command())
 	if len(calls) != 2 || calls[0] != "first" || calls[1] != "second" {
 		t.Fatalf("send order = %q", calls)
 	}
-	if m.effects.Main.Active != nil || quit == nil {
+	if lane.Active != nil || quit == nil {
 		t.Fatal("queued quick send did not finish the quit drain")
 	}
 }
@@ -1493,7 +1494,7 @@ func TestQuickSavedPromptChipSendsItsText(t *testing.T) {
 	var sent string
 	m.services.quickSendText = func(_ *tmux.Driver, _ string, text string) (tmux.SendResult, error) {
 		sent = text
-		return tmux.SendResult{}, nil
+		return tmux.SendResult{Phase: tmux.SendPhaseSubmitted}, nil
 	}
 	m.quick().Input.SetValue("then ")
 	_, load := m.handleQuickKey(tea.KeyMsg{Type: tea.KeyCtrlO})

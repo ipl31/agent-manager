@@ -72,7 +72,7 @@ func TestSendRejectsChangedIncarnationBeforeTransport(t *testing.T) {
 			testenv.Must(t, change.run(st, captured.ID))
 			called := false
 			services := sendServices(t, st)
-			services.SendText = func(*tmux.Driver, string, string) (tmux.SendResult, error) {
+			services.SendText = func(*tmux.Driver, store.Session, string) (tmux.SendResult, error) {
 				called = true
 				return tmux.SendResult{}, nil
 			}
@@ -93,6 +93,8 @@ func TestSendClassifiesTransportAndRecordsOnlyConfirmed(t *testing.T) {
 	}{
 		{name: "refused", result: tmux.SendResult{Phase: tmux.SendPhaseLoaded}, sendErr: errors.New("submit refused"), want: SendRefused},
 		{name: "uncertain", result: tmux.SendResult{Phase: tmux.SendPhasePasteStarted}, sendErr: errors.New("reply lost"), want: SendUncertain},
+		{name: "stranded paste", result: tmux.SendResult{Phase: tmux.SendPhaseSubmitStarted}, sendErr: tmux.ErrUnsubmitted, want: SendUncertain},
+		{name: "incomplete transport", result: tmux.SendResult{Phase: tmux.SendPhasePasted}, want: SendUncertain},
 		{name: "confirmed", result: tmux.SendResult{Phase: tmux.SendPhaseSubmitted}, want: SendConfirmed},
 	}
 	for _, test := range tests {
@@ -100,7 +102,7 @@ func TestSendClassifiesTransportAndRecordsOnlyConfirmed(t *testing.T) {
 			st, captured := sendStore(t)
 			testenv.Must(t, st.SetAcked(captured.ID, true))
 			services := sendServices(t, st)
-			services.SendText = func(*tmux.Driver, string, string) (tmux.SendResult, error) {
+			services.SendText = func(*tmux.Driver, store.Session, string) (tmux.SendResult, error) {
 				return test.result, test.sendErr
 			}
 			value, err := RunSend(services, SendRequest{Session: captured, Text: "captured prompt"})

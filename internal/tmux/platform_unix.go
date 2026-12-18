@@ -155,8 +155,8 @@ func listArgs(args []string) []string {
 
 // displayAndCapture runs both commands as one list, which tmux runs with no
 // pane output in between, so both describe the same frame.
-func (d *Driver) displayAndCapture(target, format string) (string, error) {
-	return d.run(commandList(
+func (d *Driver) displayAndCapture(ctx context.Context, target, format string) (string, error) {
+	return d.runContext(ctx, commandList(
 		[]string{"display-message", "-p", "-t", target, format},
 		[]string{"capture-pane", "-p", "-e", "-t", target},
 	)...)

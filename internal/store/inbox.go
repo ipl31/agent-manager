@@ -233,6 +233,14 @@ func (s *Store) ClaimMessage(id int64, at time.Time) (bool, error) {
 	return affected == 1, err
 }
 
+// ReleaseMessageClaim leaves a message queued when a draft blocked the paste.
+func (s *Store) ReleaseMessageClaim(id int64, at time.Time) error {
+	_, err := s.db.Exec(
+		`UPDATE session_inbox SET claimed_at = 0 WHERE id = ? AND claimed_at = ? AND delivered_at = 0 AND dropped_at = 0`,
+		id, encodeTime(at))
+	return err
+}
+
 // MarkSubmitted records a claimed message sent with Enter to a recipient
 // that reports its turns, which may still turn it away. It is stamped
 // delivered as well, at the time it was sent: that is how a manager from

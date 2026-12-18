@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/YoanWai/agent-manager/internal/sessioncmd"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/tmux"
 	"github.com/YoanWai/agent-manager/internal/ui/composer"
@@ -289,16 +290,13 @@ func (m *Model) returnQuickSendImages(request uiquicksend.SendRequest) tea.Cmd {
 
 // quickServices is the effect services as a quick send reaches them.
 func (s effectServices) quickServices() uiquicksend.Services {
-	exists, sendText := s.quickSessionExists, s.quickSendText
-	if exists == nil {
-		exists = func(driver *tmux.Driver, id string) (bool, error) { return driver.SessionExists(id) }
-	}
-	if sendText == nil {
-		sendText = func(driver *tmux.Driver, id, text string) (tmux.SendResult, error) {
-			return driver.SendTextResult(id, text)
+	sendText := func(driver *tmux.Driver, session store.Session, text string) (tmux.SendResult, error) {
+		if s.quickSendText != nil {
+			return s.quickSendText(driver, session.ID, text)
 		}
+		return sessioncmd.SubmitPrompt(s.engine, driver, session.Tool, session.ID, text)
 	}
-	return uiquicksend.Services{Store: s.store, Config: s.cfg, Driver: s.driver, SessionExists: exists, SendText: sendText}
+	return uiquicksend.Services{Store: s.store, Config: s.cfg, Driver: s.driver, SessionExists: s.quickSessionExists, SendText: sendText}
 }
 
 // quickRoot is the root as the bar's surface reaches it: the key the bar

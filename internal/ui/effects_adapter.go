@@ -25,10 +25,15 @@ type effectState struct {
 }
 
 func (m *Model) laneFor(request uieffects.Request) *uieffects.Lane {
-	switch request.(type) {
+	switch value := request.(type) {
+	case uiquicksend.SendRequest:
+		return m.effects.Pane(uieffects.PaneKey{ID: value.Session.ID})
 	case focusruntime.InputRequest:
 		return &m.effects.Input
 	case uilink.Call:
+		if value.Op == uilink.Type {
+			return m.effects.Pane(uieffects.PaneKey{Host: value.Host, ID: value.Ref.ID})
+		}
 		return &m.effects.Remote
 	}
 	return &m.effects.Main
@@ -55,7 +60,7 @@ func (m *Model) enqueueEffect(request uieffects.Request, chain uint64, first boo
 	m.effects.Push(m.laneFor(request), request, chain, first, m.bindEffect(request))
 }
 
-func (m *Model) nextEffectCmd() tea.Cmd { return m.effects.Next(m.heldBy) }
+func (m *Model) nextEffectCmd() tea.Cmd { return m.effects.Next(m.effectsConflict) }
 
 // heldSessions names the panes a main-lane job kills or relaunches: the
 // sessions a lifecycle action targets, and a session ending after its turn
@@ -83,19 +88,33 @@ func (m *Model) heldSessions(request uieffects.Request) []string {
 	return nil
 }
 
-func inputTarget(job *uieffects.Job) (string, bool) {
-	if job == nil {
-		return "", false
-	}
-	request, ok := job.Request.(focusruntime.InputRequest)
-	return request.Value.Session.ID, ok
+func (m *Model) effectsConflict(a, b *uieffects.Job) bool {
+	return m.effectHolds(a.Request, b.Request) || m.effectHolds(b.Request, a.Request)
 }
 
-// heldBy reports whether the main-lane job kills or relaunches the pane the
-// input job writes to.
-func (m *Model) heldBy(main, input *uieffects.Job) bool {
-	id, ok := inputTarget(input)
-	return ok && slices.Contains(m.heldSessions(main.Request), id)
+func (m *Model) effectHolds(a, b uieffects.Request) bool {
+	switch value := b.(type) {
+	case focusruntime.InputRequest:
+		return slices.Contains(m.heldSessions(a), value.Value.Session.ID)
+	case uiquicksend.SendRequest:
+		id := value.Session.ID
+		switch other := a.(type) {
+		case focusruntime.InputRequest:
+			return other.Value.Session.ID == id
+		case uireviewsource.Change:
+			return other.Op == uireviewsource.Send && other.TargetID == id
+		case uiapply.ForkEffect:
+			return other.Source.ID == id
+		}
+		return slices.Contains(m.heldSessions(a), id)
+	case uilink.Call:
+		if value.Op == uilink.Type {
+			other, ok := a.(uilink.Call)
+			return ok && other.Host == value.Host && remotePendingAction[other.Op] != "" &&
+				slices.Contains(m.remoteAdmissionIDs(other), value.Ref.ID)
+		}
+	}
+	return false
 }
 
 func (m *Model) requestQuit() (tea.Model, tea.Cmd) {

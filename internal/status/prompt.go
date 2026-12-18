@@ -67,6 +67,18 @@ func ComposerHoldsDraft(engine *Engine, tool, styled string, caretY int) bool {
 	return false
 }
 
+// PasteWatch observes a single delivery and remembers whether its last
+// readable frame still held text.
+type PasteWatch struct {
+	Rules PromptRules
+	Held  bool
+}
+
+func (w *PasteWatch) Drafted(styled string, caretY int) bool {
+	w.Held = ComposerHoldsDraft(w.Rules.Engine, w.Rules.Tool, styled, caretY)
+	return w.Held
+}
+
 // composerPane is one captured pane, read for its composer.
 type composerPane struct {
 	engine *Engine

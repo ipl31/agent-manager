@@ -31,6 +31,18 @@ func (s *Store) ClaimPendingInput(id, expected string) (bool, error) {
 	return true, nil
 }
 
+// ReleasePendingInputClaim leaves the input queued when a draft blocked the paste.
+func (s *Store) ReleasePendingInputClaim(id, expected string) error {
+	encoded, inputs, claimed, err := s.pendingInputState(id)
+	if err != nil || !claimed || len(inputs) == 0 || inputs[0] != expected {
+		return err
+	}
+	_, err = s.db.Exec(
+		`UPDATE sessions SET pending_claimed = 0
+		 WHERE id = ? AND pending_inputs = ? AND pending_claimed = 1`, id, encoded)
+	return err
+}
+
 func (s *Store) ConsumeClaimedPendingInput(id, expected string) (bool, error) {
 	encoded, inputs, claimed, err := s.pendingInputState(id)
 	if err != nil {

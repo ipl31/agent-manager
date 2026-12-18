@@ -77,7 +77,10 @@ func (p *Runner) maybeSendPendingInput(sess store.Session, pane string, agentAli
 	ctx, cancel := context.WithTimeout(context.Background(), automaticDeliveryTimeout)
 	defer cancel()
 	paste := p.watchPaste(sess)
-	if _, err := p.tmux.SubmitTextContext(ctx, sess.ID, input, paste.drafted); err != nil {
+	if _, err := p.tmux.SubmitTextContext(ctx, sess.ID, input, paste.Drafted); err != nil {
+		if errors.Is(err, tmux.ErrComposerOccupied) {
+			return false, p.store.ReleasePendingInputClaim(sess.ID, input)
+		}
 		err = fmt.Errorf("send pending input to %s: %w", sess.Name, err)
 		if errors.Is(err, tmux.ErrUnsubmitted) {
 			_, consumeErr := p.store.ConsumeClaimedPendingInput(sess.ID, input)
@@ -189,7 +192,8 @@ func (p *Runner) maybeDeliverInbox(sess store.Session, pane, derived string, age
 	if err != nil {
 		return false, err
 	}
-	claimed, err := p.store.ClaimMessage(msg.ID, time.Now())
+	claimedAt := time.Now()
+	claimed, err := p.store.ClaimMessage(msg.ID, claimedAt)
 	if err != nil || !claimed {
 		return false, err
 	}
@@ -204,8 +208,11 @@ func (p *Runner) maybeDeliverInbox(sess store.Session, pane, derived string, age
 	envelope := inboxEnvelope(msg, p.mcpStyles[sess.Tool], p.senderIsShell(msg.SenderID))
 	paste := p.watchPaste(sess)
 	sentAt := time.Now()
-	if _, err := p.tmux.SubmitTextContext(ctx, sess.ID, envelope, paste.drafted); err != nil {
-		if paste.held {
+	if _, err := p.tmux.SubmitTextContext(ctx, sess.ID, envelope, paste.Drafted); err != nil {
+		if errors.Is(err, tmux.ErrComposerOccupied) {
+			return false, p.store.ReleaseMessageClaim(msg.ID, claimedAt)
+		}
+		if paste.Held {
 			return false, errors.Join(
 				fmt.Errorf("left a message to %s from %s unsent in its prompt: %w", sess.Name, msg.SenderName, err),
 				p.store.MarkUnsubmitted(msg.ID, time.Now()))
@@ -312,27 +319,8 @@ func (p *Runner) promptCarriesTypedText(sess store.Session) (bool, error) {
 	return status.ComposerHoldsDraft(p.engine, sess.Tool, pane, caretY), nil
 }
 
-// pasteWatch follows one paste through a session's composer, for a send
-// that has to see it land and then leave.
-type pasteWatch struct {
-	runner *Runner
-	sess   store.Session
-	// held is whether the last read still found the paste.
-	held bool
-}
-
-func (p *Runner) watchPaste(sess store.Session) *pasteWatch {
-	return &pasteWatch{runner: p, sess: sess}
-}
-
-// drafted reads the composer afresh on every call.
-func (w *pasteWatch) drafted() (bool, error) {
-	held, err := w.runner.promptCarriesTypedText(w.sess)
-	if err != nil {
-		return false, err
-	}
-	w.held = held
-	return held, nil
+func (p *Runner) watchPaste(sess store.Session) *status.PasteWatch {
+	return &status.PasteWatch{Rules: status.PromptRules{Engine: p.engine, Tool: sess.Tool}}
 }
 
 // inboxEnvelope wraps the body so the receiving agent knows the text came

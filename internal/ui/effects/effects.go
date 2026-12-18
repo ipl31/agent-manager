@@ -5,6 +5,7 @@
 package effects
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"sync"
@@ -138,21 +139,52 @@ func Command(id uint64, lifetime *Lifetime, work func() (Result, error)) tea.Cmd
 	}
 }
 
-// Queue runs effects on three FIFO lanes. Input forwarded to a pane has its
-// own lane so a keystroke never waits behind a spawn, fork or poll-locked
-// reflow, and calls to SSH connections have the third, so a slow host holds
-// up only its own kind of work.
+// Queue runs general work, focus input and remote calls on separate lanes,
+// with one additional FIFO lane per quick-send destination.
 type Queue struct {
 	NextID, NextChain   uint64
 	Main, Input, Remote Lane
+	panes               map[PaneKey]*Lane
 	Lifetime            *Lifetime
 	// Quitting refuses new work while the accepted work drains.
 	Quitting  bool
 	Abandoned []string
 }
 
+type PaneKey struct{ Host, ID string }
+
+func (q *Queue) Pane(key PaneKey) *Lane {
+	lane := q.panes[key]
+	if lane == nil {
+		if q.panes == nil {
+			q.panes = make(map[PaneKey]*Lane)
+		}
+		lane = &Lane{}
+		q.panes[key] = lane
+	}
+	return lane
+}
+
 // Lanes is every lane, in the order a quit drain waits on them.
-func (q *Queue) Lanes() []*Lane { return []*Lane{&q.Main, &q.Input, &q.Remote} }
+func (q *Queue) Lanes() []*Lane {
+	lanes := []*Lane{&q.Main, &q.Input, &q.Remote}
+	for _, lane := range q.panes {
+		lanes = append(lanes, lane)
+	}
+	slices.SortFunc(lanes[3:], func(a, b *Lane) int {
+		first := func(lane *Lane) uint64 {
+			if lane.Active != nil {
+				return lane.Active.ID
+			}
+			if len(lane.Pending) > 0 {
+				return lane.Pending[0].ID
+			}
+			return 0
+		}
+		return cmp.Compare(first(a), first(b))
+	})
+	return lanes
+}
 
 // Push queues work on lane, at the front when first is set: a follow-up
 // runs before what was queued after the job that asked for it.
@@ -169,49 +201,79 @@ func (q *Queue) Push(lane *Lane, request Request, chain uint64, first bool, work
 	}
 }
 
-// Next starts what each idle lane may run. An input reads its session and
-// then writes to it, so an input and a main-lane job that kills or
-// relaunches the same pane never overlap: conflict reports that pair, and
-// input to any other pane goes ahead. Once a quit has drained every lane,
-// Next quits.
-func (q *Queue) Next(conflict func(main, input *Job) bool) tea.Cmd {
+// Next starts each idle lane unless a conflicting job is running or was
+// accepted earlier. Focus input can skip a blocked pane; the other lanes
+// keep their own FIFO order.
+func (q *Queue) Next(conflict func(a, b *Job) bool) tea.Cmd {
 	var commands []tea.Cmd
-	main, input, remote := &q.Main, &q.Input, &q.Remote
-	if main.Active == nil && len(main.Pending) > 0 && (input.Active == nil || !conflict(main.Pending[0], input.Active)) {
-		main.Active, main.Pending = main.Pending[0], main.Pending[1:]
-		commands = append(commands, main.Active.Command)
-	}
-	if remote.Active == nil && len(remote.Pending) > 0 {
-		remote.Active, remote.Pending = remote.Pending[0], remote.Pending[1:]
-		commands = append(commands, remote.Active.Command)
-	}
-	if input.Active == nil {
-		for i, job := range input.Pending {
-			if main.Active != nil && conflict(main.Active, job) {
-				continue
+	lanes := q.Lanes()
+	for _, lane := range lanes {
+		if lane.Active != nil {
+			continue
+		}
+		for i, job := range lane.Pending {
+			if blocked(lanes, lane, job, conflict) {
+				if lane == &q.Input {
+					continue
+				}
+				break
 			}
-			input.Active = job
-			input.Pending = slices.Delete(input.Pending, i, i+1)
+			lane.Active = job
+			lane.Pending = slices.Delete(lane.Pending, i, i+1)
 			commands = append(commands, job.Command)
 			break
 		}
 	}
-	if main.Active == nil && input.Active == nil && remote.Active == nil && q.Quitting {
-		return tea.Quit
+	if q.Quitting {
+		if _, busy := q.FirstUnfinished(); !busy {
+			return tea.Quit
+		}
 	}
 	return tea.Batch(commands...)
+}
+
+func blocked(lanes []*Lane, own *Lane, job *Job, conflict func(a, b *Job) bool) bool {
+	for _, lane := range lanes {
+		if lane == own {
+			continue
+		}
+		if lane.Active != nil && conflict(job, lane.Active) {
+			return true
+		}
+		for _, pending := range lane.Pending {
+			if pending.ID < job.ID && conflict(job, pending) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Finish takes the job a completion names off its lane; nil when no lane
 // is running it.
 func (q *Queue) Finish(id uint64) *Job {
-	var job *Job
-	for _, lane := range q.Lanes() {
-		if lane.Active != nil && lane.Active.ID == id {
-			job, lane.Active = lane.Active, nil
+	finish := func(lane *Lane) *Job {
+		job := lane.Active
+		if job == nil || job.ID != id {
+			return nil
+		}
+		lane.Active = nil
+		return job
+	}
+	for _, lane := range []*Lane{&q.Main, &q.Input, &q.Remote} {
+		if job := finish(lane); job != nil {
+			return job
 		}
 	}
-	return job
+	for key, lane := range q.panes {
+		if job := finish(lane); job != nil {
+			if len(lane.Pending) == 0 {
+				delete(q.panes, key)
+			}
+			return job
+		}
+	}
+	return nil
 }
 
 // FirstUnfinished is the job a quit drain waits on first: the running

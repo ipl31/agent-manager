@@ -20,6 +20,9 @@ func (c *Composer) Accept(submission spawn.Submission) {
 	c.Attachments = nil
 }
 
+// InvalidateSubmission keeps a refusal from restoring a draft to a new target.
+func (c *Composer) InvalidateSubmission() { c.submitted++ }
+
 func (c *Composer) Untouched(id uint64) bool {
 	return c.submitted == id && c.Input.Value() == "" && len(c.Saved) == 0 && len(c.Attachments) == 0
 }

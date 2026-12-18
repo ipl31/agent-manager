@@ -8,7 +8,9 @@ import (
 
 	"github.com/YoanWai/agent-manager/internal/tmux"
 	"github.com/YoanWai/agent-manager/internal/ui/composer"
+	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
 	uiquicksend "github.com/YoanWai/agent-manager/internal/ui/quick/send"
+	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
 	uilaunch "github.com/YoanWai/agent-manager/internal/ui/spawn/launch"
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -51,9 +53,7 @@ func TestQuickAltEnterSendsAndKeepsTheText(t *testing.T) {
 			t.Fatalf("alt+enter cleared the bar, got %q", got)
 		}
 	}
-	for m.effects.Main.Active != nil {
-		m.applyTestMsg(t, m.effects.Main.Active.Command())
-	}
+	m.drainEffects(t)
 	if len(delivered) != 2 || delivered[0] != "run the tests" || delivered[1] != "run the tests" {
 		t.Fatalf("delivered %q, want the prompt twice", delivered)
 	}
@@ -142,16 +142,14 @@ func TestQuickEnterAcceptsBurstOnSameBar(t *testing.T) {
 			t.Fatalf("Enter %d was refused, got %q", index+1, m.errBar.text)
 		}
 	}
-	if got := len(m.effects.Main.Pending); got != 4 {
+	if got := len(m.effects.Pane(uieffects.PaneKey{ID: m.sessionRows()[0].ID}).Pending); got != 4 {
 		t.Fatalf("queued %d later prompts, want 4", got)
 	}
 	m.applyTestMsg(t, first())
 	if m.quick() == nil {
 		t.Fatal("first completion closed the bar after later submissions")
 	}
-	for m.effects.Main.Active != nil {
-		m.applyTestMsg(t, m.effects.Main.Active.Command())
-	}
+	m.drainEffects(t)
 	for index := range 5 {
 		want := fmt.Sprintf("burst%d", index+1)
 		if len(delivered) != 5 || delivered[index] != want {
@@ -218,11 +216,32 @@ func TestQuickSpawnThenSessionSendKeepsPromptsSeparate(t *testing.T) {
 	m.selectSessionRow(t, "target")
 	m.handleQuickKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("answer task")})
 	m.handleQuickKey(tea.KeyMsg{Type: tea.KeyEnter})
-	if len(m.effects.Main.Pending) != 1 {
-		t.Fatalf("queued jobs = %d, want the session send", len(m.effects.Main.Pending))
+	lane := m.effects.Pane(uieffects.PaneKey{ID: m.sessionRows()[0].ID})
+	if lane.Active == nil {
+		t.Fatal("session send waited for the unrelated spawn")
 	}
-	sendRequest := m.effects.Main.Pending[0].Request.(uiquicksend.SendRequest)
+	sendRequest := lane.Active.Request.(uiquicksend.SendRequest)
 	if sendRequest.Session.Name != "target" || sendRequest.Text != "answer task" {
 		t.Fatalf("session received another target's prompt, name=%q text=%q", sendRequest.Session.Name, sendRequest.Text)
+	}
+}
+
+func TestQuickRefusalDoesNotRestorePromptToANewTarget(t *testing.T) {
+	t.Parallel()
+	m := buildModel(t)
+	createSession(t, m, "first", t.TempDir(), "")
+	createSession(t, m, "second", t.TempDir(), "")
+	m.selectSessionRow(t, "first")
+	m.openQuickMode()
+	m.quick().Input.SetValue("for the first pane")
+	_, cmd := m.submitQuick()
+	if cmd == nil {
+		t.Fatal("first submission was not accepted")
+	}
+	m.selectSessionRow(t, "second")
+	m.applyRailDecision(uirail.Decision{SelectionEffect: uirail.SelectionEffectPreview})
+	m.applyTestMsg(t, cmd())
+	if got := m.quick().Input.Value(); got != "" {
+		t.Fatalf("refusal restored the old target's prompt: %q", got)
 	}
 }

@@ -62,7 +62,7 @@ type Services struct {
 	Config        config.Config
 	Driver        *tmux.Driver
 	SessionExists func(*tmux.Driver, string) (bool, error)
-	SendText      func(*tmux.Driver, string, string) (tmux.SendResult, error)
+	SendText      func(*tmux.Driver, store.Session, string) (tmux.SendResult, error)
 }
 
 // RunSend checks the pane is still the one Enter accepted, then types the
@@ -86,7 +86,10 @@ func RunSend(services Services, request SendRequest) (SendResult, error) {
 	if !exists {
 		return result, deadSessionError(services.Store, current)
 	}
-	sent, sendErr := services.SendText(services.Driver, current.ID, request.Text)
+	sent, sendErr := services.SendText(services.Driver, current, request.Text)
+	if sendErr == nil && sent.Phase != tmux.SendPhaseSubmitted {
+		sendErr = errors.New("prompt submission was not confirmed")
+	}
 	if sendErr != nil {
 		result.SendErr = sendErr
 		if sent.PasteMayHaveStarted() {
@@ -117,7 +120,7 @@ type Root interface {
 }
 
 // Apply applies a finished send: a refused one gives its prompt back, a
-// delivered one settles the bar it came from and marks the row.
+// delivered one marks the row.
 func Apply(root Root, request SendRequest, result SendResult, err error) tea.Cmd {
 	if err != nil || result.Outcome == SendRefused {
 		cleanup := root.ReturnRefused(request)
@@ -132,6 +135,10 @@ func Apply(root Root, request SendRequest, result SendResult, err error) tea.Cmd
 	// Once paste may have started, the pane may still need image paths from
 	// the accepted text. They remain owned by that delivery, never by a retry.
 	if result.Outcome == SendUncertain {
+		if errors.Is(result.SendErr, tmux.ErrUnsubmitted) {
+			root.ReportErr(fmt.Sprintf("prompt is still unsent in %s; send or clear it in the pane", request.Session.Name))
+			return nil
+		}
 		root.ReportErr(fmt.Sprintf("prompt may have reached %s and was not sent again: %v", request.Session.Name, result.SendErr))
 		return nil
 	}

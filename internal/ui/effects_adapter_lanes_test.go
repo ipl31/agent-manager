@@ -11,6 +11,7 @@ import (
 	uidialogs "github.com/YoanWai/agent-manager/internal/ui/dialogs"
 	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
 	focusruntime "github.com/YoanWai/agent-manager/internal/ui/focus/runtime"
+	uiquicksend "github.com/YoanWai/agent-manager/internal/ui/quick/send"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
 	uilifecycle "github.com/YoanWai/agent-manager/internal/ui/session/lifecycle"
 	tea "github.com/charmbracelet/bubbletea"
@@ -157,4 +158,53 @@ func TestQuitNamesTheWorkItWaitsFor(t *testing.T) {
 	if idle.errBar.text != "" {
 		t.Fatalf("a quit with nothing pending reported %q", idle.errBar.text)
 	}
+}
+
+func TestQuickSendsKeepAcceptanceOrderAcrossAPendingRestart(t *testing.T) {
+	t.Parallel()
+	m := buildModel(t)
+	m.queueRail([]uirail.Mutation{{Kind: uirail.SaveCollapsed, Collapsed: []string{"slow"}}}, 0, false)
+	m.nextEffectCmd()
+	sess := store.Session{ID: "s"}
+	m.enqueueEffect(uiquicksend.SendRequest{Session: sess, Text: "first"}, 0, false)
+	m.enqueueEffect(uiquicksend.SendRequest{Session: sess, Text: "second"}, 0, false)
+	m.queueLifecycle(uilifecycle.Target{Action: uilifecycle.Action(uidialogs.ConfirmRestart), Sessions: []store.Session{sess}}, false, "")
+	m.enqueueEffect(uiquicksend.SendRequest{Session: sess, Text: "after restart"}, 0, false)
+	m.enqueueEffect(uiquicksend.SendRequest{Session: store.Session{ID: "other"}, Text: "independent"}, 0, false)
+	m.nextEffectCmd()
+
+	lane := m.effects.Pane(uieffects.PaneKey{ID: sess.ID})
+	other := m.effects.Pane(uieffects.PaneKey{ID: "other"})
+	if other.Active == nil {
+		t.Fatal("unrelated pane waited for the first pane or main lane")
+	}
+	complete := func(job *uieffects.Job, result any) {
+		t.Helper()
+		m.handleEffectCompleted(uieffects.Completed{ID: job.ID, Result: result})
+	}
+	complete(m.effects.Main.Active, nil)
+	for _, want := range []string{"first", "second"} {
+		if lane.Active == nil || lane.Active.Request.(uiquicksend.SendRequest).Text != want {
+			t.Fatalf("pane active = %#v, want %q", lane.Active, want)
+		}
+		if m.effects.Main.Active != nil {
+			t.Fatal("restart passed an earlier send")
+		}
+		complete(lane.Active, uiquicksend.SendResult{})
+	}
+	if m.effects.Main.Active == nil || lane.Active != nil {
+		t.Fatal("a later prompt passed the queued restart")
+	}
+	complete(m.effects.Main.Active, uilifecycle.Result{})
+	if lane.Active == nil || lane.Active.Request.(uiquicksend.SendRequest).Text != "after restart" {
+		t.Fatalf("pane active = %#v after restart", lane.Active)
+	}
+}
+
+func inputTarget(job *uieffects.Job) (string, bool) {
+	if job == nil {
+		return "", false
+	}
+	request, ok := job.Request.(focusruntime.InputRequest)
+	return request.Value.Session.ID, ok
 }

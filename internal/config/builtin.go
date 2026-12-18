@@ -89,7 +89,7 @@ user_echo = "^❯ "
 # the composer's placeholder while messages sit queued, and the example a
 # new session opens on; without it the wording reads back as a typed draft
 # where no faint pen marks it, as under NO_COLOR
-input_placeholder = "^(?:Press up to (?:edit queued messages|select a queued message)|Try \"[^\"]+\"$)"
+input_placeholder = "^(?:Press up to (?:edit queued messages|select a queued message)|Try \"[^\"]+\"$|Resend your message to try again$)"
 rules = [
   # selection dialogs (trust prompt, permission asks, questions) block on the user;
   # a live dialog indents at most one column, while a message quoting one sits

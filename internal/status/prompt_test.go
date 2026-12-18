@@ -178,6 +178,7 @@ func TestComposerTellsADraftFromTheHint(t *testing.T) {
 	}{
 		{"claude faint hint", "claude", []string{"\x1b[38;5;244m" + rule, "\x1b[39m❯\u00a0" + faint + `Try "fix lint errors"` + reset}, 1, false},
 		{"claude faint suggestion in other words", "claude", []string{rule, "❯\u00a0" + faint + "run the tests again" + reset}, 1, false},
+		{"claude retry hint after an API error", "claude", []string{rule, "❯\u00a0" + inverse + "R" + reset + "esend your message to try again"}, 1, false},
 		{"claude draft", "claude", []string{"\x1b[38;5;244m" + rule, "\x1b[39m❯\u00a0fix the login bug"}, 1, true},
 		{"claude collapsed paste", "claude", []string{rule, "\x1b[39m❯\u00a0[Pasted text #1 +6 lines]"}, 1, true},
 		{"claude faint pen carried from the row above", "claude", []string{faint + rule, "❯\u00a0" + `Try "fix lint errors"` + reset}, 1, false},

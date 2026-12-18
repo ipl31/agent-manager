@@ -76,12 +76,14 @@ func enterGateContext(ctx context.Context, socket string, exclusive bool) (relea
 	if exclusive {
 		weight = attachGateSlots
 	}
-	if err := attachGate.Acquire(ctx, weight); err != nil {
-		return nil, err
-	}
+	// Wait for the server before taking the process-wide gate so an attach
+	// waiting on another process does not hold up unrelated sockets here.
 	unlockServer, err := lockServerContext(ctx, socket, exclusive)
 	if err != nil {
-		attachGate.Release(weight)
+		return nil, err
+	}
+	if err := attachGate.Acquire(ctx, weight); err != nil {
+		unlockServer()
 		return nil, err
 	}
 	return func() {

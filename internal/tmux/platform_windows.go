@@ -207,12 +207,12 @@ func listArgs(args []string) []string {
 // displayAndCapture runs the two commands apart. psmux reads a line of a
 // list's reply that starts with ERROR as a failed command, so a pane showing
 // one would fail the capture and lose the line.
-func (d *Driver) displayAndCapture(target, format string) (string, error) {
-	expanded, err := d.run("display-message", "-p", "-t", target, format)
+func (d *Driver) displayAndCapture(ctx context.Context, target, format string) (string, error) {
+	expanded, err := d.runContext(ctx, "display-message", "-p", "-t", target, format)
 	if err != nil {
 		return "", err
 	}
-	pane, err := d.run("capture-pane", "-p", "-e", "-t", target)
+	pane, err := d.runContext(ctx, "capture-pane", "-p", "-e", "-t", target)
 	return expanded + pane, err
 }
 

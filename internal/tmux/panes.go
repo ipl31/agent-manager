@@ -82,7 +82,13 @@ func (d *Driver) Display(id, format string) (string, error) {
 // DisplayAndCapture expands format against the agent's pane and captures
 // it, as one frame where the multiplexer can run both in one go.
 func (d *Driver) DisplayAndCapture(id, format string) (expanded, pane string, err error) {
-	out, err := d.displayAndCapture(PaneTarget(id), format)
+	ctx, cancel := context.WithTimeout(context.Background(), CommandTimeout)
+	defer cancel()
+	return d.displayAndCaptureContext(ctx, id, format)
+}
+
+func (d *Driver) displayAndCaptureContext(ctx context.Context, id, format string) (expanded, pane string, err error) {
+	out, err := d.displayAndCapture(ctx, PaneTarget(id), format)
 	expanded, pane, _ = strings.Cut(out, "\n")
 	return expanded, pane, err
 }
@@ -108,7 +114,13 @@ func (d *Driver) Cursor(id string) (int, int, error) {
 // can read both in one go. Read apart, a redraw between the two puts the
 // caret of one frame on the rows of another.
 func (d *Driver) CaretFrame(id string) (pane string, x, y int, err error) {
-	expanded, pane, err := d.DisplayAndCapture(id, cursorFormat)
+	ctx, cancel := context.WithTimeout(context.Background(), CommandTimeout)
+	defer cancel()
+	return d.caretFrameContext(ctx, id)
+}
+
+func (d *Driver) caretFrameContext(ctx context.Context, id string) (pane string, x, y int, err error) {
+	expanded, pane, err := d.displayAndCaptureContext(ctx, id, cursorFormat)
 	if err != nil {
 		return "", 0, 0, err
 	}

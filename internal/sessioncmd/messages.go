@@ -1,6 +1,7 @@
 package sessioncmd
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/launch"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
+	"github.com/YoanWai/agent-manager/internal/tmux"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -133,17 +135,32 @@ func (s *Sessions) Type(sessionID, targetID, prompt string) (Session, error) {
 	if !runtime.driver.Exists(target.ID) {
 		return Session{}, fmt.Errorf("session %s is not running; revive it with %s first", target.ID, runtime.words.Revive)
 	}
-	sent, err := runtime.driver.SendTextResult(target.ID, prompt)
+	engine, err := status.NewEngine(runtime.cfg)
 	if err != nil {
+		return Session{}, err
+	}
+	sent, err := SubmitPrompt(engine, runtime.driver, target.Tool, target.ID, prompt)
+	if err != nil {
+		if errors.Is(err, tmux.ErrUnsubmitted) {
+			return Session{}, &MayHaveReachedError{fmt.Errorf("prompt is still unsent in %s; send or clear it in the pane: %w", target.Name, err)}
+		}
 		if sent.PasteMayHaveStarted() {
 			return Session{}, &MayHaveReachedError{fmt.Errorf("prompt may have reached %s and was not sent again: %w", target.Name, err)}
 		}
 		return Session{}, fmt.Errorf("prompt was not sent to %s: %w", target.Name, err)
 	}
 	if err := runtime.store.RecordQuickSendForLaunch(target, prompt); err != nil {
-		return Session{}, fmt.Errorf("prompt sent, but recording it for the row failed: %w", err)
+		return Session{}, &MayHaveReachedError{fmt.Errorf("prompt sent, but recording it for the row failed: %w", err)}
 	}
 	return runtime.sessionInfo(target, true, false), nil
+}
+
+// SubmitPrompt is the shared local and SSH quick-send transport.
+func SubmitPrompt(engine *status.Engine, driver *tmux.Driver, tool, id, text string) (tmux.SendResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), tmux.CommandTimeout)
+	defer cancel()
+	watch := status.PasteWatch{Rules: status.PromptRules{Engine: engine, Tool: tool}}
+	return driver.SubmitTextContext(ctx, id, text, watch.Drafted)
 }
 
 // ExitMayHaveReached is the CLI's exit status for a prompt whose paste had

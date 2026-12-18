@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/keybind/keybindtest"
+	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
 	uirelease "github.com/YoanWai/agent-manager/internal/ui/notices/release"
 	uilifecycle "github.com/YoanWai/agent-manager/internal/ui/session/lifecycle"
 
@@ -27,7 +28,6 @@ import (
 	"github.com/YoanWai/agent-manager/internal/testfixture"
 	"github.com/YoanWai/agent-manager/internal/tmux"
 	uidialogs "github.com/YoanWai/agent-manager/internal/ui/dialogs"
-	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
 	uifocus "github.com/YoanWai/agent-manager/internal/ui/focus"
 	uigeometry "github.com/YoanWai/agent-manager/internal/ui/geometry"
 	uilaunch "github.com/YoanWai/agent-manager/internal/ui/spawn/launch"
@@ -321,12 +321,12 @@ func (m *Model) drainEffects(t *testing.T) {
 	t.Helper()
 	for count := 0; count < 100; count++ {
 		m.nextEffectCmd()
-		job := m.effects.Input.Active
-		if job == nil {
-			job = m.effects.Main.Active
-		}
-		if job == nil {
-			job = m.effects.Remote.Active
+		var job *uieffects.Job
+		for _, lane := range m.effects.Lanes() {
+			if lane.Active != nil {
+				job = lane.Active
+				break
+			}
 		}
 		if job == nil {
 			return

@@ -408,7 +408,10 @@ func (m *Model) applyRailDecision(decision uirail.Decision) (tea.Model, tea.Cmd)
 		// slides the cursor does not re-aim the quick bar.
 		if q := m.quick(); q != nil {
 			aim, _ := m.rail.Selected()
-			q.Aim = quickAim(aim)
+			if next := quickAim(aim); q.Aim != next {
+				q.Aim = next
+				q.InvalidateSubmission()
+			}
 		}
 		m.workspace.preview = ""
 		m.workspace.proc = sysstat.ProcStat{}

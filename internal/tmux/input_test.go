@@ -38,54 +38,32 @@ func TestSendText(t *testing.T) {
 	}
 }
 
-// A composer that cannot be read after the Enter proves nothing about the
-// submit, so the failed read is the result rather than an empty composer.
-func TestSubmitTextReturnsAComposerItCouldNotRead(t *testing.T) {
-	driver := requireTmux(t)
-	id := "unread" + strings.ReplaceAll(time.Now().Format("150405.000000"), ".", "")
-	if err := driver.Create(id, "/tmp", "cat", nil, 0, 0); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	t.Cleanup(func() { driver.Kill(id) })
-
-	unreadable := errors.New("composer unreadable")
-	_, err := driver.SubmitTextContext(context.Background(), id, "hello world", func() (bool, error) { return false, unreadable })
-	if !errors.Is(err, unreadable) {
-		t.Fatalf("SubmitTextContext = %v, want the failed composer read", err)
-	}
-}
-
-// A pane that cannot be captured after the Enter could be redrawing, so the
-// wait stops on the error rather than timing it out as a still pane and
-// pressing Enter again.
+// A failed capture after Enter cannot confirm submission or justify retrying it.
 func TestSubmitTextReturnsAPaneItCouldNotCapture(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
 	driver := requireTmux(t)
 	id := "uncaptured" + strings.ReplaceAll(time.Now().Format("150405.000000"), ".", "")
-	if err := driver.Create(id, "/tmp", "cat", nil, 0, 0); err != nil {
+	if err := driver.Create(id, paneDir(), "cat", nil, 0, 0); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	t.Cleanup(func() { driver.Kill(id) })
 
-	calls, afterKill := 0, 0
-	_, err := driver.SubmitTextContext(context.Background(), id, "hello world", func() (bool, error) {
+	calls := 0
+	result, err := driver.SubmitTextContext(context.Background(), id, "hello world", func(string, int) bool {
 		calls++
-		switch {
-		case calls == 2:
-			// The first read after the Enter: the pane goes away under it.
+		if calls == 2 {
+			// The paste is visible; remove the pane on the first post-Enter read.
+			return true
+		}
+		if calls == 3 {
 			if err := driver.Kill(id); err != nil {
 				t.Errorf("Kill: %v", err)
 			}
-			afterKill++
-		case calls > 2:
-			afterKill++
 		}
-		return true, nil
+		return false
 	})
-	if err == nil || errors.Is(err, ErrUnsubmitted) {
-		t.Fatalf("SubmitTextContext = %v, want the failed capture", err)
-	}
-	if afterKill != 1 {
-		t.Fatalf("the composer was read %d times after the pane went away, want the wait to stop at the first failed capture", afterKill)
+	if err == nil || errors.Is(err, ErrUnsubmitted) || result.Phase != SendPhaseSubmitStarted || calls != 3 {
+		t.Fatalf("capture failure: phase %v, reads %d, err %v", result.Phase, calls, err)
 	}
 }
 
@@ -200,23 +178,23 @@ func TestSendTextWaitsOutTheWindowWhenTheBaselineCaptureFails(t *testing.T) {
 func TestSubmitTextLeavesAGapBetweenThePasteAndTheEnter(t *testing.T) {
 	testenv.SkipPOSIXShell(t)
 	stub := t.TempDir() + "/tmux"
-	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '0,0\\n'\n"), 0o700); err != nil {
 		t.Fatalf("stub: %v", err)
 	}
 	driver := &Driver{bin: stub, socket: testSocket}
 
 	var reads []time.Time
-	_, err := driver.SubmitTextContext(context.Background(), "x1", "hello world", func() (bool, error) {
+	_, err := driver.SubmitTextContext(context.Background(), "x1", "hello world", func(string, int) bool {
 		reads = append(reads, time.Now())
-		return len(reads) == 1, nil
+		return len(reads) == 2
 	})
 	if err != nil {
 		t.Fatalf("SubmitTextContext: %v", err)
 	}
-	if len(reads) < 2 {
+	if len(reads) < 3 {
 		t.Fatalf("the composer was read %d times, want once for the paste and once after the Enter", len(reads))
 	}
-	if gap := reads[1].Sub(reads[0]); gap < pasteSettle {
+	if gap := reads[2].Sub(reads[1]); gap < pasteSettle {
 		t.Fatalf("the Enter followed the drawn paste within %v, want at least %v", gap, pasteSettle)
 	}
 }
@@ -225,15 +203,15 @@ func TestSubmitTextLeavesAGapBetweenThePasteAndTheEnter(t *testing.T) {
 func TestSubmitTextTakesNoSingleEmptyReadForASubmit(t *testing.T) {
 	testenv.SkipPOSIXShell(t)
 	stub := t.TempDir() + "/tmux"
-	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '0,0\\n'\n"), 0o700); err != nil {
 		t.Fatalf("stub: %v", err)
 	}
 	driver := &Driver{bin: stub, socket: testSocket}
 
 	reads := 0
-	_, err := driver.SubmitTextContext(context.Background(), "x1", "hello world", func() (bool, error) {
+	_, err := driver.SubmitTextContext(context.Background(), "x1", "hello world", func(string, int) bool {
 		reads++
-		return reads != 2, nil
+		return reads != 1 && reads != 3
 	})
 	if !errors.Is(err, ErrUnsubmitted) {
 		t.Fatalf("SubmitTextContext = %v, want a composer that read empty once and then held the paste to stay unsubmitted", err)
