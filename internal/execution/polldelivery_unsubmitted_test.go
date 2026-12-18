@@ -2,6 +2,9 @@ package execution
 
 import (
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -214,4 +217,39 @@ func composerHoldsPaste(t *testing.T, m *harness, sessionID string) string {
 		return clean
 	}
 	return ""
+}
+
+func TestInboxRetiresAnUnconfirmedSubmitWithoutReplay(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	m := buildModel(t)
+	sess := spawnedSession(t, m, "ready-tool")
+	sender := senderSession(t, m)
+	id := sendFrom(t, m, sender, sess.ID, "verify uncertain delivery")
+	pane := settledPane(t, m, sess.ID, "❯")
+	real, err := exec.LookPath(tmux.Binary)
+	testenv.Must(t, err)
+	dir := t.TempDir()
+	entered := tmux.ShellQuote(filepath.Join(dir, "entered"))
+	script := "#!/bin/sh\ncase \"$*\" in\n" +
+		"*send-keys*' Enter') touch " + entered + ";;\n" +
+		"*cursor_x*capture-pane*) [ ! -f " + entered + " ] || exit 42;;\n" +
+		"esac\nexec " + tmux.ShellQuote(real) + " \"$@\"\n"
+	testenv.Must(t, os.WriteFile(filepath.Join(dir, tmux.Binary), []byte(script), 0o700))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	m.poller.tmux, err = tmux.NewWithSocket(testSocket)
+	testenv.Must(t, err)
+
+	if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); delivered || err == nil {
+		t.Fatalf("uncertain submit = %v, %v", delivered, err)
+	}
+	if state := messageStatus(t, m, sender, id); state.State != "unconfirmed" || state.DeliveredAt != "" {
+		t.Fatalf("uncertain submit reported as %+v", state)
+	}
+	m.poller.tmux = m.tmux
+	if queued, err := m.store.QueuedCount(sess.ID); queued != 0 || err != nil {
+		t.Fatalf("unconfirmed message stayed queued = %d, %v", queued, err)
+	}
+	if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); delivered || err != nil {
+		t.Fatalf("retry of unconfirmed submit = %v, %v", delivered, err)
+	}
 }

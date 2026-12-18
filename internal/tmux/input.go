@@ -2,6 +2,7 @@ package tmux
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -43,7 +44,8 @@ const (
 )
 
 type SendResult struct {
-	Phase SendPhase
+	Phase          SendPhase
+	PasteStillHeld bool
 }
 
 func (result SendResult) PasteMayHaveStarted() bool {
@@ -62,11 +64,14 @@ var ErrUnsubmitted = errors.New("the pasted text is still in the composer after 
 // paste from an earlier delivery that Enter did not submit.
 var ErrComposerOccupied = errors.New("the composer already holds text; send or clear it in the pane first")
 
+// ErrPaneDialog reports an editor that is showing a selection dialog.
+var ErrPaneDialog = errors.New("the pane is showing a dialog; answer it in the pane first")
+
 // ErrPasteUnobserved reports a paste whose receipt could not be confirmed.
 var ErrPasteUnobserved = errors.New("could not see the paste reach the composer")
 
-// ObserveComposer returns the input rows and whether they look like a draft.
-type ObserveComposer func(styled string, caretY int) (input string, drafted bool)
+// ObserveComposer reads the input rows, draft and dialog from one pane capture.
+type ObserveComposer func(styled string, caretY int) (input string, drafted, dialog bool)
 
 // SubmitTextContext observes receipt and submission when the caller can
 // read the composer. A collapsed paste may fill it without echoing its text.
@@ -196,11 +201,17 @@ func (d *Driver) pasteAndEnterContext(ctx context.Context, id, text string, obse
 			pane, err := d.capturePlainContext(ctx, target)
 			return composerFrame{pane: pane}, err
 		}
-		styled, _, caretY, err := d.caretFrameContext(ctx, id)
+		format, styled, err := d.displayAndCaptureContext(ctx, id, pasteFrameFormat)
 		if err != nil {
 			return composerFrame{}, err
 		}
-		input, drafted := observe(styled, caretY)
+		cursor, metadata, _ := strings.Cut(format, "|")
+		identity, stranded, _ := strings.Cut(metadata, "|")
+		_, caretY, err := parseCursor(id, cursor)
+		if err != nil {
+			return composerFrame{}, err
+		}
+		input, drafted, dialog := observe(styled, caretY)
 		pane := ansi.Strip(styled)
 		if input == "" {
 			// A plain terminal can echo a paste without drawing a marker.
@@ -209,14 +220,17 @@ func (d *Driver) pasteAndEnterContext(ctx context.Context, id, text string, obse
 				input = rows[caretY]
 			}
 		}
-		return composerFrame{pane: pane, input: input, drafted: drafted, caretY: caretY}, nil
+		return composerFrame{pane: pane, input: strings.TrimSpace(input), drafted: drafted, dialog: dialog, caretY: caretY, identity: identity, stranded: stranded}, nil
 	}
 
 	before, baseline := read()
 	if observe != nil && baseline != nil {
 		return SendResult{}, baseline
 	}
-	if before.drafted {
+	if before.dialog {
+		return SendResult{}, ErrPaneDialog
+	}
+	if before.drafted || before.stranded != "" && before.stranded == before.fingerprint() {
 		return SendResult{}, ErrComposerOccupied
 	}
 	if err := ctx.Err(); err != nil {
@@ -245,7 +259,19 @@ func (d *Driver) pasteAndEnterContext(ctx context.Context, id, text string, obse
 		return result, err
 	}
 	if observe != nil {
-		if err := d.confirmSubmit(ctx, target, read, echo, received); err != nil {
+		retained, err := d.confirmSubmit(ctx, target, read, echo, received)
+		if err != nil {
+			if retained.input != "" {
+				result.PasteStillHeld = true
+				// Save only a fingerprint in the session's runtime options.
+				// Another process typing there takes the same pane gate.
+				rememberCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+				defer cancel()
+				_, rememberErr := d.runInContext(rememberCtx, nil, id, "set-option", "-t", sessionName(id), strandedPasteOption, retained.fingerprint())
+				if rememberErr != nil {
+					err = fmt.Errorf("%w: remember retained paste: %v", err, rememberErr)
+				}
+			}
 			return result, err
 		}
 	}
@@ -253,68 +279,104 @@ func (d *Driver) pasteAndEnterContext(ctx context.Context, id, text string, obse
 	return result, nil
 }
 
+const strandedPasteOption = "@am_stranded_paste"
+const pasteFrameFormat = cursorFormat + "|#{pane_id}:#{pane_pid}|#{" + strandedPasteOption + "}"
+
 type composerFrame struct {
-	pane, input string
-	drafted     bool
-	caretY      int
+	pane, input        string
+	identity, stranded string
+	drafted, dialog    bool
+	caretY             int
+}
+
+func (f composerFrame) fingerprint() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(f.identity+"\x00"+strings.Join(strings.Fields(f.input), ""))))
 }
 
 type readComposer func() (composerFrame, error)
 
 var errSubmitUnconfirmed = errors.New("could not confirm that the paste left the composer")
 
-// confirmSubmit retries only while the paste is still visible in the composer.
-func (d *Driver) confirmSubmit(ctx context.Context, target string, read readComposer, echo pasteEcho, received composerFrame) error {
+// confirmSubmit retries only while capture still shows the same draft in
+// the same editor. A different UI can make Enter choose a menu option.
+func (d *Driver) confirmSubmit(ctx context.Context, target string, read readComposer, echo pasteEcho, received composerFrame) (composerFrame, error) {
 	for try := 1; ; try++ {
-		cleared, err := composerCleared(ctx, read, echo, received)
-		if err != nil || cleared {
-			return err
+		retained, err := composerCleared(ctx, read, echo, received)
+		if err != nil || retained.input == "" {
+			return retained, err
 		}
 		if try == submitTries {
-			return ErrUnsubmitted
+			return retained, ErrUnsubmitted
 		}
 		if _, err := d.runContext(ctx, "send-keys", "-t", target, "Enter"); err != nil {
-			return err
+			return retained, err
 		}
 	}
 }
 
-// A redraw restarts the wait while the tool takes Enter. Require two clear
-// reads because psmux can report the caret on a row still being painted.
-func composerCleared(ctx context.Context, read readComposer, echo pasteEcho, received composerFrame) (bool, error) {
+// Require two clear reads because psmux can report the caret on a row still
+// being painted. Nonblank changes may mean the first Enter opened another
+// surface, so they disqualify a retry even if the draft reappears later.
+func composerCleared(ctx context.Context, read readComposer, echo pasteEcho, received composerFrame) (composerFrame, error) {
 	now := time.Now()
 	deadline, last := now.Add(submitWait), now.Add(submitCap)
 	previous := received.pane
-	receivedInInput := received.drafted || echo.inInput(received.input)
-	emptied := false
+	receivedInInput := received.input != "" && (received.drafted || echo.inInput(received.input))
+	sameEditor, emptied := receivedInInput, false
+	var retained composerFrame
 	for {
 		frame, err := read()
 		if err != nil {
-			return false, err
+			if ctx.Err() != nil {
+				return retained, err
+			}
+			return composerFrame{}, err
 		}
-		held := frame.drafted || echo.inInput(frame.input)
-		// A transcript echo alone cannot prove that the composer emptied.
-		// A shell that consumed the paste line by line can already show
-		// an empty prompt. Enter must advance it past the echoed text.
-		clear := !held && (receivedInInput || !echo.onPane(frame.pane) || echo.advancedPrompt(received, frame))
+		if frame.dialog || frame.identity != received.identity {
+			return composerFrame{}, errSubmitUnconfirmed
+		}
+		samePaste := receivedInInput && frame.input == received.input
+		if frame.pane != previous {
+			if !samePaneText(frame.pane, previous) {
+				sameEditor = false
+			}
+			previous, deadline = frame.pane, time.Now().Add(submitWait)
+		}
+		retained = composerFrame{}
+		if samePaste && sameEditor {
+			retained = frame
+		}
+		// A different empty hint can contain some of the submitted words.
+		// Only the original input frame identifies the retained paste.
+		// For a line-oriented terminal, Enter can instead advance past
+		// the echo after the pane read the paste line by line.
+		clear := !frame.drafted && !samePaste &&
+			(receivedInInput || !echo.onPane(frame.pane) || echo.advancedPrompt(received, frame))
 		if clear && emptied {
-			return true, nil
+			return composerFrame{}, nil
 		}
 		emptied = clear
 		now = time.Now()
-		if frame.pane != previous {
-			previous, deadline = frame.pane, now.Add(submitWait)
-		}
 		if !clear && (now.After(deadline) || now.After(last)) {
-			if !held {
-				return false, errSubmitUnconfirmed
+			if retained.input == "" {
+				return composerFrame{}, errSubmitUnconfirmed
 			}
-			return false, nil
+			return retained, nil
 		}
 		if err := pause(ctx, echoPoll); err != nil {
-			return false, err
+			return retained, err
 		}
 	}
+}
+
+// Some editors take the first Enter as a trailing blank input row. Allow
+// blank rows to move without treating the resulting frame as a new surface.
+func samePaneText(a, b string) bool {
+	nonblank := func(pane string) []string {
+		rows := strings.Split(pane, "\n")
+		return slices.DeleteFunc(rows, func(row string) bool { return strings.TrimSpace(row) == "" })
+	}
+	return slices.Equal(nonblank(a), nonblank(b))
 }
 
 type pasteEcho struct {
@@ -387,6 +449,8 @@ func awaitPasteEcho(ctx context.Context, read readComposer, echo pasteEcho, obse
 	for {
 		frame, err := read()
 		switch {
+		case err == nil && frame.dialog:
+			return composerFrame{}, ErrPaneDialog
 		case err == nil && (frame.drafted || echo.inInput(frame.input) || echo.onPane(frame.pane)):
 			return frame, nil
 		case observed && err != nil && ctx.Err() == nil:

@@ -203,23 +203,21 @@ most five seconds (`effectStopWait`) for begun effects and reports the same way.
 
 **Automatic delivery is at most once.** The poller's inbox and pending-input
 delivery (`internal/execution/polldelivery.go`) claims a row with a
-compare-and-set before the paste and records it delivered, unsubmitted or
-dropped after. A paste last seen unsent in the composer is unsubmitted, is
-not pasted again, and holds the session's queue like any text in the
-composer. The gate reads the composer from one capture that carries the
-caret (`tmux.CaretFrame`), and `status.ComposerHoldsDraft` counts any text
-on the composer row wherever the caret sits, for every tool. The hint a
-tool draws into its empty composer is not text: it is told by a faint,
-italic or bright-black pen, or by the wording `input_placeholder` matches.
-Nothing is remembered between reads, so the hold outlives the manager, and
-`message_status` reports a message behind it as `held`.
+compare-and-set before the paste. A failed attempt before any paste releases
+the claim. A paste last seen unsent in the composer is unsubmitted and holds
+the session's queue like any other draft. If the manager loses confirmation
+after the paste starts, it retires the message as unconfirmed.
+The gate reads the bounded editor from a pane capture that carries its caret
+(`tmux.CaretFrame`). It reads empty hints by their styling or the tool's
+`input_placeholder` rule. The managed tmux session keeps a fingerprint of a
+retained paste so a later send can protect it across processes.
 A message to a session whose hooks report its prompts is recorded
 submitted once they report the submit, since a submit hook can still turn
 it away. It is settled as delivered once the hooks report an event inside
 a turn, and as unsubmitted if the session comes to rest without one. A claim left behind by a manager that died between
 the two is retired, never typed again: a message once its claim is older than
 `inboxClaimGrace`, a pending input on the next poll. Older and newer binaries
-can share a profile: an unsubmitted message is dropped as well, which is how
-an older binary reads it. A submitted message is stamped delivered as well,
+can share a profile. An unsubmitted or unconfirmed message also gets a drop
+stamp for older binaries. A submitted message is stamped delivered as well,
 at the time it was sent, so an older binary reads it as delivered and
 leaves it for a newer one to settle.

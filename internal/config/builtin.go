@@ -229,7 +229,7 @@ chrome_block = "^• (?:Queued(?: follow-|\\s*\\n\\s+(?:follow-up|inputs))|Messa
 message_start = "^• "
 # a command's output is drawn under this glyph, on its own indented row
 tool_result = "^\\s*└ "
-input_placeholder = "^Ask Codex to do anything"
+input_placeholder = "^Ask Codex to do anything$"
 # a submitted prompt echoes into the transcript on its own › line
 user_echo = "^› "
 limit_line = "(?m)You've hit your usage limit"
@@ -362,7 +362,7 @@ catalog_command = "gemini --acp"
 model_args = "-m {model}"
 default_status = "idle"
 # the composer line: "> " normally, "! " in shell mode, "* " in yolo mode
-activity_cutoff = "(?m)^\\s*[>!*] "
+activity_cutoff = "(?m)^\\s*[>!*](?:[ \t]|$)"
 # box borders, the composer's ▄/▀ background rows, the right-aligned
 # "? for shortcuts" hint (its ? must not read as a question) and the
 # approval-mode banner ("Shift+Tab to accept edits", "auto-accept edits
@@ -531,7 +531,10 @@ input_prefix = "^"
 # head check reads either as the input box's edge rather than a draft.
 activity_cutoff = "(?ms)\\A.*^(?:─+[ \\t]+[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏][ \\t]+[^\\n]*?[ \\t]+)?─{8,}[ \\t]*$"
 chrome_line = "^[ \\t]*─{8,}[ \\t]*$"
+# The settings picker replaces the editor with a search field.
+dialog_footer = "(?m)^\\s*Type to search · enter/space to change · escape/ctrl\\+c to cancel\\s*$"
 rules = [
+  { state = "waiting", pattern = "(?m)^\\s*Type to search · enter/space to change · escape/ctrl\\+c to cancel\\s*$" },
   { state = "idle", pattern = "(?ms)^[ \\t]*Resumed session[ \\t]*\\n[ \\t]*\\n─{8,}[ \\t]*\\n(?:[ \\t]*\\n)*─{8,}[ \\t]*(?:\\n[^\\n]*){2,5}[ \\t]*(?:\\n[ \\t]*)*\\z" },
   { state = "waiting", pattern = "(?ms)^[ \\t]*Project trust[ \\t]*\\n.*\\n─{8,}[ \\t]*(?:\\n[ \\t]*)*\\z" },
   { state = "errored", pattern = "(?ms)^[ \\t]*Error:[^\\n]*(?:\\n[ \\t]+[^ \\t\\n][^\\n]*){0,8}\\n[ \\t]*\\n─{8,}[ \\t]*\\n(?:[ \\t]*\\n)*─{8,}[ \\t]*(?:\\n[^\\n]*){2,5}[ \\t]*(?:\\n[ \\t]*)*\\z" },

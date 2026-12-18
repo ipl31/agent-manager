@@ -159,8 +159,8 @@ func (s *Sessions) Type(sessionID, targetID, prompt string) (Session, error) {
 func SubmitPrompt(engine *status.Engine, driver *tmux.Driver, tool, id, text string) (tmux.SendResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), tmux.CommandTimeout)
 	defer cancel()
-	watch := status.PasteWatch{Rules: status.PromptRules{Engine: engine, Tool: tool}}
-	return driver.SubmitTextContext(ctx, id, text, watch.Observe)
+	rules := status.PromptRules{Engine: engine, Tool: tool}
+	return driver.SubmitTextContext(ctx, id, text, rules.Observe)
 }
 
 // ExitMayHaveReached is the CLI's exit status for a prompt whose paste had
@@ -278,6 +278,9 @@ func (s *Sessions) MessageStatus(sessionID string, messageID int64) (MessageStat
 	case !msg.UnsubmittedAt.IsZero():
 		state.State = "unsubmitted"
 		state.Reason = "Agent Manager pasted it into the prompt and either last saw it still there unsent, or saw the session come to rest without reporting a turn on it, as when a hook there turns a prompt away. It never types a message twice, and an Enter pressed in that session may still send it, so read that session's screen before sending it again"
+	case !msg.UnconfirmedAt.IsZero():
+		state.State = "unconfirmed"
+		state.Reason = "The message may have reached the pane. Agent Manager could not confirm delivery and will not replay it. Read the pane before sending it again"
 	case !msg.DroppedAt.IsZero():
 		state.State = "dropped"
 		state.Reason = "Agent Manager could not type it into the pane, and never retries a message; send it again"
@@ -355,7 +358,7 @@ type MessageState struct {
 	MessageID   int64  `json:"message_id"`
 	SessionID   string `json:"session_id" jsonschema:"session the message was addressed to"`
 	Body        string `json:"body"`
-	State       string `json:"state" jsonschema:"queued (waiting for the agent to be at rest), held (nothing will type it in as things stand: the recipient is sitting on a dialog, has text in its prompt, is archived or not running, and reason says which), submitted (typed into its prompt and sent, with no turn on it reported yet, since a hook there can still turn it away), delivered (typed into its prompt), unsubmitted (pasted into its prompt and last seen still unsent there, or left with no turn reported on it, and not retried), dropped (it never reached the prompt and is not retried), or answered (it has since messaged back)"`
+	State       string `json:"state" jsonschema:"queued (waiting for the agent to be at rest), held (nothing will type it in as things stand: the recipient is sitting on a dialog, has text in its prompt, is archived or not running, and reason says which), submitted (typed into its prompt and sent, with no turn on it reported yet, since a hook there can still turn it away), delivered (typed into its prompt), unconfirmed (it may have reached the pane and is not retried), unsubmitted (pasted into its prompt and last seen still unsent there, or left with no turn reported on it, and not retried), dropped (it never reached the prompt and is not retried), or answered (it has since messaged back)"`
 	DeliveredAt string `json:"delivered_at,omitempty" jsonschema:"RFC3339 time the message reached the prompt"`
 	Reason      string `json:"reason,omitempty" jsonschema:"why the message is in that state, and what to do about it"`
 }

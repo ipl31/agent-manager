@@ -57,11 +57,36 @@ func observeComposer(engine *Engine, tool, styled string, caretY int) (string, b
 				return "", false
 			}
 			end := caretY + 1
+			repeated := engine.tools[tool].inputPrefix != nil
 			if parked {
 				end = y + 1
 				for engine.ParksItsCaret(tool) && end < len(rows) && !pane.boundary(end) && strings.TrimSpace(rows[end]) != "" {
 					drafted = drafted || pane.holdsDraft(end)
 					end++
+				}
+			}
+			// A visible lower border bounds the editor even when the caret
+			// is above the last line. Without it, later pane output may be
+			// transcript, so retain the caret or parked-caret bound.
+			if !parked {
+				for i := end; i < len(rows); i++ {
+					if strings.TrimSpace(rows[i]) == "" {
+						continue
+					}
+					if _, anotherPrompt := engine.InputPrefix(tool, rows[i]); anotherPrompt {
+						if !repeated {
+							break
+						}
+						if !pane.editorFooter(i) {
+							continue
+						}
+					}
+					if pane.editorFooter(i) || pane.lowerEditorBorder(i) {
+						for ; end < i; end++ {
+							drafted = drafted || pane.holdsDraft(end)
+						}
+						break
+					}
 				}
 			}
 			return strings.Join(rows[y:end], "\n"), drafted || pane.holdsDraft(y) ||
@@ -82,17 +107,13 @@ func observeComposer(engine *Engine, tool, styled string, caretY int) (string, b
 	return "", false
 }
 
-// PasteWatch observes a single delivery and remembers whether its last
-// readable frame still held text.
-type PasteWatch struct {
-	Rules PromptRules
-	Held  bool
-}
-
-func (w *PasteWatch) Observe(styled string, caretY int) (string, bool) {
-	text, held := observeComposer(w.Rules.Engine, w.Rules.Tool, styled, caretY)
-	w.Held = held
-	return text, held
+// Observe reads the input and whether a waiting dialog owns the screen.
+func (r PromptRules) Observe(styled string, caretY int) (string, bool, bool) {
+	text, drafted := observeComposer(r.Engine, r.Tool, styled, caretY)
+	plain := r.Engine.Plain(r.Tool, styled)
+	state, _ := r.Engine.RuleMatch(r.Tool, plain)
+	footer := r.Engine.tools[r.Tool].dialogFooter
+	return text, drafted, state == Waiting && footer != nil && footer.MatchString(plain)
 }
 
 // composerPane is one captured pane, read for its composer.
@@ -129,6 +150,34 @@ func (p *composerPane) boundary(y int) bool {
 	row := p.rows[y]
 	tr := p.engine.tools[p.tool]
 	return tr.inputRow(row) || (tr.chromeLine != nil && tr.chromeLine.MatchString(strings.TrimRight(row, " \t")))
+}
+
+// A chrome footer need not bound the editor. Match the structural part of
+// its border, which can carry text such as Grok's model name further along.
+func (p *composerPane) lowerEditorBorder(y int) bool {
+	row := strings.TrimSpace(p.rows[y])
+	tr := p.engine.tools[p.tool]
+	if tr.inputRow(row) {
+		return true
+	}
+	if tr.chromeLine == nil {
+		return false
+	}
+	rest := strings.TrimLeft(row, "╰─━▀▄█")
+	border := row[:len(row)-len(rest)]
+	return len([]rune(border)) >= 3 && tr.chromeLine.MatchString(border)
+}
+
+// In a gutter editor, the model footer can share the input marker. Its
+// blank gutter above and closing border below sit outside the draft.
+func (p *composerPane) editorFooter(y int) bool {
+	if y == 0 || y+1 >= len(p.rows) || !p.engine.MatchesActivityCutoff(p.tool, p.rows[y+1]) {
+		return false
+	}
+	above, blankGutter := p.engine.InputPrefix(p.tool, p.rows[y-1])
+	marker, marked := p.engine.InputPrefix(p.tool, p.rows[y])
+	return blankGutter && strings.TrimSpace(p.rows[y-1][len(above):]) == "" &&
+		marked && strings.Contains(p.rows[y][len(marker):], " · ")
 }
 
 // holdsDraft reports text on row y, past its prompt marker when it has one,

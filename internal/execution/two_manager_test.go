@@ -190,13 +190,13 @@ func TestStaleClaimFromABlockedManagerIsRetiredNotRedelivered(t *testing.T) {
 	for res = p.runnerB.Step(); res.Err == nil && time.Now().Before(deadline); res = p.runnerB.Step() {
 		time.Sleep(100 * time.Millisecond)
 	}
-	if res.Err == nil || !strings.Contains(res.Err.Error(), "dropped an unconfirmed message") {
-		t.Fatalf("B step = %v, want the stale claim retired with a drop report", res.Err)
+	if res.Err == nil || !strings.Contains(res.Err.Error(), "retired an unconfirmed message") {
+		t.Fatalf("B step = %v, want the stale claim retired as unconfirmed", res.Err)
 	}
 	state, err := p.store.Message(id, "sender01")
 	testenv.Must(t, err)
-	if state.DroppedAt.IsZero() || state.DeliveredAt.IsZero() {
-		t.Fatalf("retired message = %+v, want drop and terminal marks", state)
+	if state.UnconfirmedAt.IsZero() || state.DeliveredAt.IsZero() {
+		t.Fatalf("retired message = %+v, want uncertainty and retirement stamps", state)
 	}
 	pane, err := p.driver.CapturePane(sess.ID)
 	testenv.Must(t, err)

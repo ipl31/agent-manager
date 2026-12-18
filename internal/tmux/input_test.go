@@ -49,18 +49,18 @@ func TestSubmitTextReturnsAPaneItCouldNotCapture(t *testing.T) {
 	t.Cleanup(func() { driver.Kill(id) })
 
 	calls := 0
-	result, err := driver.SubmitTextContext(context.Background(), id, "hello world", func(string, int) (string, bool) {
+	result, err := driver.SubmitTextContext(context.Background(), id, "hello world", func(string, int) (string, bool, bool) {
 		calls++
 		if calls == 2 {
 			// The paste is visible; remove the pane on the first post-Enter read.
-			return "", true
+			return "draft", true, false
 		}
 		if calls == 3 {
 			if err := driver.Kill(id); err != nil {
 				t.Errorf("Kill: %v", err)
 			}
 		}
-		return "", false
+		return "", false, false
 	})
 	if err == nil || errors.Is(err, ErrUnsubmitted) || result.Phase != SendPhaseSubmitStarted || calls != 3 {
 		t.Fatalf("capture failure: phase %v, reads %d, err %v", result.Phase, calls, err)
@@ -184,9 +184,12 @@ func TestSubmitTextLeavesAGapBetweenThePasteAndTheEnter(t *testing.T) {
 	driver := &Driver{bin: stub, socket: testSocket}
 
 	var reads []time.Time
-	_, err := driver.SubmitTextContext(context.Background(), "x1", "hello world", func(string, int) (string, bool) {
+	_, err := driver.SubmitTextContext(context.Background(), "x1", "hello world", func(string, int) (string, bool, bool) {
 		reads = append(reads, time.Now())
-		return "", len(reads) == 2
+		if len(reads) == 2 {
+			return "draft", true, false
+		}
+		return "", false, false
 	})
 	if err != nil {
 		t.Fatalf("SubmitTextContext: %v", err)
@@ -209,9 +212,12 @@ func TestSubmitTextTakesNoSingleEmptyReadForASubmit(t *testing.T) {
 	driver := &Driver{bin: stub, socket: testSocket}
 
 	reads := 0
-	_, err := driver.SubmitTextContext(context.Background(), "x1", "hello world", func(string, int) (string, bool) {
+	_, err := driver.SubmitTextContext(context.Background(), "x1", "hello world", func(string, int) (string, bool, bool) {
 		reads++
-		return "", reads != 1 && reads != 3
+		if reads != 1 && reads != 3 {
+			return "draft", true, false
+		}
+		return "", false, false
 	})
 	if !errors.Is(err, ErrUnsubmitted) {
 		t.Fatalf("SubmitTextContext = %v, want a composer that read empty once and then held the paste to stay unsubmitted", err)
@@ -353,7 +359,7 @@ func TestSendTextHoldsASecondSendToThePaneUntilTheFirstSubmits(t *testing.T) {
 	}
 }
 
-func TestSubmitTextDoesNotConfirmEchoStillInTheComposer(t *testing.T) {
+func TestSubmitTextDoesNotConfirmEchoInAChangedFrame(t *testing.T) {
 	testenv.SkipPOSIXShell(t)
 	dir := t.TempDir()
 	pasted := ShellQuote(dir + "/pasted")
@@ -370,11 +376,11 @@ func TestSubmitTextDoesNotConfirmEchoStillInTheComposer(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), CommandTimeout)
 	defer cancel()
-	result, err := driver.SubmitTextContext(ctx, "x1", "Ask your question about ordering", func(styled string, _ int) (string, bool) {
+	result, err := driver.SubmitTextContext(ctx, "x1", "Ask your question about ordering", func(styled string, _ int) (string, bool, bool) {
 		row, _, _ := strings.Cut(styled, "\n")
-		return row, false
+		return row, false, false
 	})
-	if !errors.Is(err, ErrUnsubmitted) || result.Phase != SendPhaseSubmitStarted {
+	if !errors.Is(err, errSubmitUnconfirmed) || result.Phase != SendPhaseSubmitStarted {
 		t.Fatalf("held echo: phase %v, error %v", result.Phase, err)
 	}
 }
@@ -392,13 +398,115 @@ func TestSubmitTextWaitsForAPasteDrawnAfterOneSecond(t *testing.T) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), CommandTimeout)
 	defer cancel()
-	result, err := driver.SubmitTextContext(ctx, "x1", "delayed draft", func(string, int) (string, bool) {
+	result, err := driver.SubmitTextContext(ctx, "x1", "delayed draft", func(string, int) (string, bool, bool) {
 		if _, err := os.Stat(submit); err == nil {
-			return "", false
+			return "", false, false
 		}
-		return "", time.Since(start) >= 1250*time.Millisecond
+		if time.Since(start) >= 1250*time.Millisecond {
+			return "delayed draft", true, false
+		}
+		return "", false, false
 	})
 	if err != nil || result.Phase != SendPhaseSubmitted {
 		t.Fatalf("late echo: phase %v, error %v", result.Phase, err)
+	}
+}
+
+func TestSubmitTextDoesNotPressEnterIntoANewSurface(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	for _, tc := range []struct {
+		name, draft, next string
+		drafted, waiting  bool
+		confirmed         bool
+	}{
+		{"settings menu", "/settings", "Auto-compact (true)", true, false, false},
+		{"confirmation", "open tool menu", "❯ 1. Yes", true, true, false},
+		{"new hint containing the prompt", "follow-up", "Add a follow-up", false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			pasted, entered := ShellQuote(dir+"/pasted"), ShellQuote(dir+"/entered")
+			stub := dir + "/tmux"
+			script := "#!/bin/sh\ncase \"$*\" in\n" +
+				"*capture-pane*) printf '0,0\\n'; " +
+				"if [ -f " + entered + " ]; then printf '%s\\n' " + ShellQuote(tc.next) +
+				"; elif [ -f " + pasted + " ]; then printf '%s\\n' " + ShellQuote(tc.draft) +
+				"; else printf 'empty composer\\n'; fi;;\n" +
+				"*paste-buffer*) touch " + pasted + ";;\n" +
+				"*send-keys*) echo Enter >> " + entered + ";;\nesac\n"
+			testenv.Must(t, os.WriteFile(stub, []byte(script), 0o700))
+			driver := &Driver{bin: stub, socket: testSocket}
+			ctx, cancel := context.WithTimeout(context.Background(), CommandTimeout)
+			defer cancel()
+			observe := func(styled string, _ int) (string, bool, bool) {
+				row := strings.TrimSpace(styled)
+				if row == tc.next {
+					return row, tc.drafted, tc.waiting
+				}
+				return row, row == tc.draft, false
+			}
+			result, err := driver.SubmitTextContext(ctx, "x1", tc.draft, observe)
+			if tc.confirmed {
+				if err != nil || result.Phase != SendPhaseSubmitted {
+					t.Fatalf("new hint: phase %v, err %v", result.Phase, err)
+				}
+			} else if !errors.Is(err, errSubmitUnconfirmed) || result.Phase != SendPhaseSubmitStarted {
+				t.Fatalf("changed surface: phase %v, err %v", result.Phase, err)
+			}
+			if tc.waiting {
+				second, err := driver.SubmitTextContext(ctx, "x1", "unrelated paste", observe)
+				if !errors.Is(err, ErrPaneDialog) || second.PasteMayHaveStarted() {
+					t.Fatalf("send into open dialog: phase %v, err %v", second.Phase, err)
+				}
+			}
+			enters, err := os.ReadFile(dir + "/entered")
+			testenv.Must(t, err)
+			if string(enters) != "Enter\n" {
+				t.Fatalf("the new surface received more than one Enter: %q", enters)
+			}
+		})
+	}
+}
+
+func TestStrandedPasteSurvivesASecondDriver(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	driver := requireTmux(t)
+	id := "remember-paste"
+	command := `sh -c 'stty raw -echo; printf "\033[?2004hready\r\n"; ` +
+		`start=$(printf "\033[200~"); end=$(printf "\033[201~"); paste=""; ` +
+		`while :; do chunk=$(dd bs=65536 count=1 2>/dev/null); ` +
+		`[ "$chunk" = "$(printf "\r")" ] && continue; paste=$paste$chunk; ` +
+		`case "$paste" in *"$end") paste=${paste#"$start"}; printf "%s" "${paste%"$end"}"; paste="";; esac; done'`
+	testenv.Must(t, driver.Create(id, paneDir(), command, nil, 80, 24))
+	t.Cleanup(func() { _ = driver.Kill(id) })
+	if !testenv.WaitFor(time.Second, func() bool {
+		pane, _ := driver.CapturePane(id)
+		return strings.Contains(pane, "ready")
+	}) {
+		t.Fatal("pane did not start")
+	}
+
+	// Treat the line as a placeholder on purpose. The only evidence it
+	// remains is the exact input captured before Enter and its pane option.
+	observe := func(styled string, y int) (string, bool, bool) {
+		rows := strings.Split(styled, "\n")
+		return rows[y], false, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), CommandTimeout)
+	defer cancel()
+	sent, err := driver.SubmitTextContext(ctx, id, "Ask Codex to do anything about ordering", observe)
+	if !errors.Is(err, ErrUnsubmitted) || !sent.PasteStillHeld {
+		t.Fatalf("stranded paste = %+v, %v", sent, err)
+	}
+	other, err := NewWithSocket(driver.SocketName())
+	testenv.Must(t, err)
+	sent, err = other.SubmitTextContext(context.Background(), id, "independent second", observe)
+	if !errors.Is(err, ErrComposerOccupied) || sent.PasteMayHaveStarted() {
+		t.Fatalf("send over retained paste = %+v, %v", sent, err)
+	}
+	pane, err := driver.CapturePane(id)
+	testenv.Must(t, err)
+	if strings.Contains(pane, "independent second") {
+		t.Fatalf("second paste reached the pane: %q", pane)
 	}
 }

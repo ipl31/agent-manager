@@ -28,6 +28,8 @@ type InboxMessage struct {
 	// unsent in the recipient's composer, or whose recipient came to rest
 	// without a turn on it.
 	UnsubmittedAt time.Time
+	// UnconfirmedAt records a retired delivery that may have reached the pane.
+	UnconfirmedAt time.Time
 	// SubmittedAt is when a message still waiting on its recipient's turn
 	// was sent with Enter. It is zero again once that wait is settled.
 	SubmittedAt time.Time
@@ -291,6 +293,16 @@ func (s *Store) MarkDropped(id int64, at time.Time) error {
 	return err
 }
 
+// MarkUnconfirmed retires a delivery that cannot safely be replayed.
+// Its legacy drop stamp keeps older managers from treating it as delivered.
+func (s *Store) MarkUnconfirmed(id int64, at time.Time) error {
+	stamp := encodeTime(at)
+	_, err := s.db.Exec(
+		`UPDATE session_inbox SET delivered_at = ?, dropped_at = ?, unconfirmed_at = ? WHERE id = ? AND delivered_at = 0`,
+		stamp, stamp, stamp, id)
+	return err
+}
+
 // MarkUnsubmitted retires a message whose paste reached the composer and
 // was last seen there unsent. It is dropped as well, so a manager from
 // before this state reads it as dropped and never types it again.
@@ -317,11 +329,11 @@ UPDATE session_inbox SET read_at = ?
 // confirm delivery without reading the recipient's screen.
 func (s *Store) Message(id int64, senderID string) (InboxMessage, error) {
 	msg := InboxMessage{ID: id, SenderID: senderID}
-	var sentAt, claimedAt, deliveredAt, droppedAt, unsubmittedAt, submittedAt, readAt int64
+	var sentAt, claimedAt, deliveredAt, droppedAt, unsubmittedAt, unconfirmedAt, submittedAt, readAt int64
 	err := s.db.QueryRow(`
-SELECT session_id, sender_name, body, fingerprint, sent_at, claimed_at, delivered_at, dropped_at, unsubmitted_at, submitted_at, read_at
+SELECT session_id, sender_name, body, fingerprint, sent_at, claimed_at, delivered_at, dropped_at, unsubmitted_at, unconfirmed_at, submitted_at, read_at
   FROM session_inbox WHERE id = ? AND sender_id = ?`, id, senderID).
-		Scan(&msg.SessionID, &msg.SenderName, &msg.Body, &msg.Fingerprint, &sentAt, &claimedAt, &deliveredAt, &droppedAt, &unsubmittedAt, &submittedAt, &readAt)
+		Scan(&msg.SessionID, &msg.SenderName, &msg.Body, &msg.Fingerprint, &sentAt, &claimedAt, &deliveredAt, &droppedAt, &unsubmittedAt, &unconfirmedAt, &submittedAt, &readAt)
 	if err != nil {
 		return InboxMessage{}, err
 	}
@@ -330,6 +342,7 @@ SELECT session_id, sender_name, body, fingerprint, sent_at, claimed_at, delivere
 	msg.DeliveredAt = decodeTime(deliveredAt)
 	msg.DroppedAt = decodeTime(droppedAt)
 	msg.UnsubmittedAt = decodeTime(unsubmittedAt)
+	msg.UnconfirmedAt = decodeTime(unconfirmedAt)
 	msg.SubmittedAt = decodeTime(submittedAt)
 	msg.ReadAt = decodeTime(readAt)
 	return msg, nil

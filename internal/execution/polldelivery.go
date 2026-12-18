@@ -76,11 +76,11 @@ func (p *Runner) maybeSendPendingInput(sess store.Session, pane string, agentAli
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), automaticDeliveryTimeout)
 	defer cancel()
-	paste := p.watchPaste(sess)
-	if sent, err := p.tmux.SubmitTextContext(ctx, sess.ID, input, paste.Observe); err != nil {
+	rules := status.PromptRules{Engine: p.engine, Tool: sess.Tool}
+	if sent, err := p.tmux.SubmitTextContext(ctx, sess.ID, input, rules.Observe); err != nil {
 		if !sent.PasteMayHaveStarted() {
 			releaseErr := p.store.ReleasePendingInputClaim(sess.ID, input)
-			if errors.Is(err, tmux.ErrComposerOccupied) {
+			if errors.Is(err, tmux.ErrComposerOccupied) || errors.Is(err, tmux.ErrPaneDialog) {
 				return false, releaseErr
 			}
 			return false, errors.Join(fmt.Errorf("prepare delivery to %s: %w", sess.Name, err), releaseErr)
@@ -183,10 +183,10 @@ func (p *Runner) maybeDeliverInbox(sess store.Session, pane, derived string, age
 		if time.Since(msg.ClaimedAt) < inboxClaimGrace {
 			return false, nil
 		}
-		if err := p.store.MarkDropped(msg.ID, time.Now()); err != nil {
+		if err := p.store.MarkUnconfirmed(msg.ID, time.Now()); err != nil {
 			return false, err
 		}
-		return false, fmt.Errorf("dropped an unconfirmed message to %s from %s to avoid delivering it twice", sess.Name, msg.SenderName)
+		return false, fmt.Errorf("retired an unconfirmed message to %s from %s to avoid delivering it twice", sess.Name, msg.SenderName)
 	}
 	typing, err := p.promptCarriesTypedText(sess)
 	if err != nil || typing {
@@ -201,33 +201,39 @@ func (p *Runner) maybeDeliverInbox(sess store.Session, pane, derived string, age
 	if err != nil || !claimed {
 		return false, err
 	}
-	// The claim already keeps this message from being typed again, so
-	// recording the drop is the only thing that stops its sender being told
-	// it arrived. A paste left in the composer is not retyped either: the
-	// recipient would read it twice once someone presses Enter there. It is
-	// recorded as unsubmitted however the send ended, a deadline included,
-	// because its sender must not be told it never reached the prompt.
+	// Once a paste may have started, the claim keeps the inbox from
+	// retyping it. Record what was actually observed when retiring it.
 	ctx, cancel := context.WithTimeout(context.Background(), automaticDeliveryTimeout)
 	defer cancel()
 	envelope := inboxEnvelope(msg, p.mcpStyles[sess.Tool], p.senderIsShell(msg.SenderID))
-	paste := p.watchPaste(sess)
+	rules := status.PromptRules{Engine: p.engine, Tool: sess.Tool}
 	sentAt := time.Now()
-	if sent, err := p.tmux.SubmitTextContext(ctx, sess.ID, envelope, paste.Observe); err != nil {
+	if sent, err := p.tmux.SubmitTextContext(ctx, sess.ID, envelope, rules.Observe); err != nil {
 		if !sent.PasteMayHaveStarted() {
 			releaseErr := p.store.ReleaseMessageClaim(msg.ID, claimedAt)
-			if errors.Is(err, tmux.ErrComposerOccupied) {
+			if errors.Is(err, tmux.ErrComposerOccupied) || errors.Is(err, tmux.ErrPaneDialog) {
 				return false, releaseErr
 			}
 			return false, errors.Join(fmt.Errorf("prepare delivery to %s: %w", sess.Name, err), releaseErr)
 		}
-		if paste.Held || errors.Is(err, tmux.ErrUnsubmitted) {
+		if reporting && sent.Phase >= tmux.SendPhaseSubmitStarted {
+			if report, ok := p.submitReport(sess); ok && newSubmitReport(before, report) {
+				if report.TurnStarted() {
+					return p.recordInboxDelivery(sess, msg)
+				}
+				if report.State == hooks.Submitted {
+					return true, p.store.MarkSubmitted(msg.ID, sentAt)
+				}
+			}
+		}
+		if sent.PasteStillHeld || errors.Is(err, tmux.ErrUnsubmitted) {
 			return false, errors.Join(
 				fmt.Errorf("left a message to %s from %s unsent in its prompt: %w", sess.Name, msg.SenderName, err),
 				p.store.MarkUnsubmitted(msg.ID, time.Now()))
 		}
 		return false, errors.Join(
-			fmt.Errorf("dropped a message to %s from %s: %w", sess.Name, msg.SenderName, err),
-			p.store.MarkDropped(msg.ID, time.Now()))
+			fmt.Errorf("could not confirm delivery of a message to %s from %s: %w", sess.Name, msg.SenderName, err),
+			p.store.MarkUnconfirmed(msg.ID, time.Now()))
 	}
 	// A composer that emptied on Enter may be a submit hook still checking
 	// the prompt, which puts it back if it refuses it. Once the hooks report
@@ -238,6 +244,10 @@ func (p *Runner) maybeDeliverInbox(sess store.Session, pane, derived string, age
 			return true, p.store.MarkSubmitted(msg.ID, sentAt)
 		}
 	}
+	return p.recordInboxDelivery(sess, msg)
+}
+
+func (p *Runner) recordInboxDelivery(sess store.Session, msg store.InboxMessage) (bool, error) {
 	if err := ignoreDeletedSession(p.store.SetLastPrompt(sess.ID, msg.Body)); err != nil {
 		return false, err
 	}
@@ -271,7 +281,7 @@ func (p *Runner) submitBaseline(sess store.Session) (hooks.Report, bool, error) 
 // without hooks has to go on.
 func (p *Runner) awaitSubmitReport(ctx context.Context, sess store.Session, before hooks.Report) (hooks.Report, bool) {
 	for {
-		if report, ok := p.submitReport(sess); ok && (report.State != before.State || !report.At.Equal(before.At)) {
+		if report, ok := p.submitReport(sess); ok && newSubmitReport(before, report) {
 			return report, true
 		}
 		select {
@@ -280,6 +290,10 @@ func (p *Runner) awaitSubmitReport(ctx context.Context, sess store.Session, befo
 		case <-time.After(submitReportPoll):
 		}
 	}
+}
+
+func newSubmitReport(before, report hooks.Report) bool {
+	return report.State != before.State || !report.At.Equal(before.At)
 }
 
 // submitReportPoll is how often a send rereads the hooks for its submit.
@@ -325,10 +339,6 @@ func (p *Runner) promptCarriesTypedText(sess store.Session) (bool, error) {
 		return false, fmt.Errorf("read the composer in %s: %w", sess.Name, err)
 	}
 	return status.ComposerHoldsDraft(p.engine, sess.Tool, pane, caretY), nil
-}
-
-func (p *Runner) watchPaste(sess store.Session) *status.PasteWatch {
-	return &status.PasteWatch{Rules: status.PromptRules{Engine: p.engine, Tool: sess.Tool}}
 }
 
 // inboxEnvelope wraps the body so the receiving agent knows the text came
