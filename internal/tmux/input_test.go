@@ -49,18 +49,18 @@ func TestSubmitTextReturnsAPaneItCouldNotCapture(t *testing.T) {
 	t.Cleanup(func() { driver.Kill(id) })
 
 	calls := 0
-	result, err := driver.SubmitTextContext(context.Background(), id, "hello world", func(string, int) bool {
+	result, err := driver.SubmitTextContext(context.Background(), id, "hello world", func(string, int) (string, bool) {
 		calls++
 		if calls == 2 {
 			// The paste is visible; remove the pane on the first post-Enter read.
-			return true
+			return "", true
 		}
 		if calls == 3 {
 			if err := driver.Kill(id); err != nil {
 				t.Errorf("Kill: %v", err)
 			}
 		}
-		return false
+		return "", false
 	})
 	if err == nil || errors.Is(err, ErrUnsubmitted) || result.Phase != SendPhaseSubmitStarted || calls != 3 {
 		t.Fatalf("capture failure: phase %v, reads %d, err %v", result.Phase, calls, err)
@@ -184,9 +184,9 @@ func TestSubmitTextLeavesAGapBetweenThePasteAndTheEnter(t *testing.T) {
 	driver := &Driver{bin: stub, socket: testSocket}
 
 	var reads []time.Time
-	_, err := driver.SubmitTextContext(context.Background(), "x1", "hello world", func(string, int) bool {
+	_, err := driver.SubmitTextContext(context.Background(), "x1", "hello world", func(string, int) (string, bool) {
 		reads = append(reads, time.Now())
-		return len(reads) == 2
+		return "", len(reads) == 2
 	})
 	if err != nil {
 		t.Fatalf("SubmitTextContext: %v", err)
@@ -209,9 +209,9 @@ func TestSubmitTextTakesNoSingleEmptyReadForASubmit(t *testing.T) {
 	driver := &Driver{bin: stub, socket: testSocket}
 
 	reads := 0
-	_, err := driver.SubmitTextContext(context.Background(), "x1", "hello world", func(string, int) bool {
+	_, err := driver.SubmitTextContext(context.Background(), "x1", "hello world", func(string, int) (string, bool) {
 		reads++
-		return reads != 1 && reads != 3
+		return "", reads != 1 && reads != 3
 	})
 	if !errors.Is(err, ErrUnsubmitted) {
 		t.Fatalf("SubmitTextContext = %v, want a composer that read empty once and then held the paste to stay unsubmitted", err)
@@ -350,5 +350,55 @@ func TestSendTextHoldsASecondSendToThePaneUntilTheFirstSubmits(t *testing.T) {
 	}
 	if loads := strings.Count(strings.Join(calls[:firstEnter], "\n"), "load-buffer"); loads != 1 {
 		t.Fatalf("%d pastes reached the pane before the first Enter, calls:\n%s", loads, logged)
+	}
+}
+
+func TestSubmitTextDoesNotConfirmEchoStillInTheComposer(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	dir := t.TempDir()
+	pasted := ShellQuote(dir + "/pasted")
+	submit := ShellQuote(dir + "/submit")
+	stub := dir + "/tmux"
+	script := "#!/bin/sh\ncase \"$*\" in\n" +
+		"*capture-pane*) printf '0,0\\n'; " +
+		"if [ -f " + pasted + " ]; then printf '❯ Ask your question about ordering\\n'; else printf '❯\\n'; fi; " +
+		"if [ -f " + submit + " ]; then printf 'footer redrew\\n'; fi;;\n" +
+		"*paste-buffer*) touch " + pasted + ";;\n" +
+		"*send-keys*) touch " + submit + ";;\nesac\n"
+	testenv.Must(t, os.WriteFile(stub, []byte(script), 0o700))
+	driver := &Driver{bin: stub, socket: testSocket}
+
+	ctx, cancel := context.WithTimeout(context.Background(), CommandTimeout)
+	defer cancel()
+	result, err := driver.SubmitTextContext(ctx, "x1", "Ask your question about ordering", func(styled string, _ int) (string, bool) {
+		row, _, _ := strings.Cut(styled, "\n")
+		return row, false
+	})
+	if !errors.Is(err, ErrUnsubmitted) || result.Phase != SendPhaseSubmitStarted {
+		t.Fatalf("held echo: phase %v, error %v", result.Phase, err)
+	}
+}
+
+func TestSubmitTextWaitsForAPasteDrawnAfterOneSecond(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	dir := t.TempDir()
+	submit := dir + "/submit"
+	stub := dir + "/tmux"
+	script := "#!/bin/sh\ncase \"$*\" in\n" +
+		"*capture-pane*) printf '0,0\\n';;\n" +
+		"*send-keys*) touch " + ShellQuote(submit) + ";;\nesac\n"
+	testenv.Must(t, os.WriteFile(stub, []byte(script), 0o700))
+	driver := &Driver{bin: stub, socket: testSocket}
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), CommandTimeout)
+	defer cancel()
+	result, err := driver.SubmitTextContext(ctx, "x1", "delayed draft", func(string, int) (string, bool) {
+		if _, err := os.Stat(submit); err == nil {
+			return "", false
+		}
+		return "", time.Since(start) >= 1250*time.Millisecond
+	})
+	if err != nil || result.Phase != SendPhaseSubmitted {
+		t.Fatalf("late echo: phase %v, error %v", result.Phase, err)
 	}
 }

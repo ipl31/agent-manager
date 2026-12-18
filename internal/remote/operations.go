@@ -116,7 +116,7 @@ func (c *Client) Type(ctx context.Context, ref Ref, prompt string) (sessioncmd.S
 	if err := validRef(ref); err != nil {
 		return typed, err
 	}
-	if err := c.decode(ctx, ref.Host, callTimeout, &typed, "type", "--json", "--", ref.ID, prompt); err != nil {
+	if err := c.decodeAt(ctx, ref, callTimeout, &typed, "type", "--json", "--", ref.ID, prompt); err != nil {
 		return typed, typeLost(err)
 	}
 	typed, err := cleanSession(typed)

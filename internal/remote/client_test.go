@@ -335,3 +335,60 @@ func TestConnectionsAreCopied(t *testing.T) {
 		t.Fatalf("Connections shares its slice: destination became %s", got)
 	}
 }
+
+func TestQuickPromptsBypassASpawnAndOtherPanesAtSSH(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	entered := make(chan string, 4)
+	release := make(chan struct{}, 2)
+	c := newTestClient(t, func(ctx context.Context, argv []string) ([]byte, []byte, error) {
+		words := remoteWords(t, argv)
+		key := words[1]
+		if key == "type" {
+			key = words[len(words)-1]
+		}
+		entered <- key
+		if key == "spawn" || key == "first" {
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			}
+		}
+		return []byte(`{"id":"a1"}`), nil, nil
+	})
+	waitFor := func(want string) {
+		t.Helper()
+		select {
+		case got := <-entered:
+			if got != want {
+				t.Fatalf("SSH started %q, want %q", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatalf("SSH never started %q", want)
+		}
+	}
+	done := make(chan error, 4)
+	go func() {
+		_, err := c.Spawn(ctx, "gpu", sessioncmd.CreateSessionOptions{})
+		done <- err
+	}()
+	waitFor("spawn")
+	send := func(id, prompt string) {
+		go func() {
+			_, err := c.Type(ctx, Ref{Host: "gpu", ID: id}, prompt)
+			done <- err
+		}()
+	}
+	send("a1", "first")
+	waitFor("first")
+	send("a1", "second")
+	send("a2", "other")
+	waitFor("other")
+	release <- struct{}{}
+	release <- struct{}{}
+	waitFor("second")
+	for range 4 {
+		testenv.Must(t, <-done)
+	}
+}

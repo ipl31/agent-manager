@@ -65,30 +65,56 @@ type reply struct {
 }
 
 // tmux before 3.7 crashes if a control client is notified mid-handshake
-// (tmux/tmux#4980). attachGate orders this process, and a lock file beside
-// the socket orders every agent-manager process on that server.
+// (tmux/tmux#4980). Admission queues a writer before it seeks the file lock,
+// so new local readers cannot starve it. Other sockets have their own gate.
 const attachGateSlots int64 = 1 << 20
 
-var attachGate = semaphore.NewWeighted(attachGateSlots)
+type attachGate struct {
+	admission *semaphore.Weighted
+	users     int
+}
 
-func enterGateContext(ctx context.Context, socket string, exclusive bool) (release func(), err error) {
+var attachGates = struct {
+	sync.Mutex
+	sockets map[string]*attachGate
+}{sockets: make(map[string]*attachGate)}
+
+func enterGateContext(ctx context.Context, socket string, exclusive bool) (func(), error) {
 	weight := int64(1)
 	if exclusive {
 		weight = attachGateSlots
 	}
-	// Wait for the server before taking the process-wide gate so an attach
-	// waiting on another process does not hold up unrelated sockets here.
-	unlockServer, err := lockServerContext(ctx, socket, exclusive)
-	if err != nil {
+	attachGates.Lock()
+	gate := attachGates.sockets[socket]
+	if gate == nil {
+		gate = &attachGate{admission: semaphore.NewWeighted(attachGateSlots)}
+		attachGates.sockets[socket] = gate
+	}
+	gate.users++
+	attachGates.Unlock()
+	leave := func() {
+		attachGates.Lock()
+		defer attachGates.Unlock()
+		gate.users--
+		if gate.users == 0 {
+			delete(attachGates.sockets, socket)
+		}
+	}
+
+	if err := gate.admission.Acquire(ctx, weight); err != nil {
+		leave()
 		return nil, err
 	}
-	if err := attachGate.Acquire(ctx, weight); err != nil {
-		unlockServer()
+	unlockServer, err := lockServerContext(ctx, socket, exclusive)
+	if err != nil {
+		gate.admission.Release(weight)
+		leave()
 		return nil, err
 	}
 	return func() {
 		unlockServer()
-		attachGate.Release(weight)
+		gate.admission.Release(weight)
+		leave()
 	}, nil
 }
 

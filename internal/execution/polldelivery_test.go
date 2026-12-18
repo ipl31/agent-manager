@@ -4,6 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/YoanWai/agent-manager/internal/testfixture"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -19,29 +22,25 @@ import (
 	"github.com/YoanWai/agent-manager/internal/testenv"
 )
 
-func TestSendModeSurfacesSendFailureAndDoesNotRetry(t *testing.T) {
+func TestSendModeReleasesClaimWhenPasteBaselineFails(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
 	m := buildModel(t)
-	if err := m.spawnSession("send-tool", "custom", t.TempDir(), "", "cannot deliver", false, false); err != nil {
-		t.Fatalf("spawn: %v", err)
-	}
+	testenv.Must(t, m.spawnSession("send-tool", "custom", t.TempDir(), "", "retry this input", false, false))
 	sess, err := m.store.Get(m.sessionRows()[0].ID)
 	testenv.Must(t, err)
-	testenv.Must(t, m.tmux.Kill(sess.ID))
-	sent, err := m.poller.maybeSendPendingInput(sess, "❯ ", true)
-	if err == nil || !strings.Contains(err.Error(), "send pending input") || sent {
+	pane := settledPane(t, m, sess.ID, "❯")
+	failNextPasteBaseline(t, m)
+
+	if sent, err := m.poller.maybeSendPendingInput(sess, pane, true); err == nil || sent {
 		t.Fatalf("send result = %v, %v", sent, err)
 	}
-	claimed, err := m.store.Get(sess.ID)
+	pending, err := m.store.Get(sess.ID)
 	testenv.Must(t, err)
-	if !claimed.PendingInputClaimed {
-		t.Fatal("failed delivery was not left in an ambiguous durable state")
+	if pending.PendingInputClaimed || len(pending.PendingInputs) != 1 {
+		t.Fatalf("pending input lost or still claimed: %+v", pending)
 	}
-	sent, err = m.poller.maybeSendPendingInput(claimed, "", false)
-	if err == nil || !strings.Contains(err.Error(), "ambiguous pending input") || !sent {
-		t.Fatalf("reconcile result = %v, %v", sent, err)
-	}
-	if inputs := sessionPendingInputs(t, m, sess.ID); len(inputs) != 0 {
-		t.Fatalf("ambiguous failed delivery was retried: %q", inputs)
+	if sent, err := m.poller.maybeSendPendingInput(pending, pane, true); err != nil || !sent {
+		t.Fatalf("retry result = %v, %v", sent, err)
 	}
 }
 
@@ -587,32 +586,43 @@ func TestInboxHoldsAMessageWhileSomeoneIsTypingAtThePrompt(t *testing.T) {
 	pollUntilQueued(t, m, sess.ID, 0)
 }
 
-// A send that fails leaves a claimed row nothing may retype, so the queue
-// looks the same as it does after a delivery. Recording the drop is what
-// keeps message_status from telling the sender its message was typed in.
-func TestInboxRecordsAMessageItCouldNotTypeAsDropped(t *testing.T) {
+func TestInboxReleasesClaimWhenPasteBaselineFails(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
 	m := buildModel(t)
-	sess := spawnedSession(t, m, "claude-hooked")
-	id := queueMessage(t, m, sess.ID, "rebase on main")
-	// The pane is gone, so the send tmux is asked to make cannot land. The
-	// poller is told the agent is alive, which is what a session dying
-	// between the capture and the send looks like.
-	if err := m.tmux.Kill(sess.ID); err != nil {
-		t.Fatalf("kill pane: %v", err)
-	}
+	sess := spawnedSession(t, m, "ready-tool")
+	id := queueMessage(t, m, sess.ID, "retry this message")
+	pane := settledPane(t, m, sess.ID, "❯")
+	failNextPasteBaseline(t, m)
 
-	_, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, true)
-	if err == nil || !strings.Contains(err.Error(), "dropped a message") {
-		t.Fatalf("a failed send reported %v", err)
+	if sent, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); err == nil || sent {
+		t.Fatalf("delivery result = %v, %v", sent, err)
 	}
-	state, err := m.store.Message(id, "sender01")
+	head, queued, err := m.store.HeadMessage(sess.ID)
 	testenv.Must(t, err)
-	if state.DroppedAt.IsZero() {
-		t.Fatalf("the drop was not recorded: %+v", state)
+	if !queued || head.ID != id || !head.ClaimedAt.IsZero() {
+		t.Fatalf("message lost or still claimed: %+v, queued %v", head, queued)
 	}
-	if queued, _ := m.store.QueuedCount(sess.ID); queued != 0 {
-		t.Fatal("a dropped message was left to be retried")
+	if sent, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); err != nil || !sent {
+		t.Fatalf("retry result = %v, %v", sent, err)
 	}
+}
+
+func failNextPasteBaseline(t *testing.T, m *harness) {
+	t.Helper()
+	real, err := exec.LookPath(tmux.Binary)
+	testenv.Must(t, err)
+	dir := t.TempDir()
+	passed, failed := tmux.ShellQuote(filepath.Join(dir, "passed")), tmux.ShellQuote(filepath.Join(dir, "failed"))
+	// The poller's preflight reads the caret first. The second capture
+	// establishes the paste baseline after the claim has been written.
+	script := "#!/bin/sh\ncase \"$*\" in *cursor_x*capture-pane*)\n" +
+		"if [ ! -f " + passed + " ]; then touch " + passed + "\n" +
+		"elif [ ! -f " + failed + " ]; then touch " + failed + "; exit 42; fi;;\nesac\n" +
+		"exec " + tmux.ShellQuote(real) + " \"$@\"\n"
+	testenv.Must(t, os.WriteFile(filepath.Join(dir, tmux.Binary), []byte(script), 0o700))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	m.poller.tmux, err = tmux.NewWithSocket(testSocket)
+	testenv.Must(t, err)
 }
 
 // A tool that draws a multi-line paste as a placeholder never shows the

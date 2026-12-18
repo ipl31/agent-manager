@@ -1102,3 +1102,58 @@ func benchControl(b *testing.B) (*Driver, *Control, string) {
 	}
 	return driver, control, id
 }
+
+func TestAttachWaitsForItsSocketWithoutAdmittingNewReaders(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	socket := testSocket + "-writer"
+	other := testSocket + "-independent"
+	// A separate open file description takes the lock without entering
+	// the process's admission queue, as another process would.
+	releaseExternal, err := lockServerContext(ctx, socket, false)
+	testenv.Must(t, err)
+	defer func() {
+		if releaseExternal != nil {
+			releaseExternal()
+		}
+	}()
+	attached := make(chan error, 1)
+	go func() {
+		release, err := enterGateContext(ctx, socket, true)
+		if err == nil {
+			release()
+		}
+		attached <- err
+	}()
+	if !testenv.WaitFor(time.Second, func() bool {
+		attachGates.Lock()
+		gate := attachGates.sockets[socket]
+		attachGates.Unlock()
+		if gate == nil {
+			return false
+		}
+		if gate.admission.TryAcquire(1) {
+			gate.admission.Release(1)
+			return false
+		}
+		return true
+	}) {
+		t.Fatal("writer did not enter local admission while waiting for the file lock")
+	}
+
+	reader, stopReader := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer stopReader()
+	if release, err := enterGateContext(reader, socket, false); !errors.Is(err, context.DeadlineExceeded) {
+		if release != nil {
+			release()
+		}
+		t.Fatalf("new reader bypassed the writer: %v", err)
+	}
+	releaseOther, err := enterGateContext(ctx, other, false)
+	testenv.Must(t, err)
+	releaseOther()
+	releaseExternal()
+	releaseExternal = nil
+	testenv.Must(t, <-attached)
+}

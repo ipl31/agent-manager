@@ -160,7 +160,7 @@ func SubmitPrompt(engine *status.Engine, driver *tmux.Driver, tool, id, text str
 	ctx, cancel := context.WithTimeout(context.Background(), tmux.CommandTimeout)
 	defer cancel()
 	watch := status.PasteWatch{Rules: status.PromptRules{Engine: engine, Tool: tool}}
-	return driver.SubmitTextContext(ctx, id, text, watch.Drafted)
+	return driver.SubmitTextContext(ctx, id, text, watch.Observe)
 }
 
 // ExitMayHaveReached is the CLI's exit status for a prompt whose paste had

@@ -41,7 +41,7 @@ type Client struct {
 	mu          sync.Mutex
 	connections []Connection
 	invalid     []error
-	hostSlots   map[string]chan struct{}
+	callSlots   map[Ref]*callSlot
 	states      map[string]hostRecord
 	starts      map[string]time.Time
 }
@@ -65,7 +65,7 @@ func New(profileDir string, opts ...Option) *Client {
 		run:        runSSH,
 		now:        time.Now,
 		inFlight:   make(chan struct{}, maxInFlight),
-		hostSlots:  map[string]chan struct{}{},
+		callSlots:  map[Ref]*callSlot{},
 		states:     map[string]hostRecord{},
 		starts:     map[string]time.Time{},
 	}
@@ -135,32 +135,56 @@ func (c *Client) unchanged(host string, was Connection) bool {
 	return false
 }
 
-func (c *Client) hostSlot(host string) chan struct{} {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	slot, ok := c.hostSlots[host]
-	if !ok {
-		slot = make(chan struct{}, 1)
-		c.hostSlots[host] = slot
-	}
-	return slot
+type callSlot struct {
+	token chan struct{}
+	users int
 }
 
-// call runs agent-manager on host with args. The host's slot is taken
-// before the global one, so a call queued behind its own host never holds
-// a slot another host could use. stdout comes back on failure too.
+func (c *Client) enterCall(ctx context.Context, ref Ref) (func(), error) {
+	c.mu.Lock()
+	slot := c.callSlots[ref]
+	if slot == nil {
+		slot = &callSlot{token: make(chan struct{}, 1)}
+		c.callSlots[ref] = slot
+	}
+	slot.users++
+	c.mu.Unlock()
+
+	release := func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		slot.users--
+		if slot.users == 0 {
+			delete(c.callSlots, ref)
+		}
+	}
+	select {
+	case slot.token <- struct{}{}:
+		return func() { <-slot.token; release() }, nil
+	case <-ctx.Done():
+		release()
+		return nil, ctx.Err()
+	}
+}
+
 func (c *Client) call(ctx context.Context, host string, timeout time.Duration, args ...string) ([]byte, error) {
+	return c.callAt(ctx, Ref{Host: host}, timeout, args...)
+}
+
+// A prompt takes its pane's slot. Other calls keep their host's slot, so
+// a long spawn or a blocked pane cannot tie up a prompt for another pane.
+// Take the global slot last so waiting calls leave capacity for ready ones.
+func (c *Client) callAt(ctx context.Context, ref Ref, timeout time.Duration, args ...string) ([]byte, error) {
+	host := ref.Host
 	conn, err := c.connection(host)
 	if err != nil {
 		return nil, err
 	}
-	slot := c.hostSlot(host)
-	select {
-	case slot <- struct{}{}:
-		defer func() { <-slot }()
-	case <-ctx.Done():
-		return nil, &Error{Host: host, Err: ctx.Err()}
+	release, err := c.enterCall(ctx, ref)
+	if err != nil {
+		return nil, &Error{Host: host, Err: err}
 	}
+	defer release()
 	select {
 	case c.inFlight <- struct{}{}:
 		defer func() { <-c.inFlight }()
@@ -301,7 +325,11 @@ func lastLine(output []byte) string {
 }
 
 func (c *Client) decode(ctx context.Context, host string, timeout time.Duration, into any, args ...string) error {
-	out, err := c.call(ctx, host, timeout, args...)
+	return c.decodeAt(ctx, Ref{Host: host}, timeout, into, args...)
+}
+
+func (c *Client) decodeAt(ctx context.Context, ref Ref, timeout time.Duration, into any, args ...string) error {
+	out, err := c.callAt(ctx, ref, timeout, args...)
 	if err != nil {
 		// A command an older agent-manager does not know falls through to
 		// its interactive manager, which fails without a terminal after
@@ -310,11 +338,11 @@ func (c *Client) decode(ctx context.Context, host string, timeout time.Duration,
 		// and so does an answer stopped partway through its JSON.
 		trimmed := bytes.TrimSpace(out)
 		if ctx.Err() == nil && !Unreachable(err) && !errors.Is(err, errTooLong) && len(trimmed) > 0 && trimmed[0] != '{' && !json.Valid(out) {
-			return outdated(host)
+			return outdated(ref.Host)
 		}
 		return err
 	}
-	return unreadable(host, args[0], json.Unmarshal(out, into))
+	return unreadable(ref.Host, args[0], json.Unmarshal(out, into))
 }
 
 func outdated(host string) error {

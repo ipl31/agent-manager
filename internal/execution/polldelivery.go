@@ -77,9 +77,13 @@ func (p *Runner) maybeSendPendingInput(sess store.Session, pane string, agentAli
 	ctx, cancel := context.WithTimeout(context.Background(), automaticDeliveryTimeout)
 	defer cancel()
 	paste := p.watchPaste(sess)
-	if _, err := p.tmux.SubmitTextContext(ctx, sess.ID, input, paste.Drafted); err != nil {
-		if errors.Is(err, tmux.ErrComposerOccupied) {
-			return false, p.store.ReleasePendingInputClaim(sess.ID, input)
+	if sent, err := p.tmux.SubmitTextContext(ctx, sess.ID, input, paste.Observe); err != nil {
+		if !sent.PasteMayHaveStarted() {
+			releaseErr := p.store.ReleasePendingInputClaim(sess.ID, input)
+			if errors.Is(err, tmux.ErrComposerOccupied) {
+				return false, releaseErr
+			}
+			return false, errors.Join(fmt.Errorf("prepare delivery to %s: %w", sess.Name, err), releaseErr)
 		}
 		err = fmt.Errorf("send pending input to %s: %w", sess.Name, err)
 		if errors.Is(err, tmux.ErrUnsubmitted) {
@@ -208,11 +212,15 @@ func (p *Runner) maybeDeliverInbox(sess store.Session, pane, derived string, age
 	envelope := inboxEnvelope(msg, p.mcpStyles[sess.Tool], p.senderIsShell(msg.SenderID))
 	paste := p.watchPaste(sess)
 	sentAt := time.Now()
-	if _, err := p.tmux.SubmitTextContext(ctx, sess.ID, envelope, paste.Drafted); err != nil {
-		if errors.Is(err, tmux.ErrComposerOccupied) {
-			return false, p.store.ReleaseMessageClaim(msg.ID, claimedAt)
+	if sent, err := p.tmux.SubmitTextContext(ctx, sess.ID, envelope, paste.Observe); err != nil {
+		if !sent.PasteMayHaveStarted() {
+			releaseErr := p.store.ReleaseMessageClaim(msg.ID, claimedAt)
+			if errors.Is(err, tmux.ErrComposerOccupied) {
+				return false, releaseErr
+			}
+			return false, errors.Join(fmt.Errorf("prepare delivery to %s: %w", sess.Name, err), releaseErr)
 		}
-		if paste.Held {
+		if paste.Held || errors.Is(err, tmux.ErrUnsubmitted) {
 			return false, errors.Join(
 				fmt.Errorf("left a message to %s from %s unsent in its prompt: %w", sess.Name, msg.SenderName, err),
 				p.store.MarkUnsubmitted(msg.ID, time.Now()))
@@ -310,8 +318,8 @@ func (p *Runner) promptCarriesTypedText(sess store.Session) (bool, error) {
 	if err != nil {
 		if !p.tmux.Exists(sess.ID) {
 			// The session died between the poll and now. There is no line
-			// left to protect, and the send that follows is what reports it
-			// and records the drop its sender needs to see.
+			// left to protect. The transport reports the failed capture
+			// without retiring an input it never pasted.
 			return false, nil
 		}
 		return false, fmt.Errorf("read the composer in %s: %w", sess.Name, err)

@@ -27,30 +27,45 @@ func HasTextBeforeCaret(engine *Engine, tool, row string, caretX int) bool {
 // two calls allow, sits on rows the capture left blank. styled is the pane
 // as captured, escapes included.
 func ComposerHoldsDraft(engine *Engine, tool, styled string, caretY int) bool {
-	tr, ok := engine.tools[tool]
-	if !ok {
-		return false
+	_, held := observeComposer(engine, tool, styled, caretY)
+	return held
+}
+
+// observeComposer also returns the raw input rows. A paste can match the
+// wording or styling of a hint, so the transport needs those rows even when
+// the draft detector reads them as empty.
+func observeComposer(engine *Engine, tool, styled string, caretY int) (string, bool) {
+	_, ok := engine.tools[tool]
+	if !ok || caretY < 0 {
+		return "", false
 	}
 	pane := composerPane{engine: engine, tool: tool, styled: styled, rows: strings.Split(engine.Plain(tool, styled), "\n")}
+	for caretY >= len(pane.rows) {
+		pane.rows = append(pane.rows, "")
+	}
 	rows := pane.rows
-	if caretY < 0 {
-		return false
+	if prefix, ok := engine.InputPrefix(tool, rows[caretY]); ok && prefix == "" {
+		return pane.markerlessEditor(caretY)
 	}
-	for caretY >= len(rows) {
-		rows = append(rows, "")
-	}
-	// cursor and command-code park the caret below their footer. A caret
-	// on a blank row with nothing but blank rows up to a marker row is
-	// under a line the tool took and has yet to answer.
+	// Some tools park the caret below their footer.
 	parked, footer := blankRows(rows[caretY:]), false
 	drafted := false
 	for y := caretY; y >= 0; y-- {
 		row := rows[y]
 		if _, ok := engine.InputPrefix(tool, row); ok {
 			if parked && !footer {
-				return false
+				return "", false
 			}
-			return drafted || pane.holdsDraft(y) || (y == caretY && pane.continuesADraft(y))
+			end := caretY + 1
+			if parked {
+				end = y + 1
+				for engine.ParksItsCaret(tool) && end < len(rows) && !pane.boundary(end) && strings.TrimSpace(rows[end]) != "" {
+					drafted = drafted || pane.holdsDraft(end)
+					end++
+				}
+			}
+			return strings.Join(rows[y:end], "\n"), drafted || pane.holdsDraft(y) ||
+				(y == caretY && pane.continuesADraft(y))
 		}
 		if strings.TrimSpace(row) == "" {
 			continue
@@ -59,12 +74,12 @@ func ComposerHoldsDraft(engine *Engine, tool, styled string, caretY int) bool {
 			footer = true
 			continue
 		}
-		if engine.MatchesActivityCutoff(tool, row) || (tr.chromeLine != nil && tr.chromeLine.MatchString(strings.TrimRight(row, " \t"))) {
-			return false
+		if pane.boundary(y) {
+			return "", false
 		}
 		drafted = drafted || pane.holdsDraft(y)
 	}
-	return false
+	return "", false
 }
 
 // PasteWatch observes a single delivery and remembers whether its last
@@ -74,9 +89,10 @@ type PasteWatch struct {
 	Held  bool
 }
 
-func (w *PasteWatch) Drafted(styled string, caretY int) bool {
-	w.Held = ComposerHoldsDraft(w.Rules.Engine, w.Rules.Tool, styled, caretY)
-	return w.Held
+func (w *PasteWatch) Observe(styled string, caretY int) (string, bool) {
+	text, held := observeComposer(w.Rules.Engine, w.Rules.Tool, styled, caretY)
+	w.Held = held
+	return text, held
 }
 
 // composerPane is one captured pane, read for its composer.
@@ -88,6 +104,31 @@ type composerPane struct {
 	// pens is the styled pane as cells, drawn on the first row whose pens
 	// have to be read.
 	pens *cellbuf.Buffer
+}
+
+// Markerless editors use their borders, not the caret row, to bound a
+// draft. The caret can sit on either side of several empty editing rows.
+func (p *composerPane) markerlessEditor(caretY int) (string, bool) {
+	first, end := caretY, caretY+1
+	for first > 0 && !p.boundary(first-1) {
+		first--
+	}
+	for end < len(p.rows) && !p.boundary(end) {
+		end++
+	}
+	input := strings.Join(p.rows[first:end], "\n")
+	for y := first; y < end; y++ {
+		if p.holdsDraft(y) {
+			return input, true
+		}
+	}
+	return input, false
+}
+
+func (p *composerPane) boundary(y int) bool {
+	row := p.rows[y]
+	tr := p.engine.tools[p.tool]
+	return tr.inputRow(row) || (tr.chromeLine != nil && tr.chromeLine.MatchString(strings.TrimRight(row, " \t")))
 }
 
 // holdsDraft reports text on row y, past its prompt marker when it has one,
