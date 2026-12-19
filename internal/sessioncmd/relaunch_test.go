@@ -10,12 +10,55 @@ import (
 
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/hooks"
+	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/testenv"
 	"github.com/YoanWai/agent-manager/internal/tmux"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/google/uuid"
 )
+
+func TestRelaunchInPaneRevivesClaudeBeforeAndAfterATurn(t *testing.T) {
+	for _, scenario := range []string{"unused ID", "saved turn", "lookup failure"} {
+		t.Run(scenario, func(t *testing.T) {
+			h := newSessionHarness(t)
+			runtime := harnessRuntime(t, h)
+			lifecycle, sess := spawnClaudeForRevive(t, h, runtime)
+			waitForAgentGone(t, h.driver, sess.ID)
+			tool := runtime.Config.Tools["claude"]
+			tool.Command = "printf 'CLAUDE-RELAUNCH %s %s\\n'"
+			want := "CLAUDE-RELAUNCH --session-id " + sess.AgentSessionID
+			switch scenario {
+			case "saved turn":
+				writeClaudeReviveTranscript(t, h, sess, sess.AgentSessionID)
+				want = "CLAUDE-RESUME " + sess.AgentSessionID
+			case "lookup failure":
+				_, err := h.store.SetEnvVars(sess.Environment, map[string]string{"CLAUDE_CONFIG_DIR": ""})
+				testenv.Must(t, err)
+				t.Setenv("HOME", "")
+				t.Setenv("USERPROFILE", "")
+			}
+			runtime.Config.Tools["claude"] = tool
+			result, err := lifecycle.Revive(sess, claudeTestPane)
+			stored, getErr := h.store.Get(sess.ID)
+			testenv.Must(t, getErr)
+			if scenario == "lookup failure" {
+				if err == nil || !strings.Contains(err.Error(), "cannot check conversation "+sess.AgentSessionID) {
+					t.Fatalf("revive error = %v, want transcript lookup error", err)
+				}
+				if !stored.AgentLaunchedAt.Equal(sess.AgentLaunchedAt) || stored.AgentSessionID != sess.AgentSessionID {
+					t.Fatalf("lookup failure changed the launch: %+v", stored)
+				}
+				return
+			}
+			testenv.Must(t, err)
+			if !result.ReusedPane || stored.Status != status.Starting || stored.AgentSessionID != sess.AgentSessionID || stored.AgentLaunchedAt.IsZero() {
+				t.Fatalf("revived row = %+v, reused pane = %v", stored, result.ReusedPane)
+			}
+			waitForPaneText(t, h.driver, sess.ID, want)
+		})
+	}
+}
 
 func TestSnapshotRelaunchClearsUnavailableAndSkipsKnownIDs(t *testing.T) {
 	h := newSessionHarness(t)

@@ -15,6 +15,29 @@ func TestClaudeProjectSlug(t *testing.T) {
 	}
 }
 
+func TestClaudeConversationSavedLooksAcrossProjectsInTheLaunchConfig(t *testing.T) {
+	cwd := t.TempDir()
+	env := Env{"CLAUDE_CONFIG_DIR": "claude-config"}
+	saved, err := ClaudeConversationSaved(cwd, "exact-id", env)
+	testenv.Must(t, err)
+	if saved {
+		t.Fatal("found a transcript with no projects directory")
+	}
+	project := filepath.Join(cwd, env["CLAUDE_CONFIG_DIR"], "projects", "long-project-slug-with-a-hash")
+	testenv.Must(t, os.MkdirAll(project, 0o755))
+	testenv.Must(t, os.WriteFile(filepath.Join(project, "exact-id.jsonl"), []byte("{}\n"), 0o600))
+	saved, err = ClaudeConversationSaved(cwd, "exact-id", env)
+	testenv.Must(t, err)
+	if !saved {
+		t.Fatal("exact transcript was missed in another project")
+	}
+	saved, err = ClaudeConversationSaved(cwd, "other-id", env)
+	testenv.Must(t, err)
+	if saved {
+		t.Fatal("a different transcript matched the missing ID")
+	}
+}
+
 // The tail reader returns the newest kept user text and the newest
 // assistant text block, stepping over tool results, sidechains and meta
 // entries.

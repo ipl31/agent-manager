@@ -11,6 +11,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/hooks"
 	"github.com/YoanWai/agent-manager/internal/launch"
 	"github.com/YoanWai/agent-manager/internal/lifecyclehook"
+	"github.com/YoanWai/agent-manager/internal/sessionreport"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/sysstat"
@@ -27,6 +28,22 @@ func SnapshotRelaunch(st *store.Store, sess store.Session, tool config.Tool, age
 		snapshot = nil
 	}
 	return st.SetRelaunchSnapshot(sess.ID, snapshot)
+}
+
+func reviveCommand(sess store.Session, tool config.Tool, profile map[string]string) (string, error) {
+	id := sess.AgentSessionID
+	if id != "" && tool.SessionReport == sessionreport.StyleClaude && tool.SessionIDFlag != "" {
+		env := agentsession.Env(launch.Variables(profile, tool))
+		saved, err := agentsession.ClaudeConversationSaved(sess.Cwd, id, env)
+		if err != nil {
+			return "", fmt.Errorf("cannot check conversation %s: %w", id, err)
+		}
+		// Claude accepts a launch ID before it has a transcript to resume.
+		if !saved {
+			return tool.Command + " " + tool.SessionIDFlag + " " + tmux.ShellQuote(id), nil
+		}
+	}
+	return launch.ReviveCommand(tool, id), nil
 }
 
 const pickerInjectionTimeout = 45 * time.Second
@@ -125,12 +142,15 @@ func RelaunchInPane(driver *tmux.Driver, st *store.Store, hookManager *hooks.Man
 		return store.Session{}, "", err
 	}
 	tool = tool.WithChoice(sess.Choice)
-	base := launch.ReviveCommand(tool, sess.AgentSessionID)
-	launchedAt := time.Now()
 	profile, err := st.LaunchEnv(sess.Environment)
 	if err != nil {
 		return store.Session{}, "", err
 	}
+	base, err := reviveCommand(sess, tool, profile)
+	if err != nil {
+		return store.Session{}, "", err
+	}
+	launchedAt := time.Now()
 	command, env, warning, err := launch.Environment(hookManager, sess.Tool, tool, base, sess.ID, sess.Cwd, launchedAt, profile)
 	if err != nil {
 		return store.Session{}, "", err

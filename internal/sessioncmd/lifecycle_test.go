@@ -19,6 +19,43 @@ import (
 	"github.com/YoanWai/agent-manager/internal/testenv"
 )
 
+func TestLifecycleRevivesClaudeWithTheSameIDBeforeAndAfterATurn(t *testing.T) {
+	for _, scenario := range []string{"spawned", "restarted", "saved turn"} {
+		t.Run(scenario, func(t *testing.T) {
+			h := newSessionHarness(t)
+			lifecycle, sess := spawnClaudeForRevive(t, h, harnessRuntime(t, h))
+			id := sess.AgentSessionID
+			if scenario == "restarted" {
+				result, err := lifecycle.Restart(sess, claudeTestPane)
+				testenv.Must(t, err)
+				sess = result.Session
+				if sess.AgentSessionID == id || sess.AgentSessionID == "" {
+					t.Fatalf("restart kept the previous ID or lost it: %q", sess.AgentSessionID)
+				}
+				writeClaudeReviveTranscript(t, h, sess, id)
+				id = sess.AgentSessionID
+				waitForPaneText(t, h.driver, sess.ID, "CLAUDE-LAUNCH --session-id "+id)
+			}
+
+			want := "CLAUDE-LAUNCH --session-id " + id
+			if scenario == "saved turn" {
+				writeClaudeReviveTranscript(t, h, sess, id)
+				want = "CLAUDE-RESUME " + id
+			}
+			killed, err := lifecycle.Kill(sess)
+			testenv.Must(t, err)
+			result, err := lifecycle.Revive(killed, claudeTestPane)
+			testenv.Must(t, err)
+			stored, err := h.store.Get(sess.ID)
+			testenv.Must(t, err)
+			if result.ReusedPane || stored.Status != status.Starting || stored.AgentSessionID != id || stored.AgentLaunchedAt.IsZero() {
+				t.Fatalf("revived row = %+v, reused pane = %v", stored, result.ReusedPane)
+			}
+			waitForPaneText(t, h.driver, sess.ID, want)
+		})
+	}
+}
+
 func TestLifecycleLaunchRollsBackPaneAndHookWhenStoreRejectsRow(t *testing.T) {
 	h := newSessionHarness(t)
 	runtime := harnessRuntime(t, h)
@@ -382,7 +419,7 @@ func TestRelaunchKillsTheNewPaneWhenItsLaunchCannotPersist(t *testing.T) {
 		}
 		return h.store.SetAgentLaunchedAt(sess.ID, launchedAt)
 	}
-	_, err = lifecycle.launchExisting(sess, tool, "sleep 30", PaneSize{Width: 80, Height: 24}, false, false, "", sess.AgentSessionID, bind)
+	_, err = lifecycle.launchExisting(sess, tool, "sleep 30", nil, PaneSize{Width: 80, Height: 24}, false, false, "", sess.AgentSessionID, bind)
 	if !errors.Is(err, store.ErrSessionGone) {
 		t.Fatalf("relaunch error = %v, want ErrSessionGone", err)
 	}

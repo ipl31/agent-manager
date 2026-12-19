@@ -2,6 +2,7 @@ package agentsession
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,14 @@ func ClaudeTranscriptPath(cwd, sessionID string) (string, error) {
 }
 
 func claudeTranscriptPath(env Env, cwd, sessionID string) (string, error) {
+	projects, err := claudeProjectsDir(env, cwd)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(projects, claudeProjectSlug(resolvePath(cwd)), sessionID+".jsonl"), nil
+}
+
+func claudeProjectsDir(env Env, cwd string) (string, error) {
 	configDir := env.get("CLAUDE_CONFIG_DIR")
 	if configDir == "" {
 		home, err := env.homeDir()
@@ -28,7 +37,41 @@ func claudeTranscriptPath(env Env, cwd, sessionID string) (string, error) {
 		}
 		configDir = filepath.Join(home, ".claude")
 	}
-	return filepath.Join(configDir, "projects", claudeProjectSlug(resolvePath(cwd)), sessionID+".jsonl"), nil
+	if !filepath.IsAbs(configDir) {
+		configDir = filepath.Join(cwd, configDir)
+	}
+	return filepath.Join(configDir, "projects"), nil
+}
+
+// ClaudeConversationSaved checks the exact ID across projects, as Claude's
+// --resume does. Reading the directory names also handles hashed project
+// slugs without reproducing Claude's hash.
+func ClaudeConversationSaved(cwd, id string, env Env) (bool, error) {
+	projects, err := claudeProjectsDir(env, cwd)
+	if err != nil {
+		return false, err
+	}
+	dirs, err := os.ReadDir(projects)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var lookupErr error
+	for _, dir := range dirs {
+		if !dir.IsDir() && dir.Type()&os.ModeSymlink == 0 {
+			continue
+		}
+		_, err := os.Stat(filepath.Join(projects, dir.Name(), id+".jsonl"))
+		if err == nil {
+			return true, nil
+		}
+		if lookupErr == nil && !errors.Is(err, os.ErrNotExist) {
+			lookupErr = err
+		}
+	}
+	return false, lookupErr
 }
 
 // claudeProjectSlug names the per-directory folder Claude Code files a

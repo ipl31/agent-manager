@@ -243,7 +243,7 @@ func TestLifecycleHooksRollBackTheConversationTheStartAnnounced(t *testing.T) {
 	}
 	tool := lifecycle.runtime.Config.Tools[sess.Tool]
 	bind := func(time.Time) error { return nil }
-	if _, err := lifecycle.launchExisting(sess, tool, "sleep 30", PaneSize{Width: 80, Height: 24}, false, false, lifecyclehook.ReasonRestart, "new-conversation", bind); err == nil {
+	if _, err := lifecycle.launchExisting(sess, tool, "sleep 30", nil, PaneSize{Width: 80, Height: 24}, false, false, lifecyclehook.ReasonRestart, "new-conversation", bind); err == nil {
 		t.Fatal("a launch whose ack write failed succeeded")
 	}
 	var got []string

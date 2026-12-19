@@ -368,10 +368,18 @@ func (l *Lifecycle) revive(sess store.Session, pane PaneSize, reason string) (Re
 		return RelaunchResult{}, err
 	}
 	tool = tool.WithChoice(sess.Choice)
+	profile, err := l.runtime.Store.LaunchEnv(sess.Environment)
+	if err != nil {
+		return RelaunchResult{}, err
+	}
+	baseCommand, err := reviveCommand(sess, tool, profile)
+	if err != nil {
+		return RelaunchResult{}, err
+	}
 	if err := SnapshotRelaunch(l.runtime.Store, sess, tool, sess.AgentSessionID); err != nil {
 		return RelaunchResult{}, err
 	}
-	return l.launchExisting(sess, tool, launch.ReviveCommand(tool, sess.AgentSessionID), pane, degraded(sess), true, reason, sess.AgentSessionID, func(at time.Time) error {
+	return l.launchExisting(sess, tool, baseCommand, profile, pane, degraded(sess), true, reason, sess.AgentSessionID, func(at time.Time) error {
 		return l.runtime.Store.SetAgentLaunchedAt(sess.ID, at)
 	})
 }
@@ -405,10 +413,14 @@ func (l *Lifecycle) Restart(listed store.Session, pane PaneSize) (RelaunchResult
 		agentSessionID = uuid.NewString()
 		baseCommand += " " + tool.SessionIDFlag + " " + agentSessionID
 	}
+	profile, err := l.runtime.Store.LaunchEnv(sess.Environment)
+	if err != nil {
+		return RelaunchResult{}, err
+	}
 	if err := SnapshotRelaunch(l.runtime.Store, sess, tool, agentSessionID); err != nil {
 		return RelaunchResult{}, err
 	}
-	result, err := l.launchExisting(sess, tool, baseCommand, pane, false, false, lifecyclehook.ReasonRestart, agentSessionID, func(at time.Time) error {
+	result, err := l.launchExisting(sess, tool, baseCommand, profile, pane, false, false, lifecyclehook.ReasonRestart, agentSessionID, func(at time.Time) error {
 		return l.runtime.Store.RestartAgent(sess.ID, agentSessionID, at)
 	})
 	if err == nil {
@@ -421,12 +433,8 @@ func (l *Lifecycle) Restart(listed store.Session, pane PaneSize) (RelaunchResult
 	return result, err
 }
 
-func (l *Lifecycle) launchExisting(sess store.Session, tool config.Tool, baseCommand string, pane PaneSize, degraded, injectPicker bool, reason, conversation string, bind func(time.Time) error) (result RelaunchResult, launchErr error) {
+func (l *Lifecycle) launchExisting(sess store.Session, tool config.Tool, baseCommand string, profile map[string]string, pane PaneSize, degraded, injectPicker bool, reason, conversation string, bind func(time.Time) error) (result RelaunchResult, launchErr error) {
 	launchedAt := time.Now()
-	profile, err := l.runtime.Store.LaunchEnv(sess.Environment)
-	if err != nil {
-		return RelaunchResult{}, err
-	}
 	command, env, warning, err := launch.Environment(l.runtime.Hooks, sess.Tool, tool, baseCommand, sess.ID, sess.Cwd, launchedAt, profile)
 	if err != nil {
 		return RelaunchResult{}, err
