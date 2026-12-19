@@ -25,7 +25,11 @@ func claudeTranscriptPath(env Env, cwd, sessionID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(projects, claudeProjectSlug(resolvePath(cwd)), sessionID+".jsonl"), nil
+	return claudeProjectTranscript(projects, cwd, sessionID), nil
+}
+
+func claudeProjectTranscript(projects, cwd, id string) string {
+	return filepath.Join(projects, claudeProjectSlug(resolvePath(cwd)), id+".jsonl")
 }
 
 func claudeProjectsDir(env Env, cwd string) (string, error) {
@@ -46,10 +50,14 @@ func claudeProjectsDir(env Env, cwd string) (string, error) {
 // ClaudeConversationSaved checks the exact ID across projects, as Claude's
 // --resume does. Reading the directory names also handles hashed project
 // slugs without reproducing Claude's hash.
-func ClaudeConversationSaved(cwd, id string, env Env) (bool, error) {
-	projects, err := claudeProjectsDir(env, cwd)
+func ClaudeConversationSaved(cwd, id string) (bool, error) {
+	projects, err := claudeProjectsDir(managerEnv, cwd)
 	if err != nil {
 		return false, err
+	}
+	// A searchable directory need not allow listing its entries.
+	if _, err := os.Stat(claudeProjectTranscript(projects, cwd, id)); err == nil {
+		return true, nil
 	}
 	dirs, err := os.ReadDir(projects)
 	if errors.Is(err, os.ErrNotExist) {

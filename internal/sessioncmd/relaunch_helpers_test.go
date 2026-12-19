@@ -16,25 +16,22 @@ import (
 
 var claudeTestPane = PaneSize{Width: 150, Height: 24}
 
-func spawnClaudeForRevive(t *testing.T, h *sessionHarness, runtime Runtime) (*Lifecycle, store.Session) {
+func spawnClaudeForRevive(t *testing.T, h *sessionHarness, runtime Runtime, environment string) (*Lifecycle, store.Session) {
 	t.Helper()
 	tool := config.Tool{
 		Command:           "printf 'CLAUDE-LAUNCH %s %s\\n'",
 		SessionIDFlag:     "--session-id",
-		ResumeByIDCommand: "printf 'CLAUDE-RESUME %s\\n' {id}",
+		ResumeByIDCommand: "printf 'CLAUDE-LAUNCH %s %s\\n' --resume {id}",
 		SessionReport:     sessionreport.StyleClaude,
 		MCP:               mcpreg.StyleNone,
 	}
 	runtime.Config.Tools["claude"] = tool
 	lifecycle, err := NewLifecycle(runtime)
 	testenv.Must(t, err)
-	profileDir := t.TempDir()
-	_, err = h.store.SetEnvVars("claude-test", map[string]string{"CLAUDE_CONFIG_DIR": profileDir})
-	testenv.Must(t, err)
 	plan := launch.Assemble("claude", tool, "", false, false)
 	result, err := lifecycle.Spawn(SpawnRequest{
 		Session: store.Session{
-			ID: "clauderevive", Name: "claude-revive", Tool: "claude", Cwd: t.TempDir(), Environment: "claude-test",
+			ID: "clauderevive", Name: "claude-revive", Tool: "claude", Cwd: t.TempDir(), Environment: environment,
 		},
 		Tool: tool,
 		Plan: plan,
@@ -45,11 +42,9 @@ func spawnClaudeForRevive(t *testing.T, h *sessionHarness, runtime Runtime) (*Li
 	return lifecycle, result.Session
 }
 
-func writeClaudeReviveTranscript(t *testing.T, h *sessionHarness, sess store.Session, id string) {
+func writeClaudeReviveTranscript(t *testing.T, sess store.Session, id, configDir string) {
 	t.Helper()
-	profile, err := h.store.LaunchEnv(sess.Environment)
-	testenv.Must(t, err)
-	t.Setenv("CLAUDE_CONFIG_DIR", profile["CLAUDE_CONFIG_DIR"])
+	t.Setenv("CLAUDE_CONFIG_DIR", configDir)
 	path, err := agentsession.ClaudeTranscriptPath(sess.Cwd, id)
 	testenv.Must(t, err)
 	testenv.Must(t, os.MkdirAll(filepath.Dir(path), 0o755))

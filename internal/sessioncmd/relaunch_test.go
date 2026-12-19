@@ -19,38 +19,44 @@ import (
 )
 
 func TestRelaunchInPaneRevivesClaudeBeforeAndAfterATurn(t *testing.T) {
-	for _, scenario := range []string{"unused ID", "saved turn", "lookup failure"} {
+	for _, scenario := range []string{"unused ID", "saved turn", "saved in pane environment", "lookup failure"} {
 		t.Run(scenario, func(t *testing.T) {
+			configDir := t.TempDir()
+			environment := "claude-test"
+			if scenario == "saved in pane environment" {
+				t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+				environment = ""
+			}
 			h := newSessionHarness(t)
+			_, err := h.store.SetEnvVars("claude-test", map[string]string{"CLAUDE_CONFIG_DIR": configDir})
+			testenv.Must(t, err)
 			runtime := harnessRuntime(t, h)
-			lifecycle, sess := spawnClaudeForRevive(t, h, runtime)
+			lifecycle, sess := spawnClaudeForRevive(t, h, runtime, environment)
 			waitForAgentGone(t, h.driver, sess.ID)
 			tool := runtime.Config.Tools["claude"]
 			tool.Command = "printf 'CLAUDE-RELAUNCH %s %s\\n'"
 			want := "CLAUDE-RELAUNCH --session-id " + sess.AgentSessionID
 			switch scenario {
-			case "saved turn":
-				writeClaudeReviveTranscript(t, h, sess, sess.AgentSessionID)
-				want = "CLAUDE-RESUME " + sess.AgentSessionID
+			case "saved turn", "saved in pane environment":
+				writeClaudeReviveTranscript(t, sess, sess.AgentSessionID, configDir)
+				want = "CLAUDE-RELAUNCH --resume " + sess.AgentSessionID
 			case "lookup failure":
-				_, err := h.store.SetEnvVars(sess.Environment, map[string]string{"CLAUDE_CONFIG_DIR": ""})
-				testenv.Must(t, err)
-				t.Setenv("HOME", "")
-				t.Setenv("USERPROFILE", "")
+				testenv.Must(t, os.WriteFile(filepath.Join(configDir, "projects"), nil, 0o600))
 			}
 			runtime.Config.Tools["claude"] = tool
 			result, err := lifecycle.Revive(sess, claudeTestPane)
-			stored, getErr := h.store.Get(sess.ID)
-			testenv.Must(t, getErr)
+			testenv.Must(t, err)
 			if scenario == "lookup failure" {
-				if err == nil || !strings.Contains(err.Error(), "cannot check conversation "+sess.AgentSessionID) {
-					t.Fatalf("revive error = %v, want transcript lookup error", err)
-				}
-				if !stored.AgentLaunchedAt.Equal(sess.AgentLaunchedAt) || stored.AgentSessionID != sess.AgentSessionID {
-					t.Fatalf("lookup failure changed the launch: %+v", stored)
+				waitForPaneText(t, h.driver, sess.ID, "cannot check conversation "+sess.AgentSessionID)
+				waitForAgentGone(t, h.driver, sess.ID)
+				pane, err := h.driver.CapturePane(sess.ID)
+				testenv.Must(t, err)
+				if strings.Contains(pane, "CLAUDE-RELAUNCH") {
+					t.Fatal("launched Claude despite a failed transcript lookup")
 				}
 				return
 			}
+			stored, err := h.store.Get(sess.ID)
 			testenv.Must(t, err)
 			if !result.ReusedPane || stored.Status != status.Starting || stored.AgentSessionID != sess.AgentSessionID || stored.AgentLaunchedAt.IsZero() {
 				t.Fatalf("revived row = %+v, reused pane = %v", stored, result.ReusedPane)

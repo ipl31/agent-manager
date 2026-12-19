@@ -1,6 +1,7 @@
 package agentsession
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,24 +18,48 @@ func TestClaudeProjectSlug(t *testing.T) {
 
 func TestClaudeConversationSavedLooksAcrossProjectsInTheLaunchConfig(t *testing.T) {
 	cwd := t.TempDir()
-	env := Env{"CLAUDE_CONFIG_DIR": "claude-config"}
-	saved, err := ClaudeConversationSaved(cwd, "exact-id", env)
+	t.Setenv("CLAUDE_CONFIG_DIR", "claude-config")
+	saved, err := ClaudeConversationSaved(cwd, "exact-id")
 	testenv.Must(t, err)
 	if saved {
 		t.Fatal("found a transcript with no projects directory")
 	}
-	project := filepath.Join(cwd, env["CLAUDE_CONFIG_DIR"], "projects", "long-project-slug-with-a-hash")
+	project := filepath.Join(cwd, "claude-config", "projects", "long-project-slug-with-a-hash")
 	testenv.Must(t, os.MkdirAll(project, 0o755))
 	testenv.Must(t, os.WriteFile(filepath.Join(project, "exact-id.jsonl"), []byte("{}\n"), 0o600))
-	saved, err = ClaudeConversationSaved(cwd, "exact-id", env)
+	saved, err = ClaudeConversationSaved(cwd, "exact-id")
 	testenv.Must(t, err)
 	if !saved {
 		t.Fatal("exact transcript was missed in another project")
 	}
-	saved, err = ClaudeConversationSaved(cwd, "other-id", env)
+	saved, err = ClaudeConversationSaved(cwd, "other-id")
 	testenv.Must(t, err)
 	if saved {
 		t.Fatal("a different transcript matched the missing ID")
+	}
+}
+
+func TestClaudeConversationSavedFindsItsOwnProjectWithoutListingProjects(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	cwd, configDir := t.TempDir(), t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+	projects := filepath.Join(configDir, "projects")
+	path, err := ClaudeTranscriptPath(cwd, "saved-id")
+	testenv.Must(t, err)
+	testenv.Must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	testenv.Must(t, os.WriteFile(path, []byte("{}\n"), 0o600))
+	testenv.Must(t, os.Chmod(projects, 0o111))
+	t.Cleanup(func() { testenv.Must(t, os.Chmod(projects, 0o755)) })
+	if _, err := os.ReadDir(projects); !errors.Is(err, os.ErrPermission) {
+		t.Skipf("search-only projects directory can be listed or has unexpected permissions: %v", err)
+	}
+	saved, err := ClaudeConversationSaved(cwd, "saved-id")
+	testenv.Must(t, err)
+	if !saved {
+		t.Fatal("known transcript was missed")
+	}
+	if saved, err := ClaudeConversationSaved(cwd, "unknown-id"); saved || !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("unconfirmed conversation = %v, %v; want a permission error", saved, err)
 	}
 }
 

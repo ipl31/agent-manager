@@ -372,14 +372,10 @@ func (l *Lifecycle) revive(sess store.Session, pane PaneSize, reason string) (Re
 	if err != nil {
 		return RelaunchResult{}, err
 	}
-	baseCommand, err := reviveCommand(sess, tool, profile)
-	if err != nil {
-		return RelaunchResult{}, err
-	}
 	if err := SnapshotRelaunch(l.runtime.Store, sess, tool, sess.AgentSessionID); err != nil {
 		return RelaunchResult{}, err
 	}
-	return l.launchExisting(sess, tool, baseCommand, profile, pane, degraded(sess), true, reason, sess.AgentSessionID, func(at time.Time) error {
+	return l.launchExisting(sess, tool, "", profile, pane, degraded(sess), true, reason, sess.AgentSessionID, func(at time.Time) error {
 		return l.runtime.Store.SetAgentLaunchedAt(sess.ID, at)
 	})
 }
@@ -433,9 +429,16 @@ func (l *Lifecycle) Restart(listed store.Session, pane PaneSize) (RelaunchResult
 	return result, err
 }
 
-func (l *Lifecycle) launchExisting(sess store.Session, tool config.Tool, baseCommand string, profile map[string]string, pane PaneSize, degraded, injectPicker bool, reason, conversation string, bind func(time.Time) error) (result RelaunchResult, launchErr error) {
+func (l *Lifecycle) launchExisting(sess store.Session, tool config.Tool, baseCommand string, profile map[string]string, pane PaneSize, degraded, revive bool, reason, conversation string, bind func(time.Time) error) (result RelaunchResult, launchErr error) {
 	launchedAt := time.Now()
-	command, env, warning, err := launch.Environment(l.runtime.Hooks, sess.Tool, tool, baseCommand, sess.ID, sess.Cwd, launchedAt, profile)
+	var command, warning string
+	var env map[string]string
+	var err error
+	if revive {
+		command, env, warning, err = launch.ReviveEnvironment(l.runtime.Hooks, sess, tool, launchedAt, profile)
+	} else {
+		command, env, warning, err = launch.Environment(l.runtime.Hooks, sess.Tool, tool, baseCommand, sess.ID, sess.Cwd, launchedAt, profile)
+	}
 	if err != nil {
 		return RelaunchResult{}, err
 	}
@@ -475,7 +478,7 @@ func (l *Lifecycle) launchExisting(sess store.Session, tool config.Tool, baseCom
 	if err := l.runtime.Store.SetAcked(sess.ID, false); err != nil {
 		return RelaunchResult{}, err
 	}
-	if injectPicker && sess.AgentSessionID == "" && tool.ResumePickerKeys != "" {
+	if revive && sess.AgentSessionID == "" && tool.ResumePickerKeys != "" {
 		InjectPickerKeys(l.runtime.Driver, sess.ID, tool)
 	}
 	return RelaunchResult{Session: sess, LaunchedAt: launchedAt, Degraded: degraded, LabelError: labelErr, Warning: warning}, nil

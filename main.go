@@ -22,6 +22,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/crashreport"
 	"github.com/YoanWai/agent-manager/internal/hooks"
+	"github.com/YoanWai/agent-manager/internal/launch"
 	"github.com/YoanWai/agent-manager/internal/lifecyclehook"
 	"github.com/YoanWai/agent-manager/internal/mcpserver"
 	"github.com/YoanWai/agent-manager/internal/notify"
@@ -146,6 +147,9 @@ func printHelp(w io.Writer, configDir string) error {
 
 func subcommands() map[string]func(args []string) error {
 	table := map[string]func(args []string) error{
+		launch.ClaudeReviveFlagCommand: func(args []string) error {
+			return launch.ClaudeReviveFlag(os.Stdout, args)
+		},
 		"mcp": withConfigDir(func(args []string, caller func() string, configDir string) error {
 			return withBackend(configDir, "mcp", func(backend *sessioncmd.Backend) error {
 				return mcpserver.RunWithBackend(configDir, caller(), version, backend)

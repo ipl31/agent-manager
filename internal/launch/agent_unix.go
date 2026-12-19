@@ -18,6 +18,12 @@ func agentCommand(base string) string {
 	return "exec " + base
 }
 
+const claudeReviveFlagArg = `"$am_revive_flag"`
+
+func claudeRevivePrelude(probe string) string {
+	return "am_revive_flag=$(" + probe + ") || exit $?; "
+}
+
 // asAgentProcess runs a launch line, whose agent is started with exec, in a
 // shell of its own that exports and records its pid first. The agent then
 // runs under that pid, whichever shell the pane holds and however deeply it

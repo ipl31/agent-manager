@@ -1,5 +1,7 @@
 package config
 
+const ClaudeResumeFlag = "--resume"
+
 // builtinTools is the only source of tool definitions, so a release that
 // fixes a CLI's new screen fixes it for everyone on that release.
 const builtinTools = `# Rules are matched top-down against the visible pane text (ANSI stripped);
@@ -26,7 +28,7 @@ session_report = "claude"
 # revive (v) launches a new session with this id, so it can later resume
 # that exact conversation regardless of what else ran in the directory
 session_id_flag = "--session-id"
-resume_by_id_command = "claude --resume {id}"
+resume_by_id_command = "claude ` + ClaudeResumeFlag + ` {id}"
 resume_picker_command = "claude --resume"
 fork_command = "claude --resume {id} --fork-session --session-id {new_id} --name {name}"
 # fallback when a session predates id tracking: resumes the last conversation there

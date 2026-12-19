@@ -11,6 +11,12 @@ func agentCommand(base string) string {
 	return base
 }
 
+const claudeReviveFlagArg = "$am_revive_flag"
+
+func claudeRevivePrelude(probe string) string {
+	return "$am_revive_flag = " + probe + "; if ($LASTEXITCODE -ne 0) { return }; "
+}
+
 func asAgentProcess(_ string, _ int64, command string) string {
 	return command
 }

@@ -20,10 +20,19 @@ import (
 )
 
 func TestLifecycleRevivesClaudeWithTheSameIDBeforeAndAfterATurn(t *testing.T) {
-	for _, scenario := range []string{"spawned", "restarted", "saved turn"} {
+	for _, scenario := range []string{"spawned", "restarted", "saved turn", "saved in server environment"} {
 		t.Run(scenario, func(t *testing.T) {
+			configDir := t.TempDir()
+			environment := "claude-test"
+			if scenario == "saved in server environment" {
+				testenv.SkipPOSIXShell(t)
+				t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+				environment = ""
+			}
 			h := newSessionHarness(t)
-			lifecycle, sess := spawnClaudeForRevive(t, h, harnessRuntime(t, h))
+			_, err := h.store.SetEnvVars("claude-test", map[string]string{"CLAUDE_CONFIG_DIR": configDir})
+			testenv.Must(t, err)
+			lifecycle, sess := spawnClaudeForRevive(t, h, harnessRuntime(t, h), environment)
 			id := sess.AgentSessionID
 			if scenario == "restarted" {
 				result, err := lifecycle.Restart(sess, claudeTestPane)
@@ -32,15 +41,15 @@ func TestLifecycleRevivesClaudeWithTheSameIDBeforeAndAfterATurn(t *testing.T) {
 				if sess.AgentSessionID == id || sess.AgentSessionID == "" {
 					t.Fatalf("restart kept the previous ID or lost it: %q", sess.AgentSessionID)
 				}
-				writeClaudeReviveTranscript(t, h, sess, id)
+				writeClaudeReviveTranscript(t, sess, id, configDir)
 				id = sess.AgentSessionID
 				waitForPaneText(t, h.driver, sess.ID, "CLAUDE-LAUNCH --session-id "+id)
 			}
 
 			want := "CLAUDE-LAUNCH --session-id " + id
-			if scenario == "saved turn" {
-				writeClaudeReviveTranscript(t, h, sess, id)
-				want = "CLAUDE-RESUME " + id
+			if scenario == "saved turn" || scenario == "saved in server environment" {
+				writeClaudeReviveTranscript(t, sess, id, configDir)
+				want = "CLAUDE-LAUNCH --resume " + id
 			}
 			killed, err := lifecycle.Kill(sess)
 			testenv.Must(t, err)
