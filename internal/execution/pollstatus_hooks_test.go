@@ -1,9 +1,11 @@
 package execution
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/YoanWai/agent-manager/internal/hooks"
 	"github.com/YoanWai/agent-manager/internal/status"
@@ -11,6 +13,28 @@ import (
 
 	"github.com/YoanWai/agent-manager/internal/testenv"
 )
+
+func TestFailedClaudeReviveStaysErroredAtItsShellPrompt(t *testing.T) {
+	m := buildModel(t)
+	defaultEngine(t, m)
+	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	sess := store.Session{ID: "revive-failed", Tool: "claude", Status: status.Starting, AgentLaunchedAt: time.Now()}
+	path := m.poller.hooks.ReviveExitFile(sess.ID)
+	testenv.Must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	testenv.Must(t, os.WriteFile(path, fmt.Appendf(nil, "%d 1\n", store.LaunchStamp(sess.AgentLaunchedAt)), 0o600))
+	pane := "No conversation found with session ID: unused\n$ "
+	for range 2 {
+		got := deriveStatus(t, m, sess, pane, false)
+		if got != status.Errored {
+			t.Fatalf("settled status = %q, want errored", got)
+		}
+		sess.Status = got
+	}
+	sess.AgentLaunchedAt = sess.AgentLaunchedAt.Add(time.Second)
+	if got := deriveStatus(t, m, sess, pane, false); got != status.Idle {
+		t.Fatalf("old revive exit affected a later launch: %q", got)
+	}
+}
 
 // A hooks review dialog blocks on the user. The selected row is the
 // activity cutoff and no waiting rule used to match, so a session that

@@ -1,15 +1,18 @@
 package sessioncmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/hooks"
+	"github.com/YoanWai/agent-manager/internal/launch"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/testenv"
@@ -19,7 +22,7 @@ import (
 )
 
 func TestRelaunchInPaneRevivesClaudeBeforeAndAfterATurn(t *testing.T) {
-	for _, scenario := range []string{"unused ID", "saved turn", "saved in pane environment", "lookup failure"} {
+	for _, scenario := range []string{"unused ID", "saved turn", "saved in pane environment", "inconclusive lookup"} {
 		t.Run(scenario, func(t *testing.T) {
 			configDir := t.TempDir()
 			environment := "claude-test"
@@ -40,28 +43,67 @@ func TestRelaunchInPaneRevivesClaudeBeforeAndAfterATurn(t *testing.T) {
 			case "saved turn", "saved in pane environment":
 				writeClaudeReviveTranscript(t, sess, sess.AgentSessionID, configDir)
 				want = "CLAUDE-RELAUNCH --resume " + sess.AgentSessionID
-			case "lookup failure":
+			case "inconclusive lookup":
 				testenv.Must(t, os.WriteFile(filepath.Join(configDir, "projects"), nil, 0o600))
+				want = "CLAUDE-RELAUNCH --resume " + sess.AgentSessionID
 			}
 			runtime.Config.Tools["claude"] = tool
 			result, err := lifecycle.Revive(sess, claudeTestPane)
 			testenv.Must(t, err)
-			if scenario == "lookup failure" {
-				waitForPaneText(t, h.driver, sess.ID, "cannot check conversation "+sess.AgentSessionID)
-				waitForAgentGone(t, h.driver, sess.ID)
-				pane, err := h.driver.CapturePane(sess.ID)
-				testenv.Must(t, err)
-				if strings.Contains(pane, "CLAUDE-RELAUNCH") {
-					t.Fatal("launched Claude despite a failed transcript lookup")
-				}
-				return
-			}
 			stored, err := h.store.Get(sess.ID)
 			testenv.Must(t, err)
 			if !result.ReusedPane || stored.Status != status.Starting || stored.AgentSessionID != sess.AgentSessionID || stored.AgentLaunchedAt.IsZero() {
 				t.Fatalf("revived row = %+v, reused pane = %v", stored, result.ReusedPane)
 			}
 			waitForPaneText(t, h.driver, sess.ID, want)
+		})
+	}
+}
+
+func TestClaudeReviveReportsAFailedNativeResume(t *testing.T) {
+	for _, paneState := range []string{"dead", "shell-backed"} {
+		t.Run(paneState, func(t *testing.T) {
+			configDir := t.TempDir()
+			projects := filepath.Join(configDir, "projects")
+			if goruntime.GOOS == "windows" {
+				testenv.Must(t, os.WriteFile(projects, nil, 0o600))
+			} else {
+				sibling := filepath.Join(projects, "unreadable-sibling")
+				testenv.Must(t, os.MkdirAll(sibling, 0o755))
+				testenv.Must(t, os.Chmod(sibling, 0))
+				t.Cleanup(func() { testenv.Must(t, os.Chmod(sibling, 0o755)) })
+				if _, err := os.Stat(filepath.Join(sibling, "missing.jsonl")); !errors.Is(err, os.ErrPermission) {
+					t.Skipf("cannot make sibling inaccessible: %v", err)
+				}
+			}
+			h := newSessionHarness(t)
+			_, err := h.store.SetEnvVars("claude-test", map[string]string{"CLAUDE_CONFIG_DIR": configDir})
+			testenv.Must(t, err)
+			rt := harnessRuntime(t, h)
+			lifecycle, sess := spawnClaudeForRevive(t, h, rt, "claude-test")
+			waitForAgentGone(t, h.driver, sess.ID)
+			if paneState == "dead" {
+				sess, err = lifecycle.Kill(sess)
+				testenv.Must(t, err)
+			}
+			tool := rt.Config.Tools["claude"]
+			// printf prints the arguments before the invalid conversion makes it exit nonzero.
+			tool.Command = "printf 'CLAUDE-RELAUNCH %s %s\\n%'"
+			rt.Config.Tools["claude"] = tool
+			_, err = lifecycle.Revive(sess, claudeTestPane)
+			if !errors.Is(err, launch.ErrClaudeReviveExit) {
+				t.Fatalf("revive error = %v, want Claude exit failure", err)
+			}
+			pane := waitForPaneText(t, h.driver, sess.ID, "CLAUDE-RELAUNCH --resume "+sess.AgentSessionID)
+			if !strings.Contains(pane, "cannot check conversation "+sess.AgentSessionID) {
+				t.Fatalf("fallback diagnostic missing:\n%s", pane)
+			}
+			waitForAgentGone(t, h.driver, sess.ID)
+			stored, err := h.store.Get(sess.ID)
+			testenv.Must(t, err)
+			if stored.Status != status.Errored || stored.AgentSessionID != sess.AgentSessionID {
+				t.Fatalf("settled row = %+v, want errored with the original ID", stored)
+			}
 		})
 	}
 }

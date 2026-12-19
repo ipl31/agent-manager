@@ -2,6 +2,12 @@
 
 package launch
 
+import (
+	"strconv"
+
+	"github.com/YoanWai/agent-manager/internal/tmux"
+)
+
 // tracksConversations: PowerShell has no exec to hand the agent a pid
 // recorded before it starts, so a Windows launch records no agent and wires
 // no conversation report. A session keeps the conversation it launched with.
@@ -19,4 +25,9 @@ func claudeRevivePrelude(probe string) string {
 
 func asAgentProcess(_ string, _ int64, command string) string {
 	return command
+}
+
+func asRevivedAgentProcess(_, exitFile string, launch int64, command string) string {
+	return "& { " + command + " }; ('" + strconv.FormatInt(launch, 10) +
+		" ' + $LASTEXITCODE) | Set-Content -LiteralPath " + tmux.ShellQuote(exitFile)
 }

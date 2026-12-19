@@ -75,6 +75,9 @@ func (p *Runner) paneVerdict(sess store.Session, pane string, agentAlive bool, p
 			if err := p.hooks.Remove(sess.ID); err != nil {
 				return "", err
 			}
+			if exit, ok := p.hooks.ReviveExit(sess.ID, store.LaunchStamp(sess.AgentLaunchedAt)); ok && exit != 0 {
+				return status.Errored, nil
+			}
 		} else if report, ok := p.hooks.Read(sess.ID); ok && report.State != hooks.Submitted {
 			// A submit can be turned away by a hook, which leaves nothing
 			// after it, so the pane decides until a turn event lands.

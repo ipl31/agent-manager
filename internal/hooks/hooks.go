@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -152,6 +153,25 @@ func (m *Manager) AgentFile(id string) string {
 	return filepath.Join(m.dir, id+".agent")
 }
 
+func (m *Manager) ReviveExitFile(id string) string {
+	return filepath.Join(m.dir, id+".revive-exit")
+}
+
+// ReviveExit is stamped by the pane launcher, even when the probe or agent
+// exits before any Claude hook can run.
+func (m *Manager) ReviveExit(id string, launch int64) (int, bool) {
+	raw, err := os.ReadFile(m.ReviveExitFile(id))
+	if err != nil {
+		return 0, false
+	}
+	stamp, code, ok := strings.Cut(strings.TrimSpace(string(raw)), " ")
+	if !ok || stamp != strconv.FormatInt(launch, 10) {
+		return 0, false
+	}
+	exit, err := strconv.Atoi(code)
+	return exit, err == nil
+}
+
 // Each launch has its own path so an older follower cannot consume a relaunch's records.
 func (m *Manager) TelemetryFile(id string, launch int64) string {
 	return filepath.Join(m.dir, fmt.Sprintf("%s.%d.otel", id, launch))
@@ -160,6 +180,9 @@ func (m *Manager) TelemetryFile(id string, launch int64) string {
 // RemoveAgentFiles drops what a session's launches recorded about its agent.
 func (m *Manager) RemoveAgentFiles(id string) error {
 	if err := removeIfExists(m.AgentFile(id)); err != nil {
+		return err
+	}
+	if err := removeIfExists(m.ReviveExitFile(id)); err != nil {
 		return err
 	}
 	files, err := os.ReadDir(m.dir)

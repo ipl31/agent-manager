@@ -449,10 +449,10 @@ func (l *Lifecycle) launchExisting(sess store.Session, tool config.Tool, baseCom
 	if err := l.createPane(sess, command, env, size); err != nil {
 		return RelaunchResult{}, err
 	}
-	var announced bool
+	var announced, keepFailedPane bool
 	stopped := sess
 	defer func() {
-		if launchErr != nil {
+		if launchErr != nil && !keepFailedPane {
 			_, cleanupErr := l.stopFailedLaunch(stopped, announced)
 			if cleanupErr != nil {
 				launchErr = errors.Join(launchErr, fmt.Errorf("stop failed launch of %s: %w", sess.Name, cleanupErr))
@@ -471,6 +471,16 @@ func (l *Lifecycle) launchExisting(sess store.Session, tool config.Tool, baseCom
 	}
 	sess.Status = status.Starting
 	sess.AgentLaunchedAt = launchedAt
+	if revive {
+		if err := launch.WaitForRevive(l.runtime.Hooks, sess, tool); err != nil {
+			if sess.Archived {
+				return RelaunchResult{}, err
+			}
+			statusErr := l.runtime.Store.UpdateStatus(sess.ID, status.Errored)
+			keepFailedPane = statusErr == nil
+			return RelaunchResult{}, errors.Join(err, statusErr)
+		}
+	}
 	started := sess
 	started.AgentSessionID = conversation
 	l.emitStart(started, reason)

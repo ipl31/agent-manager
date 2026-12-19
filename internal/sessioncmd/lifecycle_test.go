@@ -65,6 +65,31 @@ func TestLifecycleRevivesClaudeWithTheSameIDBeforeAndAfterATurn(t *testing.T) {
 	}
 }
 
+func TestFailedClaudeRestoreClosesTheNewPane(t *testing.T) {
+	h := newSessionHarness(t)
+	rt := harnessRuntime(t, h)
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	// Make the probe inconclusive so it takes the native resume path.
+	configDir := t.TempDir()
+	testenv.Must(t, os.WriteFile(filepath.Join(configDir, "projects"), nil, 0o600))
+	_, err := h.store.SetEnvVars("claude-test", map[string]string{"CLAUDE_CONFIG_DIR": configDir})
+	testenv.Must(t, err)
+	lifecycle, sess := spawnClaudeForRevive(t, h, rt, "claude-test")
+	res, err := lifecycle.ArchiveForHuman(ArchiveSelection{Sessions: []store.Session{sess}})
+	testenv.Must(t, err)
+	tool := rt.Config.Tools["claude"]
+	tool.Command = "printf 'CLAUDE-RESTORE %s %s\\n%'"
+	rt.Config.Tools["claude"] = tool
+	if _, err := lifecycle.RestoreForHuman(ArchiveSelection{Sessions: res.Sessions}, claudeTestPane); !errors.Is(err, launch.ErrClaudeReviveExit) {
+		t.Fatalf("restore error = %v, want Claude exit failure", err)
+	}
+	stored, err := h.store.Get(sess.ID)
+	testenv.Must(t, err)
+	if !stored.Archived || stored.Status != status.Dead || h.driver.Exists(sess.ID) {
+		t.Fatalf("failed restore left an active pane or row: %+v", stored)
+	}
+}
+
 func TestLifecycleLaunchRollsBackPaneAndHookWhenStoreRejectsRow(t *testing.T) {
 	h := newSessionHarness(t)
 	runtime := harnessRuntime(t, h)

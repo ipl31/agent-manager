@@ -1,6 +1,7 @@
 package sessioncmd
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -145,6 +146,9 @@ func RelaunchInPane(driver *tmux.Driver, st *store.Store, hookManager *hooks.Man
 	}
 	sess.AgentLaunchedAt = launchedAt
 	sess.Status = status.Starting
+	if err := launch.WaitForRevive(hookManager, sess, tool); err != nil {
+		return store.Session{}, "", errors.Join(err, st.UpdateStatus(sess.ID, status.Errored))
+	}
 	emit(events, tool, startEvent(sess, reason))
 	// A leftover ack from the agent that exited must not swallow the first
 	// finished alert of the one taking its place.

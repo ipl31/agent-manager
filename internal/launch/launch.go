@@ -218,10 +218,10 @@ func Variables(profile map[string]string, tool config.Tool) map[string]string {
 // empty unless the tool's MCP registration timed out; the session then
 // starts without the agent-manager tools.
 func Environment(manager *hooks.Manager, toolName string, tool config.Tool, baseCommand, id, cwd string, launchedAt time.Time, profile map[string]string) (string, map[string]string, string, error) {
-	return environment(manager, toolName, tool, baseCommand, id, cwd, launchedAt, profile, "")
+	return environment(manager, toolName, tool, baseCommand, id, cwd, launchedAt, profile, "", "")
 }
 
-func environment(manager *hooks.Manager, toolName string, tool config.Tool, baseCommand, id, cwd string, launchedAt time.Time, profile map[string]string, prelude string) (string, map[string]string, string, error) {
+func environment(manager *hooks.Manager, toolName string, tool config.Tool, baseCommand, id, cwd string, launchedAt time.Time, profile map[string]string, prelude, reviveExitFile string) (string, map[string]string, string, error) {
 	var warning string
 	if err := config.CheckSupported(toolName); err != nil {
 		return "", nil, "", err
@@ -281,8 +281,14 @@ func environment(manager *hooks.Manager, toolName string, tool config.Tool, base
 		}
 	}
 	agentFile := manager.AgentFile(id)
+	wrap := func(command string) string {
+		if reviveExitFile != "" {
+			return asRevivedAgentProcess(agentFile, reviveExitFile, stamp, prelude+command)
+		}
+		return asAgentProcess(agentFile, stamp, command)
+	}
 	if tool.StatusSource != hooks.StatusSourceClaude {
-		return asAgentProcess(agentFile, stamp, prelude+command), env, warning, nil
+		return wrap(command), env, warning, nil
 	}
 	trackCommand := ""
 	if tracksConversations && tool.SessionReport == sessionreport.StyleClaude {
@@ -296,7 +302,7 @@ func environment(manager *hooks.Manager, toolName string, tool config.Tool, base
 		return "", nil, "", err
 	}
 	env[hooks.EnvStatusFile] = manager.StatusFile(id)
-	return asAgentProcess(agentFile, stamp, prelude+command+" --settings "+tmux.ShellQuote(settingsPath)), env, warning, nil
+	return wrap(command + " --settings " + tmux.ShellQuote(settingsPath)), env, warning, nil
 }
 
 // executablePath is settled as the process starts, while the binary it
