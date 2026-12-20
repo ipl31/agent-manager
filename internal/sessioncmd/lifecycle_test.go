@@ -129,6 +129,60 @@ func TestLifecycleArchivePartialResultKeepsKilledSessionUnarchived(t *testing.T)
 	}
 }
 
+func TestCommandArchiveReportsTerminalFailure(t *testing.T) {
+	for _, failSnapshot := range []bool{true, false} {
+		t.Run(fmt.Sprintf("snapshot failure=%v", failSnapshot), func(t *testing.T) {
+			h := newSessionHarness(t)
+			target, err := h.sessions.Create(h.caller.ID, CreateSessionOptions{Name: "worker", Prompt: "AGENT-SCREEN"})
+			testenv.Must(t, err)
+			child, err := h.terminals.Create(target.ID, CreateTerminalOptions{})
+			testenv.Must(t, err)
+			_, err = h.terminals.Send(target.ID, child.ID, "echo TERMINAL-SCREEN", nil)
+			testenv.Must(t, err)
+			waitForSessionOutput(t, h.sessions, h.caller.ID, target.ID, "AGENT-SCREEN")
+			waitForTerminalOutput(t, h.terminals, target.ID, child.ID, "TERMINAL-SCREEN")
+
+			runtime := harnessRuntime(t, h)
+			const failure = "terminal write refused"
+			if failSnapshot {
+				runtime.Snapshot = func(id, pane string) error {
+					if id == child.ID {
+						return errors.New(failure)
+					}
+					return h.store.SetSnapshot(id, pane)
+				}
+			} else {
+				db, err := sql.Open("sqlite", filepath.Join(h.sessions.configDir, "state.db"))
+				testenv.Must(t, err)
+				defer db.Close()
+				_, err = db.Exec(fmt.Sprintf(`CREATE TRIGGER refuse_child_archive BEFORE UPDATE OF archived ON sessions
+					WHEN NEW.id = '%s' AND NEW.archived = 1 BEGIN SELECT RAISE(ABORT, '%s'); END`, child.ID, failure))
+				testenv.Must(t, err)
+			}
+			lifecycle, err := NewLifecycle(runtime)
+			testenv.Must(t, err)
+			result, err := lifecycle.SetArchivedForSession(h.caller.ID, target.ID, true, MCPVocabulary())
+			if err == nil || !strings.Contains(err.Error(), failure) || result.ID != "" {
+				t.Fatalf("command archive result = %+v, error = %v", result, err)
+			}
+
+			for _, id := range []string{target.ID, child.ID} {
+				row, err := h.store.Get(id)
+				testenv.Must(t, err)
+				wantArchived := !failSnapshot && id == target.ID
+				running := h.driver.Exists(id)
+				wantStatus := status.Dead
+				if failSnapshot {
+					wantStatus = status.Starting
+				}
+				if row.Archived != wantArchived || running != failSnapshot || row.Status != wantStatus {
+					t.Errorf("row %s: archived=%v, running=%v, status=%s", row.Name, row.Archived, running, row.Status)
+				}
+			}
+		})
+	}
+}
+
 func TestLifecycleRestoreReportsCompletedSessionsBeforeFailure(t *testing.T) {
 	h := newSessionHarness(t)
 	first, err := h.sessions.Create(h.caller.ID, CreateSessionOptions{Name: "first"})

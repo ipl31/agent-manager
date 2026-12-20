@@ -12,7 +12,6 @@ import (
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/keybind/keybindtest"
-	"github.com/YoanWai/agent-manager/internal/sessioncmd"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/testfixture"
@@ -450,7 +449,7 @@ func TestWholeGroupArchiveRestoreIncludesFilteredAndArchivedRows(t *testing.T) {
 	}
 }
 
-func TestLivePublicArchiveRestoresWithoutRelaunchBeforeKill(t *testing.T) {
+func TestLegacyLiveArchiveRestoresWithoutRelaunchBeforeKill(t *testing.T) {
 	m := buildModel(t)
 	createSession(t, m, "live", t.TempDir(), "")
 	sess := m.workspace.sessions[0]
@@ -459,9 +458,7 @@ func TestLivePublicArchiveRestoresWithoutRelaunchBeforeKill(t *testing.T) {
 	testenv.Must(t, err)
 	pid, err := m.services.tmux.PanePID(sess.ID)
 	testenv.Must(t, err)
-	if _, err := m.services.lifecycle.SetArchivedForSession("", sess.ID, true, sessioncmd.Vocabulary{}); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Must(t, m.services.store.SetArchived(sess.ID, true))
 	m.rail.SetArchived(true)
 	m.applyCmd(t, m.refreshCmd())
 	m.selectSessionRow(t, sess.Name)

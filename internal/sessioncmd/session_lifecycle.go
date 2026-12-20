@@ -138,9 +138,8 @@ func (s *Sessions) ReviveConversation(sessionID, targetID, resume string) (Sessi
 	return result, nil
 }
 
-// Archive parks a session out of the active list, or restores it. A live
-// pane keeps running; archiving only changes where the row is filed, and
-// the last screen is captured first so an archived row still shows one.
+// Archive saves the screens and stops the target and its terminals before
+// archiving them. Command restore returns the target to the active list.
 func (s *Sessions) Archive(sessionID, targetID string, archived bool) (Session, error) {
 	request := ArchiveRequest{CallerID: sessionID, TargetID: targetID, Archived: archived, Words: s.words}
 	if s.archiveOwner != nil {

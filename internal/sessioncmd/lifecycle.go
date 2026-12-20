@@ -519,11 +519,12 @@ func (l *Lifecycle) launchExisting(sess store.Session, tool config.Tool, baseCom
 	return RelaunchResult{Session: sess, LaunchedAt: launchedAt, Degraded: degraded, LabelError: labelErr, Warning: warning}, nil
 }
 
-// SetArchivedForSession implements agent-command archive policy: one target,
-// no self-archive, and no pane termination.
+// SetArchivedForSession uses the interactive archive operation after command
+// validation. Command restore only returns the target to the active list.
 func (l *Lifecycle) SetArchivedForSession(callerID, targetID string, archived bool, words Vocabulary) (Session, error) {
 	runtime := runtime{cfg: l.runtime.Config, words: words, store: l.runtime.Store, driver: l.runtime.Driver}
-	if _, err := runtime.optionalCaller(callerID); err != nil {
+	caller, err := runtime.optionalCaller(callerID)
+	if err != nil {
 		return Session{}, err
 	}
 	target, err := runtime.agent(targetID)
@@ -533,24 +534,34 @@ func (l *Lifecycle) SetArchivedForSession(callerID, targetID string, archived bo
 	if target.ID == callerID && archived {
 		return Session{}, fmt.Errorf("a session archives itself with %s, which waits for this turn to end", words.ArchiveSelf)
 	}
-	running := l.runtime.Driver.Exists(target.ID)
-	if archived && running {
-		if pane, err := l.runtime.Driver.CapturePane(target.ID); err == nil && pane != "" {
-			if err := l.runtime.Snapshot(target.ID, pane); err != nil {
-				return Session{}, err
-			}
+	if archived {
+		if caller.ParentID == target.ID {
+			return Session{}, errors.New("archiving this session would stop the calling terminal; archive it from Agent Manager or an outside shell")
 		}
+		children, err := l.runtime.Store.Children(target.ID)
+		if err != nil {
+			return Session{}, err
+		}
+		result, err := l.ArchiveForHuman(ArchiveSelection{
+			Sessions: append([]store.Session{target}, children...),
+			Reason:   lifecyclehook.ReasonAgent,
+		})
+		if err != nil {
+			return Session{}, err
+		}
+		target = result.Sessions[0]
+	} else {
+		if err := l.runtime.Store.SetArchived(target.ID, false); err != nil {
+			return Session{}, err
+		}
+		target.Archived = false
+		l.emitArchived(target, lifecyclehook.ReasonAgent, false)
 	}
-	if err := l.runtime.Store.SetArchived(target.ID, archived); err != nil {
-		return Session{}, err
-	}
-	target.Archived = archived
-	l.emitArchived(target, lifecyclehook.ReasonAgent, archived)
-	return runtime.sessionInfo(target, running, false), nil
+	return runtime.sessionInfo(target, l.runtime.Driver.Exists(target.ID), false), nil
 }
 
-// ArchiveForHuman preserves the interactive action: capture every live pane
-// before ending any of them, then archive the selected rows or group.
+// ArchiveForHuman captures every live pane before ending any of them, then
+// archives the selected rows or group.
 func (l *Lifecycle) ArchiveForHuman(selection ArchiveSelection) (ArchiveResult, error) {
 	partial := func(sessions []store.Session, archived bool) ArchiveResult {
 		return ArchiveResult{Sessions: sessions, GroupPath: selection.GroupPath, Archived: archived, GroupChanged: archived && selection.GroupPath != ""}

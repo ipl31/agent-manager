@@ -71,8 +71,7 @@ func TestSendAndWaitRefuseATargetTheManagerNoLongerPolls(t *testing.T) {
 	if _, err := h.sessions.Archive(h.caller.ID, created.ID, true); err != nil {
 		t.Fatalf("Archive: %v", err)
 	}
-	// The pane is still alive, so nothing else would catch this: an archived
-	// row is skipped by the poller, and the message would queue forever.
+	// The target must be restored before it can be revived.
 	if _, err := h.sessions.Send(h.caller.ID, created.ID, "rebase on main"); err == nil ||
 		!strings.Contains(err.Error(), "archived") {
 		t.Fatalf("send to an archived session = %v", err)
@@ -372,9 +371,6 @@ func TestASenderIsToldWhenItsRecipientLeftTheManagersReach(t *testing.T) {
 
 	if _, err := h.sessions.Archive(h.caller.ID, worker.ID, false); err != nil {
 		t.Fatalf("restore: %v", err)
-	}
-	if _, err := h.sessions.Kill(h.caller.ID, worker.ID); err != nil {
-		t.Fatalf("Kill: %v", err)
 	}
 	state, err = h.sessions.MessageStatus(h.caller.ID, sent.MessageID)
 	if err != nil {

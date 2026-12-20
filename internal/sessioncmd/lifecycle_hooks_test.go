@@ -166,6 +166,16 @@ func TestLifecycleHooksCoverReviveRestartArchiveRestoreDeleteAndAfterTurn(t *tes
 		t.Fatalf("agent restore = %v", eventNames(got))
 	}
 
+	_, err = lifecycle.Revive(sess, PaneSize{Width: 80, Height: 24})
+	testenv.Must(t, err)
+	rec.Reset()
+	_, err = lifecycle.SetArchivedForSession(h.caller.ID, sess.ID, true, MCPVocabulary())
+	testenv.Must(t, err)
+	got = rec.Events()
+	if len(got) != 3 || got[0].Name != lifecyclehook.EventSessionKill || got[0].Reason != lifecyclehook.ReasonArchive || got[2].Name != lifecyclehook.EventSessionArchive || got[2].Reason != lifecyclehook.ReasonAgent {
+		t.Fatalf("agent archive = %v", eventNames(got))
+	}
+
 	rec.Reset()
 	if _, err := lifecycle.DeleteForHuman(DeleteSelection{Sessions: []store.Session{sess}}); err != nil {
 		t.Fatal(err)

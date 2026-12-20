@@ -47,12 +47,12 @@ func TestSessionOwnerPreservesArchiveAndRestore(t *testing.T) {
 	waitForSessionOutput(t, h.sessions, h.caller.ID, created.ID, "OWNER-SNAPSHOT")
 	cfg, err := h.sessions.loadConfig()
 	testenv.Must(t, err)
-	owner := NewSessionOwner(cfg, h.store, h.driver)
+	owner := NewSessionOwner(cfg, h.store, h.driver, harnessRuntime(t, h).Hooks)
 	h.sessions.archiveOwner = owner
 	archived, err := h.sessions.Archive(h.caller.ID, created.ID, true)
 	testenv.Must(t, err)
-	if !archived.Archived || !archived.Running || !h.driver.Exists(created.ID) {
-		t.Fatalf("archive changed pane lifetime: %+v", archived)
+	if !archived.Archived || archived.Running || h.driver.Exists(created.ID) {
+		t.Fatalf("archive left the pane running: %+v", archived)
 	}
 	snapshot, err := h.store.Snapshot(created.ID)
 	testenv.Must(t, err)
@@ -64,7 +64,7 @@ func TestSessionOwnerPreservesArchiveAndRestore(t *testing.T) {
 	}
 	restored, err := h.sessions.Archive(h.caller.ID, created.ID, false)
 	testenv.Must(t, err)
-	if restored.Archived || !restored.Running {
+	if restored.Archived || restored.Running || h.driver.Exists(created.ID) {
 		t.Fatalf("restore = %+v", restored)
 	}
 	if _, err := h.store.ListSessions(true); err != nil {

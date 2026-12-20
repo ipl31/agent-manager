@@ -17,16 +17,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// deliverable refuses a target the manager would never type into. An
-// archived session keeps its pane, so it looks reachable, but the poller
-// skips archived rows and a message queued for one would sit unread until
-// the queue filled up.
+// deliverable refuses a target the manager would never type into.
 func (r *runtime) deliverable(target store.Session) error {
-	if !r.driver.Exists(target.ID) {
-		return fmt.Errorf("session %s is not running; revive it with %s first", target.ID, r.words.Revive)
-	}
 	if target.Archived {
 		return fmt.Errorf("session %s is archived, so Agent Manager no longer polls it; restore it with %s first", target.ID, r.words.Restore)
+	}
+	if !r.driver.Exists(target.ID) {
+		return fmt.Errorf("session %s is not running; revive it with %s first", target.ID, r.words.Revive)
 	}
 	if r.cfg.Tools[target.Tool].ActivityCutoff == "" {
 		return fmt.Errorf("session %s gives Agent Manager no way to tell when it is ready to read a message: %s", target.ID, unreadableTool(r.cfg, target.Tool))

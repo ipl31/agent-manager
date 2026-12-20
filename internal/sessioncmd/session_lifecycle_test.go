@@ -54,32 +54,61 @@ func TestSessionsKillKeepsTheScreenAndReviveBringsItBack(t *testing.T) {
 	}
 }
 
-func TestSessionsArchiveHidesAndRestores(t *testing.T) {
+func TestSessionsArchiveStopsTargetAndItsTerminalAndKeepsTheirScreens(t *testing.T) {
 	h := newSessionHarness(t)
-	created, err := h.sessions.Create(h.caller.ID, CreateSessionOptions{Name: "worker"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
+	created, err := h.sessions.Create(h.caller.ID, CreateSessionOptions{Name: "worker", Prompt: "AGENT-SCREEN"})
+	testenv.Must(t, err)
+	child, err := h.terminals.Create(created.ID, CreateTerminalOptions{})
+	testenv.Must(t, err)
+	_, err = h.terminals.Send(created.ID, child.ID, "echo TERMINAL-SCREEN", nil)
+	testenv.Must(t, err)
+	waitForTerminalOutput(t, h.terminals, created.ID, child.ID, "TERMINAL-SCREEN")
+	waitForSessionOutput(t, h.sessions, h.caller.ID, created.ID, "AGENT-SCREEN")
+	testenv.Must(t, h.store.SetAgentSessionID(created.ID, "conversation-proof"))
+
+	if _, err := h.sessions.Archive(child.ID, created.ID, true); err == nil || !strings.Contains(err.Error(), "calling terminal") {
+		t.Fatalf("archive from a terminal under the target = %v", err)
 	}
+	for _, id := range []string{created.ID, child.ID} {
+		row, err := h.store.Get(id)
+		testenv.Must(t, err)
+		if row.Archived || !h.driver.Exists(id) {
+			t.Fatalf("refused archive changed row or pane for %s: %+v", id, row)
+		}
+	}
+
 	archived, err := h.sessions.Archive(h.caller.ID, created.ID, true)
-	if err != nil {
-		t.Fatalf("Archive: %v", err)
+	testenv.Must(t, err)
+	if !archived.Archived || archived.Running || archived.Status != status.Dead || archived.AgentSessionID != "conversation-proof" {
+		t.Fatalf("archive result = %+v", archived)
 	}
-	if !archived.Archived || !archived.Running {
-		t.Fatalf("archiving must not stop the pane: %+v", archived)
-	}
-	stored, err := h.store.Get(created.ID)
-	if err != nil || !stored.Archived {
-		t.Fatalf("stored archived = %+v err=%v", stored, err)
+	for id, marker := range map[string]string{created.ID: "AGENT-SCREEN", child.ID: "TERMINAL-SCREEN"} {
+		stored, err := h.store.Get(id)
+		testenv.Must(t, err)
+		if !stored.Archived || stored.Status != status.Dead || h.driver.Exists(id) {
+			t.Errorf("archived row or pane for %s = %+v", id, stored)
+		}
+		screen, err := h.store.Snapshot(id)
+		testenv.Must(t, err)
+		if !strings.Contains(screen, marker) {
+			t.Errorf("saved screen for %s = %q, want %q", id, screen, marker)
+		}
 	}
 	restored, err := h.sessions.Archive(h.caller.ID, created.ID, false)
-	if err != nil {
-		t.Fatalf("restore: %v", err)
-	}
-	if restored.Archived {
+	testenv.Must(t, err)
+	if restored.Archived || restored.Running || restored.AgentSessionID != "conversation-proof" || h.driver.Exists(created.ID) {
 		t.Fatalf("restored session = %+v", restored)
+	}
+	childRow, err := h.store.Get(child.ID)
+	testenv.Must(t, err)
+	if !childRow.Archived || h.driver.Exists(child.ID) {
+		t.Fatalf("restoring the target affected its terminal: %+v", childRow)
 	}
 	if _, err := h.sessions.Archive(h.caller.ID, h.caller.ID, true); err == nil || !strings.Contains(err.Error(), "archive_self") {
 		t.Fatalf("archiving itself = %v, want archive_self named", err)
+	}
+	if !h.driver.Exists(h.caller.ID) {
+		t.Fatal("the caller's pane was stopped")
 	}
 }
 
