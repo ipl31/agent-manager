@@ -708,13 +708,24 @@ func TestConfirmedGroupArchiveHidesTheSubtreeAtOnce(t *testing.T) {
 
 func TestArchiveReconcilesDurableRowsBeforeLaterFailure(t *testing.T) {
 	t.Parallel()
-	m := buildModel(t)
-	first := store.Session{ID: "cafe", Name: "first", Tool: "claude", Cwd: t.TempDir(), Status: status.Dead}
-	testenv.Must(t, m.services.store.CreateSession(first))
+	dbPath := filepath.Join(t.TempDir(), "state.db")
+	m := buildModelWithStorePath(t, dbPath)
+	socket := m.services.tmux.SocketPath()
+	first := store.Session{ID: "cafe", Name: "first", Tool: "claude", Cwd: t.TempDir(), Status: status.Dead, TmuxSocket: socket}
+	second := store.Session{ID: "beef", Name: "second", Tool: "claude", Cwd: t.TempDir(), Status: status.Dead, TmuxSocket: socket}
+	for _, sess := range []store.Session{first, second} {
+		testenv.Must(t, m.services.store.CreateSession(sess))
+	}
+	db, err := sql.Open("sqlite", dbPath)
+	testenv.Must(t, err)
+	defer db.Close()
+	_, err = db.Exec(`CREATE TRIGGER refuse_archive BEFORE UPDATE OF archived ON sessions
+		WHEN NEW.id = 'beef' AND NEW.archived = 1 BEGIN SELECT RAISE(ABORT, 'archive write refused'); END`)
+	testenv.Must(t, err)
 	loadStoredRows(t, m)
-	m.openConfirm(confirmTarget{prompt: uidialogs.Confirm{Action: uidialogs.ConfirmArchive}, lifecycle: uilifecycle.Target{Action: uilifecycle.Action(uidialogs.ConfirmArchive), Sessions: []store.Session{first, {ID: "beef", Status: status.Dead}}}})
-	if err := m.archiveConfirmed(); err == nil {
-		t.Fatal("expected missing second row failure")
+	m.openConfirm(confirmTarget{prompt: uidialogs.Confirm{Action: uidialogs.ConfirmArchive}, lifecycle: uilifecycle.Target{Action: uilifecycle.Action(uidialogs.ConfirmArchive), Sessions: []store.Session{first, second}}})
+	if err := m.archiveConfirmed(); err == nil || !strings.Contains(err.Error(), "archive write refused") {
+		t.Fatalf("archive error = %v", err)
 	}
 	got, _ := m.sessionByID(first.ID)
 	if !got.Archived {

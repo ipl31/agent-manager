@@ -331,26 +331,18 @@ func (l *Lifecycle) recordKilled(sess store.Session, reason string) (store.Sessi
 // conversation the agent reported, and the agent's last conversation is
 // settled before the revive command is built.
 func (l *Lifecycle) Revive(listed store.Session, pane PaneSize) (RelaunchResult, error) {
-	if err := l.requireHooks(); err != nil {
-		return RelaunchResult{}, err
-	}
-	sess, err := l.runtime.Store.RequireSession(listed.ID)
-	if err != nil {
-		return RelaunchResult{}, err
-	}
-	if sess.Archived {
-		return RelaunchResult{}, fmt.Errorf("session %s is archived; restore it before reviving", sess.Name)
-	}
-	return l.revive(sess, pane, lifecyclehook.ReasonRevive, resumeOverride{})
+	return l.ReviveConversation(listed, pane, "")
 }
 
 // ReviveConversation revives like Revive, resuming conversation resume
 // instead of the one the row holds, and records it on the row once the
 // launch is up.
 func (l *Lifecycle) ReviveConversation(listed store.Session, pane PaneSize, resume string) (RelaunchResult, error) {
-	if strings.TrimSpace(resume) == "" {
-		return l.Revive(listed, pane)
+	release, err := l.runtime.Store.LockLifecycle()
+	if err != nil {
+		return RelaunchResult{}, err
 	}
+	defer release()
 	if err := l.requireHooks(); err != nil {
 		return RelaunchResult{}, err
 	}
@@ -360,6 +352,9 @@ func (l *Lifecycle) ReviveConversation(listed store.Session, pane PaneSize, resu
 	}
 	if sess.Archived {
 		return RelaunchResult{}, fmt.Errorf("session %s is archived; restore it before reviving", sess.Name)
+	}
+	if strings.TrimSpace(resume) == "" {
+		return l.revive(sess, pane, lifecyclehook.ReasonRevive, resumeOverride{})
 	}
 	tool, ok := l.runtime.Config.Tools[sess.Tool]
 	if !ok {
@@ -428,6 +423,11 @@ func (l *Lifecycle) revive(sess store.Session, pane PaneSize, reason string, ove
 }
 
 func (l *Lifecycle) Restart(listed store.Session, pane PaneSize) (RelaunchResult, error) {
+	release, err := l.runtime.Store.LockLifecycle()
+	if err != nil {
+		return RelaunchResult{}, err
+	}
+	defer release()
 	if err := l.requireHooks(); err != nil {
 		return RelaunchResult{}, err
 	}
@@ -532,6 +532,11 @@ func (l *Lifecycle) SetArchivedForSession(callerID, targetID string, archived bo
 	if err != nil {
 		return Session{}, err
 	}
+	release, err := l.runtime.Store.LockLifecycle()
+	if err != nil {
+		return Session{}, err
+	}
+	defer release()
 	target, err := runtime.agent(targetID)
 	if err != nil {
 		return Session{}, err
@@ -547,7 +552,7 @@ func (l *Lifecycle) SetArchivedForSession(callerID, targetID string, archived bo
 		if err != nil {
 			return Session{}, err
 		}
-		result, err := l.ArchiveForHuman(ArchiveSelection{
+		result, err := l.archive(ArchiveSelection{
 			Sessions: append([]store.Session{target}, children...),
 			Reason:   lifecyclehook.ReasonAgent,
 		})
@@ -567,6 +572,36 @@ func (l *Lifecycle) SetArchivedForSession(callerID, targetID string, archived bo
 // ArchiveForHuman captures every live pane before ending any of them, then
 // archives the selected rows or group.
 func (l *Lifecycle) ArchiveForHuman(selection ArchiveSelection) (ArchiveResult, error) {
+	st := l.runtime.Store
+	release, err := st.LockLifecycle()
+	if err != nil {
+		return ArchiveResult{}, err
+	}
+	defer release()
+
+	if selection.GroupPath != "" {
+		current, err := st.SessionsInSubtree(selection.GroupPath)
+		if err != nil {
+			return ArchiveResult{}, err
+		}
+		if !SameSessionIDs(selection.Sessions, current) {
+			return ArchiveResult{}, errors.New("sessions changed since confirmation; review the selection and try again")
+		}
+		selection.Sessions = current
+	} else {
+		selection.Sessions = slices.Clone(selection.Sessions)
+		for i, listed := range selection.Sessions {
+			current, err := st.RequireSession(listed.ID)
+			if err != nil {
+				return ArchiveResult{}, err
+			}
+			selection.Sessions[i] = current
+		}
+	}
+	return l.archive(selection)
+}
+
+func (l *Lifecycle) archive(selection ArchiveSelection) (ArchiveResult, error) {
 	partial := func(sessions []store.Session, archived bool) ArchiveResult {
 		return ArchiveResult{Sessions: sessions, GroupPath: selection.GroupPath, Archived: archived, GroupChanged: archived && selection.GroupPath != ""}
 	}
@@ -582,7 +617,7 @@ func (l *Lifecycle) ArchiveForHuman(selection ArchiveSelection) (ArchiveResult, 
 		if err != nil {
 			return partial(nil, false), fmt.Errorf("check pane for %s before capture: %w", sess.Name, err)
 		}
-		if !running && sess.TmuxSocket == "" && sess.Status != status.Dead {
+		if !running && sess.TmuxSocket == "" {
 			return partial(nil, false), fmt.Errorf("cannot identify the tmux socket for %s; archive it from the manager that can see its pane", sess.Name)
 		}
 		live[i] = running
@@ -657,6 +692,11 @@ func (l *Lifecycle) ArchiveForHuman(selection ArchiveSelection) (ArchiveResult, 
 }
 
 func (l *Lifecycle) RestoreForHuman(selection ArchiveSelection, pane PaneSize) (result ArchiveResult, operationErr error) {
+	release, err := l.runtime.Store.LockLifecycle()
+	if err != nil {
+		return ArchiveResult{}, err
+	}
+	defer release()
 	restored := make([]store.Session, 0, len(selection.Sessions))
 	started := map[string]bool{}
 	groupChanged := false
@@ -840,6 +880,11 @@ type EndAfterTurnResult struct {
 // the row no longer carries, or a session that started a new turn since the
 // pass that reported it, is left alone and returns an empty Action.
 func (l *Lifecycle) EndAfterTurn(id string) (EndAfterTurnResult, error) {
+	release, err := l.runtime.Store.LockLifecycle()
+	if err != nil {
+		return EndAfterTurnResult{}, err
+	}
+	defer release()
 	if err := l.requireHooks(); err != nil {
 		return EndAfterTurnResult{}, err
 	}
@@ -860,7 +905,7 @@ func (l *Lifecycle) EndAfterTurn(id string) (EndAfterTurnResult, error) {
 	sessions := append([]store.Session{sess}, children...)
 	result := EndAfterTurnResult{Action: sess.AfterTurn}
 	if sess.AfterTurn == store.AfterTurnArchive {
-		archived, err := l.ArchiveForHuman(ArchiveSelection{Sessions: sessions, Reason: lifecyclehook.ReasonAfterTurn})
+		archived, err := l.archive(ArchiveSelection{Sessions: sessions, Reason: lifecyclehook.ReasonAfterTurn})
 		if err != nil {
 			return EndAfterTurnResult{}, err
 		}

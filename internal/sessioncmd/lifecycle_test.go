@@ -13,6 +13,7 @@ import (
 
 	"github.com/YoanWai/agent-manager/internal/git"
 	"github.com/YoanWai/agent-manager/internal/launch"
+	"github.com/YoanWai/agent-manager/internal/lifecyclehook"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/tmux"
@@ -98,13 +99,16 @@ func TestLifecycleArchivePartialResultKeepsKilledSessionUnarchived(t *testing.T)
 	first, err := h.sessions.Create(h.caller.ID, CreateSessionOptions{Name: "first"})
 	testenv.Must(t, err)
 	firstRow, _ := h.store.Get(first.ID)
-	missing := store.Session{ID: "missing1", Name: "missing", Tool: "echoer", Cwd: t.TempDir()}
-	testenv.Must(t, h.driver.Create(missing.ID, missing.Cwd, "sleep 30", nil, 80, 24))
+	second, err := h.sessions.Create(h.caller.ID, CreateSessionOptions{Name: "missing", Prompt: "SECOND-PANE"})
+	testenv.Must(t, err)
+	waitForSessionOutput(t, h.sessions, h.caller.ID, second.ID, "SECOND-PANE")
+	missing, err := h.store.Get(second.ID)
+	testenv.Must(t, err)
 	defer h.driver.Kill(missing.ID)
 	runtime := harnessRuntime(t, h)
 	runtime.Snapshot = func(id, pane string) error {
 		if id == missing.ID {
-			return nil
+			return h.store.Delete(id)
 		}
 		return h.store.SetSnapshot(id, pane)
 	}
@@ -204,6 +208,15 @@ func TestCommandArchiveRefusesForeignSocketForAnySelectedRow(t *testing.T) {
 		t.Fatal("archive from another socket stopped a pane")
 	}
 
+	for _, id := range []string{target.ID, child.ID} {
+		testenv.Must(t, h.store.SetTmuxSocket(id, ""))
+		testenv.Must(t, h.store.UpdateStatus(id, status.Dead))
+	}
+	if _, err := foreign.SetArchivedForSession("", target.ID, true, CLIVocabulary()); err == nil ||
+		!strings.Contains(err.Error(), "cannot identify the tmux socket for "+target.Name) {
+		t.Fatalf("archive of unstamped live panes marked dead: %v", err)
+	}
+	testenv.Must(t, h.store.SetTmuxSocket(target.ID, h.driver.SocketPath()))
 	testenv.Must(t, h.driver.Kill(child.ID))
 	testenv.Must(t, other.Create(child.ID, child.Directory, "", nil, 80, 24))
 	t.Cleanup(func() { _ = other.Kill(child.ID) })
@@ -234,6 +247,83 @@ func TestCommandArchiveRefusesForeignSocketForAnySelectedRow(t *testing.T) {
 			t.Errorf("refused archive changed row %s", row.Name)
 		}
 	}
+}
+
+type lifecycleEmitterFunc func(lifecyclehook.Event)
+
+func (emit lifecycleEmitterFunc) Emit(event lifecyclehook.Event) { emit(event) }
+
+func TestArchiveRefusesConcurrentReviveAfterStoppingTheParent(t *testing.T) {
+	h := newSessionHarness(t)
+	target, err := h.sessions.Create("", CreateSessionOptions{Name: "worker"})
+	testenv.Must(t, err)
+	child, err := h.terminals.Create(target.ID, CreateTerminalOptions{})
+	testenv.Must(t, err)
+	runtime := harnessRuntime(t, h)
+	attempted := false
+	runtime.Events = lifecycleEmitterFunc(func(event lifecyclehook.Event) {
+		if event.Name != lifecyclehook.EventSessionKill || event.Session.ID != target.ID {
+			return
+		}
+		attempted = true
+		row, err := h.store.Get(target.ID)
+		testenv.Must(t, err)
+		if row.Archived || h.driver.Exists(target.ID) || !h.driver.Exists(child.ID) {
+			t.Fatalf("revive must race the gap between stopping the parent and archiving it: %+v", row)
+		}
+		// The command opens its own store and cannot share the lifecycle's handle.
+		if _, err := h.sessions.Revive("", target.ID); !errors.Is(err, store.ErrLifecycleBusy) {
+			t.Fatalf("revive during archive = %v, want %v", err, store.ErrLifecycleBusy)
+		}
+	})
+	lifecycle, err := NewLifecycle(runtime)
+	testenv.Must(t, err)
+	_, err = lifecycle.SetArchivedForSession("", target.ID, true, CLIVocabulary())
+	testenv.Must(t, err)
+	if !attempted {
+		t.Fatal("did not attempt revive before archive finished")
+	}
+	for _, id := range []string{target.ID, child.ID} {
+		row, err := h.store.Get(id)
+		testenv.Must(t, err)
+		if !row.Archived || h.driver.Exists(id) {
+			t.Errorf("want archived row and stopped pane, got %+v", row)
+		}
+	}
+	if _, err := h.sessions.Revive("", target.ID); err == nil || !strings.Contains(err.Error(), "restore it before reviving") {
+		t.Fatalf("revive after archive = %v", err)
+	}
+	_, err = h.sessions.Archive("", target.ID, false)
+	testenv.Must(t, err)
+	_, err = h.sessions.Revive("", target.ID)
+	testenv.Must(t, err)
+}
+
+func TestReviveRefusesConcurrentArchiveBeforeFinishingLaunch(t *testing.T) {
+	h := newSessionHarness(t)
+	target, err := h.sessions.Create("", CreateSessionOptions{Name: "worker"})
+	testenv.Must(t, err)
+	_, err = h.sessions.Kill("", target.ID)
+	testenv.Must(t, err)
+	row, err := h.store.Get(target.ID)
+	testenv.Must(t, err)
+	lifecycle, err := NewLifecycle(harnessRuntime(t, h))
+	testenv.Must(t, err)
+	attempted := false
+	lifecycle.setLabel = func(id, label string) error {
+		attempted = true
+		if _, err := h.sessions.Archive("", id, true); !errors.Is(err, store.ErrLifecycleBusy) {
+			t.Fatalf("archive during revive = %v, want %v", err, store.ErrLifecycleBusy)
+		}
+		return h.driver.SetLabel(id, label)
+	}
+	_, err = lifecycle.Revive(row, PaneSize{})
+	testenv.Must(t, err)
+	if !attempted || !h.driver.Exists(target.ID) {
+		t.Fatal("revive did not leave its pane running after refusing archive")
+	}
+	_, err = h.sessions.Archive("", target.ID, true)
+	testenv.Must(t, err)
 }
 
 func TestCommandArchivePropagatesSocketFailure(t *testing.T) {
@@ -404,7 +494,7 @@ func TestDeleteForHumanDeletesChildrenBeforeAParentFailure(t *testing.T) {
 func TestHumanArchiveOfDeadSessionDoesNotRequireHookCleanup(t *testing.T) {
 	h := newSessionHarness(t)
 	runtime := harnessRuntime(t, h)
-	sess := store.Session{ID: "dead-archive", Name: "dead", Tool: "echoer", Cwd: t.TempDir(), Status: status.Dead}
+	sess := store.Session{ID: "dead-archive", Name: "dead", Tool: "echoer", Cwd: t.TempDir(), Status: status.Dead, TmuxSocket: h.driver.SocketPath()}
 	testenv.Must(t, h.store.CreateSession(sess))
 	hook := runtime.Hooks.StatusFile(sess.ID)
 	testenv.Must(t, os.MkdirAll(hook, 0o755))

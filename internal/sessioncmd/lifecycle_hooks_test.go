@@ -192,7 +192,7 @@ func TestLifecycleHooksArchiveAGroup(t *testing.T) {
 	lifecycle, rec := recordingLifecycle(t, h)
 	var selected []store.Session
 	for _, id := range []string{"g1", "g2"} {
-		sess := store.Session{ID: id, Name: id, Tool: "echoer", Cwd: t.TempDir(), Status: status.Dead, Group: "hooks"}
+		sess := store.Session{ID: id, Name: id, Tool: "echoer", Cwd: t.TempDir(), Status: status.Dead, Group: "hooks", TmuxSocket: h.driver.SocketPath()}
 		testenv.Must(t, h.store.CreateSession(sess))
 		selected = append(selected, sess)
 	}
@@ -217,7 +217,7 @@ func TestLifecycleHooksArchiveAGroupSkipsASessionRestoredBeforeTheRead(t *testin
 	lifecycle, rec := recordingLifecycle(t, h)
 	var selected []store.Session
 	for _, id := range []string{"kept", "restored"} {
-		sess := store.Session{ID: id, Name: id, Tool: "echoer", Cwd: t.TempDir(), Status: status.Dead, Group: "hooks"}
+		sess := store.Session{ID: id, Name: id, Tool: "echoer", Cwd: t.TempDir(), Status: status.Dead, Group: "hooks", TmuxSocket: h.driver.SocketPath()}
 		testenv.Must(t, h.store.CreateSession(sess))
 		selected = append(selected, sess)
 	}
