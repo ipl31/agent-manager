@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/config"
+	"github.com/YoanWai/agent-manager/internal/conversation"
 	"github.com/YoanWai/agent-manager/internal/launch"
 	"github.com/YoanWai/agent-manager/internal/lifecyclehook"
 	"github.com/YoanWai/agent-manager/internal/status"
@@ -309,6 +310,10 @@ func (l *Lifecycle) kill(sess store.Session, reason string) (store.Session, erro
 			return store.Session{}, err
 		}
 	}
+	return l.recordKilled(sess, reason)
+}
+
+func (l *Lifecycle) recordKilled(sess store.Session, reason string) (store.Session, error) {
 	if err := l.runtime.Hooks.Remove(sess.ID); err != nil {
 		return store.Session{}, err
 	}
@@ -549,14 +554,13 @@ func (l *Lifecycle) SetArchivedForSession(callerID, targetID string, archived bo
 		if err != nil {
 			return Session{}, err
 		}
-		target = result.Sessions[0]
-	} else {
-		if err := l.runtime.Store.SetArchived(target.ID, false); err != nil {
-			return Session{}, err
-		}
-		target.Archived = false
-		l.emitArchived(target, lifecyclehook.ReasonAgent, false)
+		return runtime.sessionInfo(result.Sessions[0], false, false), nil
 	}
+	if err := l.runtime.Store.SetArchived(target.ID, false); err != nil {
+		return Session{}, err
+	}
+	target.Archived = false
+	l.emitArchived(target, lifecyclehook.ReasonAgent, false)
 	return runtime.sessionInfo(target, l.runtime.Driver.Exists(target.ID), false), nil
 }
 
@@ -566,11 +570,32 @@ func (l *Lifecycle) ArchiveForHuman(selection ArchiveSelection) (ArchiveResult, 
 	partial := func(sessions []store.Session, archived bool) ArchiveResult {
 		return ArchiveResult{Sessions: sessions, GroupPath: selection.GroupPath, Archived: archived, GroupChanged: archived && selection.GroupPath != ""}
 	}
-	for _, sess := range selection.Sessions {
-		if !l.runtime.Driver.Exists(sess.ID) {
+	driver := l.runtime.Driver
+	socket := driver.SocketPath()
+	prepared := slices.Clone(selection.Sessions)
+	live := make([]bool, len(prepared))
+	for i, sess := range prepared {
+		if sess.TmuxSocket != "" && sess.TmuxSocket != socket {
+			return partial(nil, false), fmt.Errorf("session %s belongs to another tmux socket (%s); archive it from its owning server", sess.Name, sess.TmuxSocket)
+		}
+		running, err := driver.SessionExists(sess.ID)
+		if err != nil {
+			return partial(nil, false), fmt.Errorf("check pane for %s before capture: %w", sess.Name, err)
+		}
+		if !running && sess.TmuxSocket == "" && sess.Status != status.Dead {
+			return partial(nil, false), fmt.Errorf("cannot identify the tmux socket for %s; archive it from the manager that can see its pane", sess.Name)
+		}
+		live[i] = running
+	}
+	reader := &conversation.Reader{}
+	for i, sess := range prepared {
+		if !live[i] {
 			continue
 		}
-		pane, err := l.runtime.Driver.CapturePane(sess.ID)
+		if err := l.requireHooks(); err != nil {
+			return partial(nil, false), err
+		}
+		pane, err := driver.CapturePane(sess.ID)
 		if err != nil {
 			return partial(nil, false), err
 		}
@@ -579,17 +604,31 @@ func (l *Lifecycle) ArchiveForHuman(selection ArchiveSelection) (ArchiveResult, 
 				return partial(nil, false), err
 			}
 		}
+		tool := l.runtime.Config.Tools[sess.Tool]
+		prepared[i], err = FollowConversation(l.runtime.Store, l.runtime.Hooks, reader, sess, tool.SessionReport)
+		if err != nil {
+			return partial(nil, false), fmt.Errorf("read conversation for %s before archive: %w", sess.Name, err)
+		}
 	}
 	killReason := lifecyclehook.ReasonArchive
 	if selection.Reason == lifecyclehook.ReasonAfterTurn {
 		killReason = lifecyclehook.ReasonAfterTurn
 	}
-	archived := make([]store.Session, 0, len(selection.Sessions))
-	for _, sess := range selection.Sessions {
+	archived := make([]store.Session, 0, len(prepared))
+	for i, sess := range prepared {
 		killed := sess
-		if l.runtime.Driver.Exists(sess.ID) {
-			var err error
-			killed, err = l.kill(sess, killReason)
+		running, err := driver.SessionExists(sess.ID)
+		if err != nil {
+			return partial(archived, false), fmt.Errorf("check pane for %s before stopping: %w", sess.Name, err)
+		}
+		if running {
+			if !live[i] {
+				return partial(archived, false), fmt.Errorf("session %s started during archive; review the selection and try again", sess.Name)
+			}
+			if err := driver.Kill(sess.ID); err != nil {
+				return partial(archived, false), err
+			}
+			killed, err = l.recordKilled(sess, killReason)
 			if err != nil {
 				return partial(archived, false), err
 			}

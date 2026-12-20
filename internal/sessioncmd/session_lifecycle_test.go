@@ -285,34 +285,50 @@ func TestReviveResumesTheConversationTheAgentReported(t *testing.T) {
 }
 
 // Muse names its conversation only in a file it holds open while it runs,
-// and no manager screen may be open to have read it before the kill.
-func TestKillFollowsTheConversationTheAgentHolds(t *testing.T) {
+// and no manager screen may be open to have read it before the pane stops.
+func TestStopFollowsTheConversationTheAgentHolds(t *testing.T) {
 	testenv.SkipPOSIXShell(t)
-	h := newSessionHarness(t)
-	held := filepath.Join(t.TempDir(), "muse", "sessions", "conv-held.json")
-	testenv.Must(t, os.MkdirAll(filepath.Dir(held), 0o755))
-	h.sessions.loadConfig = testConfigLoader(t, sessionConfig+`
+	for _, operation := range []string{"kill", "archive"} {
+		t.Run(operation, func(t *testing.T) {
+			h := newSessionHarness(t)
+			held := filepath.Join(t.TempDir(), "muse", "sessions", "conv-held.json")
+			testenv.Must(t, os.MkdirAll(filepath.Dir(held), 0o755))
+			h.sessions.loadConfig = testConfigLoader(t, sessionConfig+`
 [tools.holder]
 command = "sh -c 'exec 3>`+held+`; echo holding; exec cat'"
 resume_by_id_command = "echo resumed {id}"
 session_report = "muse"
 default_status = "idle"
 `)
-	created, err := h.sessions.Create(h.caller.ID, CreateSessionOptions{Name: "holder", Tool: "holder"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
+			created, err := h.sessions.Create(h.caller.ID, CreateSessionOptions{Name: "holder", Tool: "holder"})
+			testenv.Must(t, err)
+			waitForSessionOutput(t, h.sessions, h.caller.ID, created.ID, "holding")
+			if got := storedConversation(t, h.store, created.ID); got != "" {
+				t.Fatalf("conversation already recorded before %s: %q", operation, got)
+			}
+
+			var stopped Session
+			if operation == "archive" {
+				stopped, err = h.sessions.Archive(h.caller.ID, created.ID, true)
+			} else {
+				stopped, err = h.sessions.Kill(h.caller.ID, created.ID)
+			}
+			testenv.Must(t, err)
+			if stopped.Running || h.driver.Exists(created.ID) || stopped.AgentSessionID != "conv-held" {
+				t.Fatalf("%s result = %+v, want stopped session on conv-held", operation, stopped)
+			}
+			if got := storedConversation(t, h.store, created.ID); got != "conv-held" {
+				t.Fatalf("after %s the row is on %q, want conv-held", operation, got)
+			}
+			if operation == "archive" {
+				_, err := h.sessions.Archive(h.caller.ID, created.ID, false)
+				testenv.Must(t, err)
+			}
+			_, err = h.sessions.Revive(h.caller.ID, created.ID)
+			testenv.Must(t, err)
+			waitForSessionOutput(t, h.sessions, h.caller.ID, created.ID, "resumed conv-held")
+		})
 	}
-	waitForSessionOutput(t, h.sessions, h.caller.ID, created.ID, "holding")
-	if _, err := h.sessions.Kill(h.caller.ID, created.ID); err != nil {
-		t.Fatalf("Kill: %v", err)
-	}
-	if got := storedConversation(t, h.store, created.ID); got != "conv-held" {
-		t.Fatalf("after the kill the row is on %q, want conv-held", got)
-	}
-	if _, err := h.sessions.Revive(h.caller.ID, created.ID); err != nil {
-		t.Fatalf("Revive: %v", err)
-	}
-	waitForSessionOutput(t, h.sessions, h.caller.ID, created.ID, "resumed conv-held")
 }
 
 // Grok's log keeps the last conversation each process was on after it has

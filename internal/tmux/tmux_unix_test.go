@@ -33,6 +33,9 @@ func TestServerChecksDistinguishMissingTargetsFromConnectionFailures(t *testing.
 		if exists, err := driver.SessionExists("x1"); exists || err == nil || !strings.Contains(err.Error(), diagnostic) {
 			t.Errorf("has-session with %q: exists=%v, err=%v", diagnostic, exists, err)
 		}
+		if err := driver.Kill("x1"); err == nil || !strings.Contains(err.Error(), diagnostic) {
+			t.Errorf("kill-session with %q: err=%v", diagnostic, err)
+		}
 		if _, err := driver.Panes(); err == nil || !strings.Contains(err.Error(), diagnostic) {
 			t.Errorf("list-panes with %q: err=%v", diagnostic, err)
 		}

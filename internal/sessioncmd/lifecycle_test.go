@@ -15,6 +15,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/launch"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
+	"github.com/YoanWai/agent-manager/internal/tmux"
 
 	"github.com/YoanWai/agent-manager/internal/testenv"
 )
@@ -177,6 +178,110 @@ func TestCommandArchiveReportsTerminalFailure(t *testing.T) {
 				}
 				if row.Archived != wantArchived || running != failSnapshot || row.Status != wantStatus {
 					t.Errorf("row %s: archived=%v, running=%v, status=%s", row.Name, row.Archived, running, row.Status)
+				}
+			}
+		})
+	}
+}
+
+func TestCommandArchiveRefusesForeignSocketForAnySelectedRow(t *testing.T) {
+	h := newSessionHarness(t)
+	target, err := h.sessions.Create("", CreateSessionOptions{Name: "worker"})
+	testenv.Must(t, err)
+	child, err := h.terminals.Create(target.ID, CreateTerminalOptions{})
+	testenv.Must(t, err)
+	other, err := tmux.NewWithSocket(h.driver.SocketName() + "-other")
+	testenv.Must(t, err)
+	runtime := harnessRuntime(t, h)
+	runtime.Driver = other
+	foreign, err := NewLifecycle(runtime)
+	testenv.Must(t, err)
+	if _, err := foreign.SetArchivedForSession("", target.ID, true, CLIVocabulary()); err == nil ||
+		!strings.Contains(err.Error(), "belongs to another tmux socket") {
+		t.Fatalf("archive from another socket: %v", err)
+	}
+	if !h.driver.Exists(target.ID) || !h.driver.Exists(child.ID) {
+		t.Fatal("archive from another socket stopped a pane")
+	}
+
+	testenv.Must(t, h.driver.Kill(child.ID))
+	testenv.Must(t, other.Create(child.ID, child.Directory, "", nil, 80, 24))
+	t.Cleanup(func() { _ = other.Kill(child.ID) })
+	runtime = harnessRuntime(t, h)
+	runtime.Snapshot = func(id, pane string) error {
+		t.Fatalf("archive wrote a snapshot for %s before checking the terminal's socket", id)
+		return nil
+	}
+	local, err := NewLifecycle(runtime)
+	testenv.Must(t, err)
+	for _, tc := range []struct{ socket, message string }{
+		{other.SocketPath(), child.Name + " belongs to another tmux socket"},
+		{"", "cannot identify the tmux socket for " + child.Name},
+	} {
+		testenv.Must(t, h.store.SetTmuxSocket(child.ID, tc.socket))
+		if _, err := local.SetArchivedForSession("", target.ID, true, CLIVocabulary()); err == nil ||
+			!strings.Contains(err.Error(), tc.message) {
+			t.Fatalf("archive with terminal on socket %q: %v", tc.socket, err)
+		}
+	}
+	if !h.driver.Exists(target.ID) || !other.Exists(child.ID) {
+		t.Fatal("archive with terminal on another socket stopped a pane")
+	}
+	for _, id := range []string{target.ID, child.ID} {
+		row, err := h.store.Get(id)
+		testenv.Must(t, err)
+		if row.Archived {
+			t.Errorf("refused archive changed row %s", row.Name)
+		}
+	}
+}
+
+func TestCommandArchivePropagatesSocketFailure(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	if os.Geteuid() == 0 {
+		t.Skip("root can reach the tmux socket through a directory without permissions")
+	}
+	for _, stage := range []string{"capture", "stopping"} {
+		t.Run(stage, func(t *testing.T) {
+			socketRoot, err := os.MkdirTemp("/tmp", "am-archive-")
+			testenv.Must(t, err)
+			t.Cleanup(func() { _ = os.RemoveAll(socketRoot) })
+			t.Setenv("TMUX_TMPDIR", socketRoot)
+			h := newSessionHarness(t)
+			target, err := h.sessions.Create("", CreateSessionOptions{Name: "worker", Prompt: "ARCHIVE-TARGET"})
+			testenv.Must(t, err)
+			child, err := h.terminals.Create(target.ID, CreateTerminalOptions{})
+			testenv.Must(t, err)
+			_, err = h.terminals.Send(target.ID, child.ID, "echo ARCHIVE-CHILD", nil)
+			testenv.Must(t, err)
+			waitForSessionOutput(t, h.sessions, "", target.ID, "ARCHIVE-TARGET")
+			waitForTerminalOutput(t, h.terminals, target.ID, child.ID, "ARCHIVE-CHILD")
+
+			socketDir := filepath.Dir(h.driver.SocketPath())
+			defer func() { testenv.Must(t, os.Chmod(socketDir, 0o700)) }()
+			runtime := harnessRuntime(t, h)
+			if stage == "capture" {
+				testenv.Must(t, os.Chmod(socketDir, 0))
+			} else {
+				runtime.Snapshot = func(id, pane string) error {
+					if id == child.ID {
+						testenv.Must(t, os.Chmod(socketDir, 0))
+					}
+					return h.store.SetSnapshot(id, pane)
+				}
+			}
+			lifecycle, err := NewLifecycle(runtime)
+			testenv.Must(t, err)
+			if _, err := lifecycle.SetArchivedForSession("", target.ID, true, CLIVocabulary()); err == nil ||
+				!strings.Contains(err.Error(), "before "+stage) || !strings.Contains(strings.ToLower(err.Error()), "permission denied") {
+				t.Fatalf("archive with an inaccessible socket at %s: %v", stage, err)
+			}
+			testenv.Must(t, os.Chmod(socketDir, 0o700))
+			for _, id := range []string{target.ID, child.ID} {
+				row, err := h.store.Get(id)
+				testenv.Must(t, err)
+				if row.Archived || !h.driver.Exists(id) {
+					t.Errorf("socket failure changed row or stopped pane for %s: %+v", row.Name, row)
 				}
 			}
 		})

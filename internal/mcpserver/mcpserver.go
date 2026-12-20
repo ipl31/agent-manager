@@ -570,7 +570,7 @@ func newServerWithMailbox(sessionID, version string, proactive bool, terminals t
 		Description: "Stop and archive a session and its nested terminals, keeping their last screens and the agent's conversation. " +
 			"Use it once a session's work is done. Pass archived false to return the session to the active list, then call revive_session to resume it. " +
 			"To archive yourself, call archive_self.",
-		Annotations: toolAnnotations(false, false, false),
+		Annotations: toolAnnotations(false, true, false),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args archiveSessionArgs) (*mcp.CallToolResult, sessioncmd.Session, error) {
 		archived := true
 		if args.Archived != nil {

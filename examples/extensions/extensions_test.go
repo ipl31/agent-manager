@@ -92,8 +92,10 @@ func TestArchiveExtensionUsesCanonicalBackendAndNextObservation(t *testing.T) {
 	t.Cleanup(func() { st.Close() })
 	driver, err := tmux.NewWithSocket(fmt.Sprintf("am-poc-ext-%d", time.Now().UnixNano()))
 	testenv.Must(t, err)
+	testenv.Must(t, driver.Create("beef", dir, "", nil, 80, 24))
+	t.Cleanup(func() { _ = driver.Kill("beef") })
 	for _, id := range []string{"cafe", "beef"} {
-		testenv.Must(t, st.CreateSession(store.Session{ID: id, Name: id, Tool: "fake", Status: "finished", Cwd: dir, CreatedAt: time.Now()}))
+		testenv.Must(t, st.CreateSession(store.Session{ID: id, Name: id, Tool: "fake", Status: "finished", Cwd: dir, CreatedAt: time.Now(), TmuxSocket: driver.SocketPath()}))
 	}
 	backend, err := sessioncmd.BorrowBackend(sessioncmd.Runtime{
 		Config: config.Config{Tools: map[string]config.Tool{"fake": {}}}, Store: st, Driver: driver,
@@ -109,12 +111,15 @@ func TestArchiveExtensionUsesCanonicalBackendAndNextObservation(t *testing.T) {
 		t.Fatalf("invalid caller outcomes=%+v", outcomes)
 	}
 	unchanged, err := st.Get("beef")
-	if err != nil || unchanged.Archived {
+	if err != nil || unchanged.Archived || !driver.Exists("beef") {
 		t.Fatalf("refused mutation changed state: %+v err=%v", unchanged, err)
 	}
 	outcomes = ArchiveFinished("cafe", execution.ReadOnly(execution.Snapshot{Sessions: before}), commands)
 	if len(outcomes) != 1 || outcomes[0].Err != nil {
 		t.Fatalf("canonical archive outcomes=%+v", outcomes)
+	}
+	if driver.Exists("beef") {
+		t.Fatal("archive extension left the target pane running")
 	}
 	after, err := st.ListSessions(true)
 	testenv.Must(t, err)
