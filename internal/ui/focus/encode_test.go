@@ -25,7 +25,7 @@ func TestEncodeKey(t *testing.T) {
 		{"pgup", tea.KeyMsg{Type: tea.KeyPgUp}, "", "PPage", true},
 		{"ctrl-at", tea.KeyMsg{Type: tea.KeyCtrlAt}, "\x00", "", true},
 		{"ctrl-backslash", tea.KeyMsg{Type: tea.KeyCtrlBackslash}, "\x1c", "", true},
-		{"ctrl-close-bracket", tea.KeyMsg{Type: tea.KeyCtrlCloseBracket}, "\x1d", "", true},
+		{"ctrl-close-bracket", tea.KeyMsg{Type: tea.KeyCtrlCloseBracket}, "", "C-]", true},
 		{"alt-ctrl-caret", tea.KeyMsg{Type: tea.KeyCtrlCaret, Alt: true}, "\x1b\x1e", "", true},
 		{"ctrl-underscore", tea.KeyMsg{Type: tea.KeyCtrlUnderscore}, "\x1f", "", true},
 		{"unnamed", tea.KeyMsg{Type: tea.KeyF13}, "", "", false},

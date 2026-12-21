@@ -323,93 +323,140 @@ func TestFocusedCtrlCReachesTheAgent(t *testing.T) {
 func TestExtendedCtrlKeysUseListAndFocusBindings(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, resize, detach string
+		name, resize, detach, ctrlM, slash, semicolon string
 	}{
-		{"CSI-u", "\x1b[93;5u", "\x1b[113;5u"},
-		{"modifyOtherKeys", "\x1b[27;5;93~", "\x1b[27;5;113~"},
+		{"CSI-u", "\x1b[93;5u", "\x1b[113;5u", "\x1b[109;5u", "\x1b[47;5u", "\x1b[59;5u"},
+		{"modifyOtherKeys", "\x1b[27;5;93~", "\x1b[27;5;113~", "\x1b[27;5;109~", "\x1b[27;5;47~", "\x1b[27;5;59~"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			keys := &extendedCtrlInput{}
-			program := tea.NewProgram(keys, tea.WithContext(ctx),
-				tea.WithInput(strings.NewReader(tc.resize+tc.detach)), tea.WithOutput(io.Discard),
-				tea.WithoutRenderer(), tea.WithoutSignalHandler(),
-				tea.WithFilter(func(_ tea.Model, msg tea.Msg) tea.Msg { return ReadExtendedKey(msg) }))
-			if _, err := program.Run(); err != nil {
-				t.Fatalf("read extended keys: %v", err)
-			}
-			resize, detach := keys.got[0], keys.got[1]
-
-			m := buildModel(t)
-			m.layout.width, m.layout.height = 100, 40
-			command := "sh -c 'stty -echo -iexten; exec cat -v'"
-			m.services.cfg.Tools["ctrl-echo"] = config.Tool{Command: command, DefaultStatus: status.Idle}
-			waitForReader := readyCat(t, m, "ctrl-echo", "-v")
-			createSessionOn(t, m, "focus-ctrl", "ctrl-echo", t.TempDir())
-			m.selectSessionRow(t, "focus-ctrl")
-			sess := railSelectedSession(m)
-			waitForReader(sess.ID)
-			preparedView(m)
-			press := func(key tea.KeyMsg) {
-				updated, _ := m.Update(key)
-				m = updated.(*Model)
-			}
-
-			press(resize)
-			if !m.layout.split.ResizeMode || focusInputQueued(m) {
-				t.Fatal("Ctrl+] did not arm list resize without forwarding")
-			}
-			press(resize)
-			if m.layout.split.ResizeMode {
-				t.Fatal("Ctrl+] did not finish list resize")
-			}
-			press(tea.KeyMsg{Type: tea.KeyEnter})
-			m.drainEffects(t)
-			if !m.focused() {
-				t.Fatal("Enter did not focus the pane")
-			}
-			press(resize)
-			if !m.layout.split.ResizeMode || focusInputQueued(m) {
-				t.Fatal("the focus resize binding did not take precedence over pane input")
-			}
-			press(resize)
-			press(detach)
-			if !m.onList() || m.focused() || focusInputQueued(m) {
-				t.Fatal("Ctrl+Q did not leave focus without forwarding")
-			}
-
-			m.services.keys = m.services.keys.With(keybind.Resize, keybind.Keys())
-			press(tea.KeyMsg{Type: tea.KeyEnter})
-			m.drainEffects(t)
-			press(resize)
-			m.drainEffects(t)
-			press(tea.KeyMsg{Type: tea.KeyEnter})
-			m.drainEffects(t)
-			var pane string
-			if !testenv.WaitFor(5*time.Second, func() bool {
-				var err error
-				pane, err = m.services.tmux.CapturePane(sess.ID)
-				if err != nil {
-					t.Fatalf("capture: %v", err)
+		for _, mode := range []string{"legacy", "Ext 1", "Ext 2"} {
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				keys := readExtendedCtrlInput(t, tc.resize, tc.detach, tc.ctrlM, tc.slash, tc.semicolon)
+				m := buildModel(t)
+				if mode != "legacy" && (runtime.GOOS == "windows" || !tmuxAtLeast(t, 3, 5)) {
+					t.Skip("verifying CSI-u output requires tmux 3.5 or later")
 				}
-				return strings.Contains(pane, "^]")
-			}) || strings.Count(pane, "^]") != 1 || strings.Contains(pane, "^Q") {
-				t.Fatalf("legacy pane should receive only the unbound Ctrl+]: %q", pane)
-			}
-		})
+				m.layout.width, m.layout.height = 100, 40
+				dir := t.TempDir()
+				ready, output := filepath.Join(dir, "ready"), filepath.Join(dir, "keys")
+				setup := "stty raw -echo; "
+				if mode != "legacy" {
+					setup += `printf "\033[>4;` + strings.TrimPrefix(mode, "Ext ") + `m"; `
+				}
+				command := "sh -c '" + setup + ": > ready; exec cat > keys'"
+				if runtime.GOOS == "windows" {
+					command = testfixture.ModeCommand("record-input") + " " + tmux.ShellQuote(ready) + " " + tmux.ShellQuote(output)
+				}
+				m.services.cfg.Tools["ctrl-recorder"] = config.Tool{Command: command, DefaultStatus: status.Idle}
+				createSessionOn(t, m, "focus-ctrl", "ctrl-recorder", dir)
+				m.selectSessionRow(t, "focus-ctrl")
+				testfixture.WaitForReady(t, ready)
+				preparedView(m)
+
+				press := func(key tea.Msg) {
+					updated, _ := m.Update(key)
+					m = updated.(*Model)
+				}
+				resize, detach := keys[0], keys[1]
+				press(resize)
+				if !m.layout.split.ResizeMode || focusInputQueued(m) {
+					t.Fatal("Ctrl+] did not arm list resize without forwarding")
+				}
+				press(resize)
+				if m.layout.split.ResizeMode {
+					t.Fatal("Ctrl+] did not finish list resize")
+				}
+				press(tea.KeyMsg{Type: tea.KeyEnter})
+				m.drainEffects(t)
+				if !m.focused() {
+					t.Fatal("Enter did not focus the pane")
+				}
+				press(resize)
+				if !m.layout.split.ResizeMode || focusInputQueued(m) {
+					t.Fatal("the focus resize binding did not take precedence over pane input")
+				}
+				press(resize)
+				press(detach)
+				if !m.onList() || m.focused() || focusInputQueued(m) {
+					t.Fatal("Ctrl+Q did not leave focus without forwarding")
+				}
+
+				m.services.keys = m.services.keys.With(keybind.Resize, keybind.Keys())
+				if mode == "Ext 2" {
+					// Exercise guarded sends over the control client as well as
+					// the legacy cases above, which use forked tmux.
+					m.focus.runtime.Watch = newFocusWatch(m.services.tmux, func(tea.Msg) {})
+					t.Cleanup(m.focus.runtime.Watch.Close)
+				}
+				press(tea.KeyMsg{Type: tea.KeyEnter})
+				m.drainEffects(t)
+				if mode == "Ext 2" {
+					sessID := railSelectedSession(m).ID
+					if !testenv.WaitFor(5*time.Second, func() bool { return m.focus.runtime.Watch.Serving(sessID) }) {
+						t.Fatal("focus control client never became ready")
+					}
+				}
+				for _, key := range []uifocus.ExtendedKeyMsg{resize, keys[2], keys[3], keys[4]} {
+					press(key)
+					job := m.effects.Input.Active
+					if job == nil || job.Request.(focusruntime.InputRequest).Value.Submit {
+						t.Fatalf("%s did not queue a non-submit key", key.Name)
+					}
+					m.drainEffects(t)
+				}
+				press(tea.KeyMsg{Type: tea.KeyCtrlCloseBracket})
+				m.drainEffects(t)
+				if mode == "Ext 2" {
+					press(tea.KeyMsg{Type: tea.KeyEnter})
+					m.drainEffects(t)
+				}
+				press(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Z")})
+				m.drainEffects(t)
+				want := "\x1d\x1f\x1dZ"
+				switch mode {
+				case "Ext 1":
+					want = "\x1d\x1f\x1b[59;5u\x1dZ"
+				case "Ext 2":
+					want = "\x1b[93;5u\x1b[109;5u\x1b[47;5u\x1b[59;5u\x1b[93;5u\rZ"
+				}
+				var data []byte
+				if !testenv.WaitFor(5*time.Second, func() bool {
+					data, _ = os.ReadFile(output)
+					return strings.HasSuffix(string(data), "Z")
+				}) || string(data) != want {
+					t.Fatalf("child read %q, want %q", data, want)
+				}
+			})
+		}
 	}
 }
 
-type extendedCtrlInput struct{ got []tea.KeyMsg }
+func readExtendedCtrlInput(t *testing.T, sequences ...string) []uifocus.ExtendedKeyMsg {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	keys := &extendedCtrlInput{want: len(sequences)}
+	program := tea.NewProgram(keys, tea.WithContext(ctx),
+		tea.WithInput(strings.NewReader(strings.Join(sequences, ""))), tea.WithOutput(io.Discard),
+		tea.WithoutRenderer(), tea.WithoutSignalHandler(),
+		tea.WithFilter(func(_ tea.Model, msg tea.Msg) tea.Msg { return ReadExtendedKey(msg) }))
+	if _, err := program.Run(); err != nil {
+		t.Fatalf("read extended keys: %v", err)
+	}
+	return keys.got
+}
+
+type extendedCtrlInput struct {
+	got  []uifocus.ExtendedKeyMsg
+	want int
+}
 
 func (*extendedCtrlInput) Init() tea.Cmd { return nil }
 func (*extendedCtrlInput) View() string  { return "" }
 
 func (r *extendedCtrlInput) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if key, ok := msg.(tea.KeyMsg); ok {
+	if key, ok := msg.(uifocus.ExtendedKeyMsg); ok {
 		r.got = append(r.got, key)
-		if len(r.got) == 2 {
+		if len(r.got) == r.want {
 			return r, tea.Quit
 		}
 	}

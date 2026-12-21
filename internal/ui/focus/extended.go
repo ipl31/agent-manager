@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -11,7 +12,23 @@ import (
 // ExtendedKeyMsg is a modified key Bubble Tea reads only as an unknown CSI
 // sequence, such as Shift+Enter, spelled as a tmux key name.
 type ExtendedKeyMsg struct {
-	Name string
+	Name      string
+	control   rune
+	modifiers int
+}
+
+// ControlBinding returns the manager's spelling of a Ctrl chord. Chords
+// whose legacy byte aliases a named key must not perform that key's action.
+func (msg ExtendedKeyMsg) ControlBinding() (tea.KeyMsg, bool) {
+	if msg.control == 0 || msg.modifiers != ctrlBit {
+		return tea.KeyMsg{}, false
+	}
+	key, ok := legacyCtrlKey(msg.control)
+	switch key {
+	case tea.KeyEnter, tea.KeyTab, tea.KeyEsc, tea.KeyBackspace:
+		return tea.KeyMsg{}, false
+	}
+	return tea.KeyMsg{Type: key}, ok
 }
 
 var extendedKeyNames = map[int]string{
@@ -56,8 +73,7 @@ func reachesLegacyPane(name string) bool {
 
 const teaPackage = "github.com/charmbracelet/bubbletea"
 
-// ExtendedKey normalizes unknown CSI key sequences to their legacy KeyMsg
-// when possible, or to an ExtendedKeyMsg when tmux can name the modified key.
+// ExtendedKey decodes unknown CSI key sequences that tmux can name.
 func ExtendedKey(msg tea.Msg) tea.Msg {
 	sequence, ok := unknownCSISequence(msg)
 	if !ok {
@@ -114,15 +130,6 @@ func decodeExtendedKey(sequence []byte) tea.Msg {
 	if bits <= 0 || bits&^(shiftBit|altBit|ctrlBit) != 0 {
 		return nil
 	}
-	if bits == ctrlBit || bits == ctrlBit|altBit {
-		if key, ok := legacyCtrlKey(code); ok {
-			return tea.KeyMsg{Type: key, Alt: bits&altBit != 0}
-		}
-	}
-	key, ok := extendedKeyNames[code]
-	if !ok {
-		return nil
-	}
 	prefix := ""
 	if bits&ctrlBit != 0 {
 		prefix += "C-"
@@ -133,10 +140,16 @@ func decodeExtendedKey(sequence []byte) tea.Msg {
 	if bits&shiftBit != 0 {
 		prefix += "S-"
 	}
-	return ExtendedKeyMsg{Name: prefix + key}
+	if key, ok := extendedKeyNames[code]; ok {
+		return ExtendedKeyMsg{Name: prefix + key}
+	}
+	if bits&ctrlBit != 0 && code <= unicode.MaxRune && unicode.IsPrint(rune(code)) {
+		return ExtendedKeyMsg{Name: prefix + string(rune(code)), control: rune(code), modifiers: bits}
+	}
+	return nil
 }
 
-func legacyCtrlKey(code int) (tea.KeyType, bool) {
+func legacyCtrlKey(code rune) (tea.KeyType, bool) {
 	switch {
 	case code >= '@' && code <= '_', code >= 'a' && code <= 'z':
 		// Bubble Tea's legacy control key types are the ASCII control bytes.
@@ -146,6 +159,42 @@ func legacyCtrlKey(code int) (tea.KeyType, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func (msg ExtendedKeyMsg) legacyControlBytes() []byte {
+	if msg.modifiers&shiftBit != 0 {
+		return nil
+	}
+	key, ok := legacyCtrlKey(msg.control)
+	if !ok {
+		// tmux also collapses these chords to control bytes in legacy mode.
+		switch msg.control {
+		case '/', '-', '7':
+			key = tea.KeyCtrlUnderscore
+		case '2', '`':
+			key = tea.KeyCtrlAt
+		case '3':
+			key = tea.KeyEsc
+		case '4':
+			key = tea.KeyCtrlBackslash
+		case '5':
+			key = tea.KeyCtrlCloseBracket
+		case '6':
+			key = tea.KeyCtrlCaret
+		case '8':
+			key = tea.KeyBackspace
+		default:
+			return nil
+		}
+	}
+	if key == tea.KeyEnter {
+		// A legacy CR would submit the agent's prompt.
+		return nil
+	}
+	if msg.modifiers&altBit != 0 {
+		return []byte{0x1b, byte(key)}
+	}
+	return []byte{byte(key)}
 }
 
 func decimal(field string) (int, bool) {

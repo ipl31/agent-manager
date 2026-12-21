@@ -2,6 +2,7 @@ package ui
 
 import (
 	"github.com/YoanWai/agent-manager/internal/keybind"
+	uifocus "github.com/YoanWai/agent-manager/internal/ui/focus"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
 	uisurface "github.com/YoanWai/agent-manager/internal/ui/surface"
 	tea "github.com/charmbracelet/bubbletea"
@@ -45,6 +46,10 @@ func (m *Model) routeQuit(msg tea.KeyMsg) quitRoute {
 }
 
 func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	return m.handleKeyWithExtended(msg, nil)
+}
+
+func (m *Model) handleKeyWithExtended(msg tea.KeyMsg, extended *uifocus.ExtendedKeyMsg) (tea.Model, tea.Cmd) {
 	switch m.routeQuit(msg) {
 	case quitNow:
 		return m.requestQuit()
@@ -64,7 +69,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 	}
-	if cmd, ok := m.surfaceKey(msg); ok {
+	if cmd, ok := m.surfaceKey(msg, extended); ok {
 		return m, cmd
 	}
 	if m.base == baseReview {

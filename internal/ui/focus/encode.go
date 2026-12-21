@@ -6,7 +6,7 @@ import tea "github.com/charmbracelet/bubbletea"
 // Populated in init: the Ctrl+letter block is generated, then the keys
 // whose byte values double as named keys (Tab is Ctrl+I, Enter is Ctrl+M)
 // get their proper names.
-var namedKeys = map[tea.KeyType]string{}
+var namedKeys = map[tea.KeyType]string{tea.KeyCtrlCloseBracket: "C-]"}
 
 func init() {
 	for i := 1; i <= 26; i++ {
@@ -77,7 +77,7 @@ func EncodeKey(msg tea.KeyMsg) (raw []byte, name string, ok bool) {
 		return append(raw, text...), "", true
 	}
 	switch msg.Type {
-	case tea.KeyCtrlAt, tea.KeyCtrlBackslash, tea.KeyCtrlCloseBracket, tea.KeyCtrlCaret, tea.KeyCtrlUnderscore:
+	case tea.KeyCtrlAt, tea.KeyCtrlBackslash, tea.KeyCtrlCaret, tea.KeyCtrlUnderscore:
 		// Send the control byte directly, including punctuation tmux parses
 		// when it reads a command from the control client.
 		if msg.Alt {

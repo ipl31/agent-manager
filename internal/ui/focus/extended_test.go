@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"reflect"
 	"testing"
 	"time"
 
@@ -37,28 +36,45 @@ func TestExtendedKeyName(t *testing.T) {
 	}
 }
 
-func TestExtendedKeyDecodesLegacyCtrl(t *testing.T) {
+func TestExtendedCtrlKeepsTheChordSeparateFromItsBinding(t *testing.T) {
 	for _, tc := range []struct {
 		sequence string
-		want     tea.KeyMsg
+		name     string
+		binding  string
+		legacy   string
 	}{
-		{"\x1b[93;5u", tea.KeyMsg{Type: tea.KeyCtrlCloseBracket}},
-		{"\x1b[27;5;93~", tea.KeyMsg{Type: tea.KeyCtrlCloseBracket}},
-		{"\x1b[113;5u", tea.KeyMsg{Type: tea.KeyCtrlQ}},
-		{"\x1b[27;5;113~", tea.KeyMsg{Type: tea.KeyCtrlQ}},
-		{"\x1b[81;5u", tea.KeyMsg{Type: tea.KeyCtrlQ}},
-		{"\x1b[113;7u", tea.KeyMsg{Type: tea.KeyCtrlQ, Alt: true}},
-		{"\x1b[64;5u", tea.KeyMsg{Type: tea.KeyCtrlAt}},
-		{"\x1b[92;5u", tea.KeyMsg{Type: tea.KeyCtrlBackslash}},
-		{"\x1b[94;5u", tea.KeyMsg{Type: tea.KeyCtrlCaret}},
-		{"\x1b[95;5u", tea.KeyMsg{Type: tea.KeyCtrlUnderscore}},
-		{"\x1b[63;5u", tea.KeyMsg{Type: tea.KeyBackspace}},
-		{"\x1b[105;5u", tea.KeyMsg{Type: tea.KeyTab}},
-		{"\x1b[109;5u", tea.KeyMsg{Type: tea.KeyEnter}},
-		{"\x1b[91;5u", tea.KeyMsg{Type: tea.KeyEsc}},
+		{"\x1b[93;5u", "C-]", "ctrl+]", "\x1d"},
+		{"\x1b[27;5;93~", "C-]", "ctrl+]", "\x1d"},
+		{"\x1b[113;5u", "C-q", "ctrl+q", "\x11"},
+		{"\x1b[27;5;113~", "C-q", "ctrl+q", "\x11"},
+		{"\x1b[81;5u", "C-Q", "ctrl+q", "\x11"},
+		{"\x1b[113;7u", "C-M-q", "", "\x1b\x11"},
+		{"\x1b[113;6u", "C-S-q", "", ""},
+		{"\x1b[64;5u", "C-@", "ctrl+@", "\x00"},
+		{"\x1b[92;5u", "C-\\", "ctrl+\\", "\x1c"},
+		{"\x1b[94;5u", "C-^", "ctrl+^", "\x1e"},
+		{"\x1b[95;5u", "C-_", "ctrl+_", "\x1f"},
+		{"\x1b[63;5u", "C-?", "", "\x7f"},
+		{"\x1b[105;5u", "C-i", "", "\t"},
+		{"\x1b[109;5u", "C-m", "", ""},
+		{"\x1b[27;5;109~", "C-m", "", ""},
+		{"\x1b[91;5u", "C-[", "", "\x1b"},
+		{"\x1b[47;5u", "C-/", "", "\x1f"},
+		{"\x1b[27;5;47~", "C-/", "", "\x1f"},
+		{"\x1b[49;5u", "C-1", "", ""},
+		{"\x1b[51;5u", "C-3", "", "\x1b"},
 	} {
-		if got := decodeExtendedKey([]byte(tc.sequence)); !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("decodeExtendedKey(%q) = %#v, want %#v", tc.sequence, got, tc.want)
+		got, ok := decodeExtendedKey([]byte(tc.sequence)).(ExtendedKeyMsg)
+		if !ok || got.Name != tc.name {
+			t.Errorf("decodeExtendedKey(%q) = %#v, want %q", tc.sequence, got, tc.name)
+			continue
+		}
+		binding, ok := got.ControlBinding()
+		if ok != (tc.binding != "") || ok && binding.String() != tc.binding {
+			t.Errorf("%s binding = %q, %t, want %q", tc.name, binding, ok, tc.binding)
+		}
+		if legacy := string(got.legacyControlBytes()); legacy != tc.legacy {
+			t.Errorf("%s legacy bytes = %q, want %q", tc.name, legacy, tc.legacy)
 		}
 	}
 }
@@ -70,9 +86,6 @@ func TestExtendedKeyRefusesWhatItCannotName(t *testing.T) {
 		"\x1b[13;10u",     // super
 		"\x1b[13;2:1u",    // an event type
 		"\x1b[13:13;2u",   // an alternate key
-		"\x1b[97;6u",      // Ctrl+Shift must stay distinct from Ctrl
-		"\x1b[93;8u",      // Ctrl+Alt+Shift must stay distinct from Ctrl+Alt
-		"\x1b[49;5u",      // Ctrl+1 has no legacy byte
 		"\x1b[113;5:3u",   // a key release must not trigger a binding
 		"\x1b[27;5;93;1~", // extra field on an otherwise valid Ctrl+]
 		"\x1b[57399;2u",   // a keypad key

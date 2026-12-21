@@ -78,6 +78,10 @@ type Write struct {
 	Echo    bool
 	// ExtendedOnly drops a key name unless the pane asked for extended keys.
 	ExtendedOnly bool
+	// Control uses the pane's extended mode to choose between Name and Raw.
+	Control bool
+	// RequireExt2 preserves Ctrl+M on panes that distinguish it from Enter.
+	RequireExt2 bool
 }
 
 // Key is one key press: the pane's, or one of the manager's. The host
@@ -139,13 +143,23 @@ func (s *Model) ExtendedKeyPress(h KeyHost, msg ExtendedKeyMsg) tea.Cmd {
 	if !ok {
 		return h.Leave()
 	}
-	if key, ok := BindableKey(msg.Name); ok {
+	key, ok := msg.ControlBinding()
+	if !ok {
+		key, ok = BindableKey(msg.Name)
+	}
+	if ok {
 		if keys := h.Bindings(key.String()); keys.Saved || keys.Detach || keys.Editor || keys.Review || keys.Resize {
 			_, cmd := s.KeyPress(h, key)
 			return cmd
 		}
 	}
 	resume := h.Region(s.resumeLive(id, h.PaneRows()))
+	if msg.control != 0 {
+		return tea.Batch(resume, h.Queued(id, Write{
+			Kind: WriteKeys, Name: msg.Name, Raw: msg.legacyControlBytes(), Echo: true,
+			Control: true, RequireExt2: msg.control == 'm' || msg.control == 'M',
+		}))
+	}
 	return tea.Batch(resume, h.Queued(id, Write{Kind: WriteKeys, Name: msg.Name, Echo: true, ExtendedOnly: !reachesLegacyPane(msg.Name)}))
 }
 

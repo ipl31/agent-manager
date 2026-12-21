@@ -3,6 +3,7 @@ package ui
 import (
 	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/store"
+	uifocus "github.com/YoanWai/agent-manager/internal/ui/focus"
 	focusruntime "github.com/YoanWai/agent-manager/internal/ui/focus/runtime"
 	uisurface "github.com/YoanWai/agent-manager/internal/ui/surface"
 	tea "github.com/charmbracelet/bubbletea"
@@ -111,8 +112,11 @@ func (m *Model) baseOwner() uisurface.Owner {
 
 func (m *Model) agentOwnsKeyboard() bool { return m.inputOwner() == uisurface.Agent }
 
-func (m *Model) surfaceKey(msg tea.KeyMsg) (tea.Cmd, bool) {
+func (m *Model) surfaceKey(msg tea.KeyMsg, extended *uifocus.ExtendedKeyMsg) (tea.Cmd, bool) {
 	for i := len(m.surfaces) - 1; i >= 0; i-- {
+		if _, focused := m.surfaces[i].(*uifocus.Surface); focused && extended != nil {
+			return m.pressFocusedExtendedKey(*extended), true
+		}
 		if handled, cmd := m.surfaces[i].Key(m, msg); handled {
 			return cmd, true
 		}

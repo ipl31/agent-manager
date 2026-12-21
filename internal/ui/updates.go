@@ -1,17 +1,22 @@
 package ui
 
 import (
+	uifocus "github.com/YoanWai/agent-manager/internal/ui/focus"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if key, ok := msg.(tea.KeyMsg); ok && m.routeQuit(key) == quitNow {
+	key, keyOK := msg.(tea.KeyMsg)
+	if extended, ok := msg.(uifocus.ExtendedKeyMsg); ok {
+		key, keyOK = extended.ControlBinding()
+	}
+	if keyOK && m.routeQuit(key) == quitNow {
 		return m.requestQuit()
 	}
 	if m.effects.Quitting {
 		switch msg.(type) {
-		case tea.KeyMsg, tea.MouseMsg:
+		case tea.KeyMsg, tea.MouseMsg, uifocus.ExtendedKeyMsg:
 			return m, nil
 		}
 	}

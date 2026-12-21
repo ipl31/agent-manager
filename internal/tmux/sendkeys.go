@@ -2,6 +2,7 @@ package tmux
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -38,6 +39,23 @@ func GuardedMouseReport(target, report string) (command string, args []string) {
 // key is dropped there.
 func GuardedExtendedKey(target, name string) (command string, args []string) {
 	return guarded(target, "#{m:Ext *,#{pane_key_mode}}", SendKeyName(target, name))
+}
+
+// GuardedControlKey keeps punctuation in the named key as one argument on
+// both transports. Older tmux versions leave pane_key_mode empty, so they
+// take the same byte fallback as a legacy pane.
+func GuardedControlKey(target, name string, legacy []byte, requireExt2 bool) (command string, args []string) {
+	mode := "#{m:Ext *,#{pane_key_mode}}"
+	if requireExt2 {
+		mode = "#{==:#{pane_key_mode},Ext 2}"
+	}
+	send := SendKeyName(target, strconv.Quote(name))
+	fallback := "display-message -p"
+	if len(legacy) > 0 {
+		fallback = SendKeysHex(target, legacy)
+	}
+	command = "if-shell -F -t " + target + " " + strconv.Quote(mode) + " " + strconv.Quote(send) + " " + strconv.Quote(fallback)
+	return command, []string{"if-shell", "-F", "-t", target, mode, send, fallback}
 }
 
 // guarded runs send only while condition holds on target. The branch for a

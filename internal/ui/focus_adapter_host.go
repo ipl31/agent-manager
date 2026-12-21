@@ -55,9 +55,12 @@ func (h focusHost) Queued(id string, write uifocus.Write) tea.Cmd {
 		return nil
 	}
 	command, args := write.Command, write.Args
-	if write.ExtendedOnly {
+	switch {
+	case write.Control:
+		command, args = tmux.GuardedControlKey(tmux.PaneTarget(id), write.Name, write.Raw, write.RequireExt2)
+	case write.ExtendedOnly:
 		command, args = tmux.GuardedExtendedKey(tmux.PaneTarget(id), write.Name)
-	} else if write.Kind == uifocus.WriteKeys {
+	case write.Kind == uifocus.WriteKeys:
 		command = keyCommand(tmux.PaneTarget(id), write.Raw, write.Name)
 	}
 	h.m.dispatchInput(focusruntime.Request{

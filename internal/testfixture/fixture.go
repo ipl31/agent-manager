@@ -236,6 +236,16 @@ func fixtureMode(mode string, args []string) int {
 		}
 		os.Setenv(ReadyEnv, args[0])
 		return fixtureCat(nil, args[1:])
+	case "record-input":
+		if len(args) != 2 {
+			fmt.Fprintln(os.Stderr, fixtureName+": record-input needs ready and output files")
+			return 2
+		}
+		if err := recordInput(args[0], args[1]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
 	case "capture-args":
 		// printf '%s\n' "$@" > FILE; cat
 		if len(args) == 0 {
@@ -258,6 +268,20 @@ func fixtureMode(mode string, args []string) int {
 	}
 	fmt.Fprintln(os.Stderr, fixtureName+": unknown mode "+mode)
 	return 2
+}
+
+func recordInput(ready, output string) error {
+	restoreConsole = rawConsole()
+	file, err := os.Create(output)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if err := os.WriteFile(ready, nil, 0o644); err != nil {
+		return err
+	}
+	_, err = io.Copy(file, os.Stdin)
+	return err
 }
 
 // printfText expands the two printf escapes the fixtures use: \033 for

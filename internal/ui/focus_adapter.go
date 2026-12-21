@@ -57,6 +57,11 @@ func (m *Model) routeFocusMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		return routed(m, m.passFocusedClipboard(msg))
 
 	case uifocus.ExtendedKeyMsg:
+		if key, ok := msg.ControlBinding(); ok {
+			model, cmd := m.handleKeyWithExtended(key, &msg)
+			m.syncPollInput()
+			return routed(model, cmd)
+		}
 		if model, cmd, ok := m.routeExtendedOnTheList(msg); ok {
 			return routed(model, cmd)
 		}
@@ -119,6 +124,10 @@ func (m *Model) forwardExtendedKey(msg uifocus.ExtendedKeyMsg) tea.Cmd {
 	if _, focusOnTop := top.(*uifocus.Surface); !focusOnTop || m.effects.Quitting {
 		return nil
 	}
+	return m.pressFocusedExtendedKey(msg)
+}
+
+func (m *Model) pressFocusedExtendedKey(msg uifocus.ExtendedKeyMsg) tea.Cmd {
 	m.takeForeground()
 	return m.focus.pane.ExtendedKeyPress(focusHost{m}, msg)
 }
