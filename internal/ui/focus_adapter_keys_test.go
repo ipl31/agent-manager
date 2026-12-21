@@ -323,14 +323,14 @@ func TestFocusedCtrlCReachesTheAgent(t *testing.T) {
 func TestExtendedCtrlKeysUseListAndFocusBindings(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, resize, detach, ctrlM, slash, semicolon string
+		name, resize, detach, ctrlM, ctrlShiftM, ctrlAltM, slash, semicolon string
 	}{
-		{"CSI-u", "\x1b[93;5u", "\x1b[113;5u", "\x1b[109;5u", "\x1b[47;5u", "\x1b[59;5u"},
-		{"modifyOtherKeys", "\x1b[27;5;93~", "\x1b[27;5;113~", "\x1b[27;5;109~", "\x1b[27;5;47~", "\x1b[27;5;59~"},
+		{"CSI-u", "\x1b[93;5u", "\x1b[113;5u", "\x1b[109;5u", "\x1b[109;6u", "\x1b[109;7u", "\x1b[47;5u", "\x1b[59;5u"},
+		{"modifyOtherKeys", "\x1b[27;5;93~", "\x1b[27;5;113~", "\x1b[27;5;109~", "\x1b[27;6;109~", "\x1b[27;7;109~", "\x1b[27;5;47~", "\x1b[27;5;59~"},
 	} {
 		for _, mode := range []string{"legacy", "Ext 1", "Ext 2"} {
 			t.Run(tc.name+"/"+mode, func(t *testing.T) {
-				keys := readExtendedCtrlInput(t, tc.resize, tc.detach, tc.ctrlM, tc.slash, tc.semicolon)
+				keys := readExtendedCtrlInput(t, tc.resize, tc.detach, tc.ctrlM, tc.ctrlShiftM, tc.ctrlAltM, tc.slash, tc.semicolon)
 				m := buildModel(t)
 				if mode != "legacy" && (runtime.GOOS == "windows" || !tmuxAtLeast(t, 3, 5)) {
 					t.Skip("verifying CSI-u output requires tmux 3.5 or later")
@@ -395,7 +395,7 @@ func TestExtendedCtrlKeysUseListAndFocusBindings(t *testing.T) {
 						t.Fatal("focus control client never became ready")
 					}
 				}
-				for _, key := range []uifocus.ExtendedKeyMsg{resize, keys[2], keys[3], keys[4]} {
+				for _, key := range append([]uifocus.ExtendedKeyMsg{resize}, keys[2:]...) {
 					press(key)
 					job := m.effects.Input.Active
 					if job == nil || job.Request.(focusruntime.InputRequest).Value.Submit {
@@ -414,9 +414,9 @@ func TestExtendedCtrlKeysUseListAndFocusBindings(t *testing.T) {
 				want := "\x1d\x1f\x1dZ"
 				switch mode {
 				case "Ext 1":
-					want = "\x1d\x1f\x1b[59;5u\x1dZ"
+					want = "\x1d\x1b[109;7u\x1f\x1b[59;5u\x1dZ"
 				case "Ext 2":
-					want = "\x1b[93;5u\x1b[109;5u\x1b[47;5u\x1b[59;5u\x1b[93;5u\rZ"
+					want = "\x1b[93;5u\x1b[109;5u\x1b[109;6u\x1b[109;7u\x1b[47;5u\x1b[59;5u\x1b[93;5u\rZ"
 				}
 				var data []byte
 				if !testenv.WaitFor(5*time.Second, func() bool {

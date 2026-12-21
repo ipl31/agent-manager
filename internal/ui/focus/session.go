@@ -155,9 +155,11 @@ func (s *Model) ExtendedKeyPress(h KeyHost, msg ExtendedKeyMsg) tea.Cmd {
 	}
 	resume := h.Region(s.resumeLive(id, h.PaneRows()))
 	if msg.control != 0 {
+		// Ext 1 collapses Ctrl+M to CR even with Shift, but preserves Alt.
+		requireExt2 := msg.modifiers&altBit == 0 && (msg.control == 'm' || msg.control == 'M')
 		return tea.Batch(resume, h.Queued(id, Write{
 			Kind: WriteKeys, Name: msg.Name, Raw: msg.legacyControlBytes(), Echo: true,
-			Control: true, RequireExt2: msg.control == 'm' || msg.control == 'M',
+			Control: true, RequireExt2: requireExt2,
 		}))
 	}
 	return tea.Batch(resume, h.Queued(id, Write{Kind: WriteKeys, Name: msg.Name, Echo: true, ExtendedOnly: !reachesLegacyPane(msg.Name)}))
