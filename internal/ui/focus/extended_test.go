@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"reflect"
 	"testing"
 	"time"
 
@@ -29,21 +30,51 @@ func TestExtendedKeyName(t *testing.T) {
 		{"\x1b[27;5;13~", "C-Enter"},
 		{"\x1b[27;4;9~", "M-S-Tab"},
 	} {
-		got, ok := ExtendedKeyName([]byte(tc.sequence))
-		if !ok || got != tc.want {
-			t.Errorf("ExtendedKeyName(%q) = %q, %t, want %q", tc.sequence, got, ok, tc.want)
+		want := ExtendedKeyMsg{Name: tc.want}
+		if got := decodeExtendedKey([]byte(tc.sequence)); got != want {
+			t.Errorf("decodeExtendedKey(%q) = %#v, want %#v", tc.sequence, got, want)
 		}
 	}
 }
 
-func TestExtendedKeyNameRefusesWhatItCannotName(t *testing.T) {
+func TestExtendedKeyDecodesLegacyCtrl(t *testing.T) {
+	for _, tc := range []struct {
+		sequence string
+		want     tea.KeyMsg
+	}{
+		{"\x1b[93;5u", tea.KeyMsg{Type: tea.KeyCtrlCloseBracket}},
+		{"\x1b[27;5;93~", tea.KeyMsg{Type: tea.KeyCtrlCloseBracket}},
+		{"\x1b[113;5u", tea.KeyMsg{Type: tea.KeyCtrlQ}},
+		{"\x1b[27;5;113~", tea.KeyMsg{Type: tea.KeyCtrlQ}},
+		{"\x1b[81;5u", tea.KeyMsg{Type: tea.KeyCtrlQ}},
+		{"\x1b[113;7u", tea.KeyMsg{Type: tea.KeyCtrlQ, Alt: true}},
+		{"\x1b[64;5u", tea.KeyMsg{Type: tea.KeyCtrlAt}},
+		{"\x1b[92;5u", tea.KeyMsg{Type: tea.KeyCtrlBackslash}},
+		{"\x1b[94;5u", tea.KeyMsg{Type: tea.KeyCtrlCaret}},
+		{"\x1b[95;5u", tea.KeyMsg{Type: tea.KeyCtrlUnderscore}},
+		{"\x1b[63;5u", tea.KeyMsg{Type: tea.KeyBackspace}},
+		{"\x1b[105;5u", tea.KeyMsg{Type: tea.KeyTab}},
+		{"\x1b[109;5u", tea.KeyMsg{Type: tea.KeyEnter}},
+		{"\x1b[91;5u", tea.KeyMsg{Type: tea.KeyEsc}},
+	} {
+		if got := decodeExtendedKey([]byte(tc.sequence)); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("decodeExtendedKey(%q) = %#v, want %#v", tc.sequence, got, tc.want)
+		}
+	}
+}
+
+func TestExtendedKeyRefusesWhatItCannotName(t *testing.T) {
 	for _, sequence := range []string{
 		"\x1b[13u",        // no modifier: Bubble Tea reads plain Enter itself
 		"\x1b[13;1u",      // a modifier field holding no modifier
 		"\x1b[13;10u",     // super
 		"\x1b[13;2:1u",    // an event type
 		"\x1b[13:13;2u",   // an alternate key
-		"\x1b[97;5u",      // a letter, which a manager binding may name
+		"\x1b[97;6u",      // Ctrl+Shift must stay distinct from Ctrl
+		"\x1b[93;8u",      // Ctrl+Alt+Shift must stay distinct from Ctrl+Alt
+		"\x1b[49;5u",      // Ctrl+1 has no legacy byte
+		"\x1b[113;5:3u",   // a key release must not trigger a binding
+		"\x1b[27;5;93;1~", // extra field on an otherwise valid Ctrl+]
 		"\x1b[57399;2u",   // a keypad key
 		"\x1b[27;2;97~",   // a letter in the xterm form
 		"\x1b[28;2;13~",   // not the xterm modified key form
@@ -55,8 +86,8 @@ func TestExtendedKeyNameRefusesWhatItCannotName(t *testing.T) {
 		"[13;2u",          // no escape
 		"\x1b[99999999999999999999;2u",
 	} {
-		if got, ok := ExtendedKeyName([]byte(sequence)); ok {
-			t.Errorf("ExtendedKeyName(%q) = %q, want refused", sequence, got)
+		if got := decodeExtendedKey([]byte(sequence)); got != nil {
+			t.Errorf("decodeExtendedKey(%q) = %#v, want refused", sequence, got)
 		}
 	}
 }

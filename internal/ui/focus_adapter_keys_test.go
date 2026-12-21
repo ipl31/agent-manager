@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/config"
+	"github.com/YoanWai/agent-manager/internal/keybind"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/testenv"
 	"github.com/YoanWai/agent-manager/internal/testfixture"
@@ -315,6 +318,102 @@ func TestFocusedCtrlCReachesTheAgent(t *testing.T) {
 	if !m.effects.Quitting {
 		t.Fatal("ctrl+c on the list did not quit")
 	}
+}
+
+func TestExtendedCtrlKeysUseListAndFocusBindings(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, resize, detach string
+	}{
+		{"CSI-u", "\x1b[93;5u", "\x1b[113;5u"},
+		{"modifyOtherKeys", "\x1b[27;5;93~", "\x1b[27;5;113~"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			keys := &extendedCtrlInput{}
+			program := tea.NewProgram(keys, tea.WithContext(ctx),
+				tea.WithInput(strings.NewReader(tc.resize+tc.detach)), tea.WithOutput(io.Discard),
+				tea.WithoutRenderer(), tea.WithoutSignalHandler(),
+				tea.WithFilter(func(_ tea.Model, msg tea.Msg) tea.Msg { return ReadExtendedKey(msg) }))
+			if _, err := program.Run(); err != nil {
+				t.Fatalf("read extended keys: %v", err)
+			}
+			resize, detach := keys.got[0], keys.got[1]
+
+			m := buildModel(t)
+			m.layout.width, m.layout.height = 100, 40
+			command := "sh -c 'stty -echo -iexten; exec cat -v'"
+			m.services.cfg.Tools["ctrl-echo"] = config.Tool{Command: command, DefaultStatus: status.Idle}
+			waitForReader := readyCat(t, m, "ctrl-echo", "-v")
+			createSessionOn(t, m, "focus-ctrl", "ctrl-echo", t.TempDir())
+			m.selectSessionRow(t, "focus-ctrl")
+			sess := railSelectedSession(m)
+			waitForReader(sess.ID)
+			preparedView(m)
+			press := func(key tea.KeyMsg) {
+				updated, _ := m.Update(key)
+				m = updated.(*Model)
+			}
+
+			press(resize)
+			if !m.layout.split.ResizeMode || focusInputQueued(m) {
+				t.Fatal("Ctrl+] did not arm list resize without forwarding")
+			}
+			press(resize)
+			if m.layout.split.ResizeMode {
+				t.Fatal("Ctrl+] did not finish list resize")
+			}
+			press(tea.KeyMsg{Type: tea.KeyEnter})
+			m.drainEffects(t)
+			if !m.focused() {
+				t.Fatal("Enter did not focus the pane")
+			}
+			press(resize)
+			if !m.layout.split.ResizeMode || focusInputQueued(m) {
+				t.Fatal("the focus resize binding did not take precedence over pane input")
+			}
+			press(resize)
+			press(detach)
+			if !m.onList() || m.focused() || focusInputQueued(m) {
+				t.Fatal("Ctrl+Q did not leave focus without forwarding")
+			}
+
+			m.services.keys = m.services.keys.With(keybind.Resize, keybind.Keys())
+			press(tea.KeyMsg{Type: tea.KeyEnter})
+			m.drainEffects(t)
+			press(resize)
+			m.drainEffects(t)
+			press(tea.KeyMsg{Type: tea.KeyEnter})
+			m.drainEffects(t)
+			var pane string
+			if !testenv.WaitFor(5*time.Second, func() bool {
+				var err error
+				pane, err = m.services.tmux.CapturePane(sess.ID)
+				if err != nil {
+					t.Fatalf("capture: %v", err)
+				}
+				return strings.Contains(pane, "^]")
+			}) || strings.Count(pane, "^]") != 1 || strings.Contains(pane, "^Q") {
+				t.Fatalf("legacy pane should receive only the unbound Ctrl+]: %q", pane)
+			}
+		})
+	}
+}
+
+type extendedCtrlInput struct{ got []tea.KeyMsg }
+
+func (*extendedCtrlInput) Init() tea.Cmd { return nil }
+func (*extendedCtrlInput) View() string  { return "" }
+
+func (r *extendedCtrlInput) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if key, ok := msg.(tea.KeyMsg); ok {
+		r.got = append(r.got, key)
+		if len(r.got) == 2 {
+			return r, tea.Quit
+		}
+	}
+	return r, nil
 }
 
 func TestFocusedShiftEnterReachesTheAgentAsANewline(t *testing.T) {

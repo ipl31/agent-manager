@@ -56,19 +56,17 @@ func reachesLegacyPane(name string) bool {
 
 const teaPackage = "github.com/charmbracelet/bubbletea"
 
-// ExtendedKey turns the unknown CSI sequence Bubble Tea hands the program into
-// an ExtendedKeyMsg when it spells a key tmux can name, and returns any other
-// message unchanged.
+// ExtendedKey normalizes unknown CSI key sequences to their legacy KeyMsg
+// when possible, or to an ExtendedKeyMsg when tmux can name the modified key.
 func ExtendedKey(msg tea.Msg) tea.Msg {
 	sequence, ok := unknownCSISequence(msg)
 	if !ok {
 		return msg
 	}
-	name, ok := ExtendedKeyName(sequence)
-	if !ok {
-		return msg
+	if key := decodeExtendedKey(sequence); key != nil {
+		return key
 	}
-	return ExtendedKeyMsg{Name: name}
+	return msg
 }
 
 // Bubble Tea keeps the message type unexported, so it is matched by name.
@@ -83,44 +81,47 @@ func unknownCSISequence(msg tea.Msg) ([]byte, bool) {
 	return reflect.ValueOf(msg).Bytes(), true
 }
 
-// ExtendedKeyName decodes CSI <code>;<mods> u and the xterm form
-// CSI 27;<mods>;<code> ~ for Enter, Tab, Backspace, Escape and Space held
-// with Shift, Alt or Ctrl. Any other key, modifier or field is refused.
-func ExtendedKeyName(sequence []byte) (string, bool) {
+// decodeExtendedKey reads CSI <code>;<mods> u or CSI 27;<mods>;<code> ~.
+func decodeExtendedKey(sequence []byte) tea.Msg {
 	body, ok := strings.CutPrefix(string(sequence), "\x1b[")
 	if !ok {
-		return "", false
+		return nil
 	}
 	var codeField, modsField string
 	if fields, ok := strings.CutSuffix(body, "u"); ok {
 		codeField, modsField, ok = strings.Cut(fields, ";")
 		if !ok {
-			return "", false
+			return nil
 		}
 	} else if fields, ok := strings.CutSuffix(body, "~"); ok {
 		parts := strings.Split(fields, ";")
 		if len(parts) != 3 || parts[0] != "27" {
-			return "", false
+			return nil
 		}
 		modsField, codeField = parts[1], parts[2]
 	} else {
-		return "", false
+		return nil
 	}
 	code, ok := decimal(codeField)
 	if !ok {
-		return "", false
-	}
-	key, ok := extendedKeyNames[code]
-	if !ok {
-		return "", false
+		return nil
 	}
 	mods, ok := decimal(modsField)
 	if !ok {
-		return "", false
+		return nil
 	}
 	bits := mods - 1
 	if bits <= 0 || bits&^(shiftBit|altBit|ctrlBit) != 0 {
-		return "", false
+		return nil
+	}
+	if bits == ctrlBit || bits == ctrlBit|altBit {
+		if key, ok := legacyCtrlKey(code); ok {
+			return tea.KeyMsg{Type: key, Alt: bits&altBit != 0}
+		}
+	}
+	key, ok := extendedKeyNames[code]
+	if !ok {
+		return nil
 	}
 	prefix := ""
 	if bits&ctrlBit != 0 {
@@ -132,7 +133,19 @@ func ExtendedKeyName(sequence []byte) (string, bool) {
 	if bits&shiftBit != 0 {
 		prefix += "S-"
 	}
-	return prefix + key, true
+	return ExtendedKeyMsg{Name: prefix + key}
+}
+
+func legacyCtrlKey(code int) (tea.KeyType, bool) {
+	switch {
+	case code >= '@' && code <= '_', code >= 'a' && code <= 'z':
+		// Bubble Tea's legacy control key types are the ASCII control bytes.
+		return tea.KeyType(code & 0x1f), true
+	case code == '?':
+		return tea.KeyBackspace, true
+	default:
+		return 0, false
+	}
 }
 
 func decimal(field string) (int, bool) {

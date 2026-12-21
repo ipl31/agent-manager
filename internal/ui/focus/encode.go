@@ -76,6 +76,15 @@ func EncodeKey(msg tea.KeyMsg) (raw []byte, name string, ok bool) {
 		}
 		return append(raw, text...), "", true
 	}
+	switch msg.Type {
+	case tea.KeyCtrlAt, tea.KeyCtrlBackslash, tea.KeyCtrlCloseBracket, tea.KeyCtrlCaret, tea.KeyCtrlUnderscore:
+		// Send the control byte directly, including punctuation tmux parses
+		// when it reads a command from the control client.
+		if msg.Alt {
+			return []byte{0x1b, byte(msg.Type)}, "", true
+		}
+		return []byte{byte(msg.Type)}, "", true
+	}
 	name, ok = namedKeys[msg.Type]
 	if !ok {
 		return nil, "", false
