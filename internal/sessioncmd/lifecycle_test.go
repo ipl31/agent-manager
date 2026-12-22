@@ -253,35 +253,52 @@ type lifecycleEmitterFunc func(lifecyclehook.Event)
 
 func (emit lifecycleEmitterFunc) Emit(event lifecyclehook.Event) { emit(event) }
 
-func TestArchiveRefusesConcurrentReviveAfterStoppingTheParent(t *testing.T) {
+// waitsForLifecycle starts op and confirms it is still queued on the
+// lifecycle lock after a moment, leaving the holder to finish.
+func waitsForLifecycle(t *testing.T, op func() error) <-chan error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- op() }()
+	select {
+	case err := <-done:
+		t.Fatalf("operation returned %v while another held the lifecycle lock", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	return done
+}
+
+func TestArchiveQueuesConcurrentReviveAfterStoppingTheParent(t *testing.T) {
 	h := newSessionHarness(t)
 	target, err := h.sessions.Create("", CreateSessionOptions{Name: "worker"})
 	testenv.Must(t, err)
 	child, err := h.terminals.Create(target.ID, CreateTerminalOptions{})
 	testenv.Must(t, err)
 	runtime := harnessRuntime(t, h)
-	attempted := false
+	var revived <-chan error
 	runtime.Events = lifecycleEmitterFunc(func(event lifecyclehook.Event) {
 		if event.Name != lifecyclehook.EventSessionKill || event.Session.ID != target.ID {
 			return
 		}
-		attempted = true
 		row, err := h.store.Get(target.ID)
 		testenv.Must(t, err)
 		if row.Archived || h.driver.Exists(target.ID) || !h.driver.Exists(child.ID) {
 			t.Fatalf("revive must race the gap between stopping the parent and archiving it: %+v", row)
 		}
 		// The command opens its own store and cannot share the lifecycle's handle.
-		if _, err := h.sessions.Revive("", target.ID); !errors.Is(err, store.ErrLifecycleBusy) {
-			t.Fatalf("revive during archive = %v, want %v", err, store.ErrLifecycleBusy)
-		}
+		revived = waitsForLifecycle(t, func() error {
+			_, err := h.sessions.Revive("", target.ID)
+			return err
+		})
 	})
 	lifecycle, err := NewLifecycle(runtime)
 	testenv.Must(t, err)
 	_, err = lifecycle.SetArchivedForSession("", target.ID, true, CLIVocabulary())
 	testenv.Must(t, err)
-	if !attempted {
+	if revived == nil {
 		t.Fatal("did not attempt revive before archive finished")
+	}
+	if err := <-revived; err == nil || !strings.Contains(err.Error(), "restore it before reviving") {
+		t.Fatalf("revive queued behind archive = %v, want it to see the archived row", err)
 	}
 	for _, id := range []string{target.ID, child.ID} {
 		row, err := h.store.Get(id)
@@ -290,16 +307,13 @@ func TestArchiveRefusesConcurrentReviveAfterStoppingTheParent(t *testing.T) {
 			t.Errorf("want archived row and stopped pane, got %+v", row)
 		}
 	}
-	if _, err := h.sessions.Revive("", target.ID); err == nil || !strings.Contains(err.Error(), "restore it before reviving") {
-		t.Fatalf("revive after archive = %v", err)
-	}
 	_, err = h.sessions.Archive("", target.ID, false)
 	testenv.Must(t, err)
 	_, err = h.sessions.Revive("", target.ID)
 	testenv.Must(t, err)
 }
 
-func TestReviveRefusesConcurrentArchiveBeforeFinishingLaunch(t *testing.T) {
+func TestReviveQueuesConcurrentArchiveBeforeFinishingLaunch(t *testing.T) {
 	h := newSessionHarness(t)
 	target, err := h.sessions.Create("", CreateSessionOptions{Name: "worker"})
 	testenv.Must(t, err)
@@ -309,21 +323,59 @@ func TestReviveRefusesConcurrentArchiveBeforeFinishingLaunch(t *testing.T) {
 	testenv.Must(t, err)
 	lifecycle, err := NewLifecycle(harnessRuntime(t, h))
 	testenv.Must(t, err)
-	attempted := false
+	var archived <-chan error
 	lifecycle.setLabel = func(id, label string) error {
-		attempted = true
-		if _, err := h.sessions.Archive("", id, true); !errors.Is(err, store.ErrLifecycleBusy) {
-			t.Fatalf("archive during revive = %v, want %v", err, store.ErrLifecycleBusy)
-		}
+		archived = waitsForLifecycle(t, func() error {
+			_, err := h.sessions.Archive("", id, true)
+			return err
+		})
 		return h.driver.SetLabel(id, label)
 	}
 	_, err = lifecycle.Revive(row, PaneSize{})
 	testenv.Must(t, err)
-	if !attempted || !h.driver.Exists(target.ID) {
-		t.Fatal("revive did not leave its pane running after refusing archive")
+	if archived == nil {
+		t.Fatal("did not attempt archive before revive finished")
 	}
-	_, err = h.sessions.Archive("", target.ID, true)
+	testenv.Must(t, <-archived)
+	row, err = h.store.Get(target.ID)
 	testenv.Must(t, err)
+	if !row.Archived || h.driver.Exists(target.ID) {
+		t.Fatalf("archive queued behind revive left %+v running", row)
+	}
+}
+
+func TestConcurrentArchivesOfDifferentSessionsBothSucceed(t *testing.T) {
+	h := newSessionHarness(t)
+	first, err := h.sessions.Create("", CreateSessionOptions{Name: "first"})
+	testenv.Must(t, err)
+	second, err := h.sessions.Create("", CreateSessionOptions{Name: "second"})
+	testenv.Must(t, err)
+	runtime := harnessRuntime(t, h)
+	var queued <-chan error
+	runtime.Events = lifecycleEmitterFunc(func(event lifecyclehook.Event) {
+		if event.Name != lifecyclehook.EventSessionKill || event.Session.ID != first.ID {
+			return
+		}
+		queued = waitsForLifecycle(t, func() error {
+			_, err := h.sessions.Archive("", second.ID, true)
+			return err
+		})
+	})
+	lifecycle, err := NewLifecycle(runtime)
+	testenv.Must(t, err)
+	_, err = lifecycle.SetArchivedForSession("", first.ID, true, CLIVocabulary())
+	testenv.Must(t, err)
+	if queued == nil {
+		t.Fatal("did not start the second archive during the first")
+	}
+	testenv.Must(t, <-queued)
+	for _, id := range []string{first.ID, second.ID} {
+		row, err := h.store.Get(id)
+		testenv.Must(t, err)
+		if !row.Archived || h.driver.Exists(id) {
+			t.Errorf("want archived row and stopped pane, got %+v", row)
+		}
+	}
 }
 
 func TestCommandArchivePropagatesSocketFailure(t *testing.T) {
