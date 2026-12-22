@@ -609,18 +609,34 @@ func (l *Lifecycle) archive(selection ArchiveSelection) (ArchiveResult, error) {
 	socket := driver.SocketPath()
 	prepared := slices.Clone(selection.Sessions)
 	live := make([]bool, len(prepared))
+	// An archived row without a pane here has nothing to stop, so its stamp
+	// is not checked: a revive on another socket restamps only the parent,
+	// and its archived terminals would otherwise block every archive.
 	for i, sess := range prepared {
-		if sess.TmuxSocket != "" && sess.TmuxSocket != socket {
+		foreign := sess.TmuxSocket != "" && sess.TmuxSocket != socket
+		if foreign && !sess.Archived {
 			return partial(nil, false), fmt.Errorf("session %s belongs to another tmux socket (%s); archive it from its owning server", sess.Name, sess.TmuxSocket)
 		}
 		running, err := driver.SessionExists(sess.ID)
 		if err != nil {
 			return partial(nil, false), fmt.Errorf("check pane for %s before capture: %w", sess.Name, err)
 		}
-		if !running && sess.TmuxSocket == "" {
+		if running && foreign {
+			return partial(nil, false), fmt.Errorf("session %s belongs to another tmux socket (%s); archive it from its owning server", sess.Name, sess.TmuxSocket)
+		}
+		if !running && sess.TmuxSocket == "" && !sess.Archived {
 			return partial(nil, false), fmt.Errorf("cannot identify the tmux socket for %s; archive it from the manager that can see its pane", sess.Name)
 		}
 		live[i] = running
+	}
+	for i, sess := range prepared {
+		if !live[i] || sess.TmuxSocket != "" {
+			continue
+		}
+		if err := l.runtime.Store.SetTmuxSocket(sess.ID, socket); err != nil {
+			return partial(nil, false), fmt.Errorf("record tmux socket for %s: %w", sess.Name, err)
+		}
+		prepared[i].TmuxSocket = socket
 	}
 	reader := &conversation.Reader{}
 	for i, sess := range prepared {
