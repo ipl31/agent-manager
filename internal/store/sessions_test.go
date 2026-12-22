@@ -788,6 +788,34 @@ func TestPlaceSessionRejectsBadParent(t *testing.T) {
 	}
 }
 
+// Archive would never stop a live row hung under an archived parent; an
+// archived row moves among archived ones freely.
+func TestPlaceSessionKeepsLiveRowsFromArchivedParents(t *testing.T) {
+	st := newTestStore(t)
+	for _, id := range []string{"agent", "sh", "old"} {
+		if err := st.CreateSession(sample(id, "g")); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+	}
+	for _, id := range []string{"agent", "old"} {
+		if err := st.SetArchived(id, true); err != nil {
+			t.Fatalf("archive %s: %v", id, err)
+		}
+	}
+	if err := st.PlaceSession("sh", "g", "agent"); err == nil {
+		t.Fatal("live row placed under an archived parent")
+	}
+	if err := st.PlaceSessionBefore("sh", "agent"); err != nil {
+		t.Fatalf("beside an archived top-level row: %v", err)
+	}
+	if err := st.PlaceSession("old", "g", "agent"); err != nil {
+		t.Fatalf("archived row under an archived parent: %v", err)
+	}
+	if err := st.PlaceSessionBefore("sh", "old"); err == nil {
+		t.Fatal("live row placed beside an archived terminal, under its archived parent")
+	}
+}
+
 func TestCreateSessionRejectsBadParent(t *testing.T) {
 	st := newTestStore(t)
 	if err := st.CreateSession(sample("agent", "g1")); err != nil {

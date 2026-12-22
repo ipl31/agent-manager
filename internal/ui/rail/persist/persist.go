@@ -27,6 +27,7 @@ type Store interface {
 	SwapGroupOrder(path, targetPath string, siblingOrder ...string) error
 	PlaceSession(id, group, parentID string) error
 	PlaceSessionBefore(id, beforeID string) error
+	LockLifecycle() (release func(), err error)
 	MoveGroup(path, newParent string) error
 	Children(parentID string) ([]store.Session, error)
 	SessionsInSubtree(path string) ([]store.Session, error)

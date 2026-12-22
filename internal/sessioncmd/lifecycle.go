@@ -254,24 +254,9 @@ func (l *Lifecycle) Launch(request LaunchRequest) (LaunchResult, error) {
 		discard()
 		return LaunchResult{}, err
 	}
-	if err := l.createPane(sess, command, env, size); err != nil {
-		discard()
-		return LaunchResult{}, err
-	}
 	sess.TmuxSocket = l.runtime.Driver.SocketPath()
-	create := l.runtime.Store.CreateActiveSession
-	if request.BesideSessionID != "" {
-		create = func(row store.Session) error {
-			return l.runtime.Store.CreateActiveSessionBeside(row, request.BesideSessionID)
-		}
-	}
-	if err := create(sess); err != nil {
-		killErr := l.killPane(sess.ID)
-		_ = l.runtime.Hooks.Remove(sess.ID)
+	if err := l.startTracked(sess, request.BesideSessionID, command, env, size); err != nil {
 		discard()
-		if killErr != nil {
-			return LaunchResult{}, errors.Join(err, fmt.Errorf("pane %s is still running and has no row: %w", sess.ID, killErr))
-		}
 		return LaunchResult{}, err
 	}
 	if request.BesideSessionID != "" {

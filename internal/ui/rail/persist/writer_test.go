@@ -2,7 +2,9 @@ package persist
 
 import (
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/YoanWai/agent-manager/internal/store"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
@@ -114,5 +116,46 @@ func TestLabelFailureIsAWarningAfterTheWrite(t *testing.T) {
 	rows, err := st.SessionsInSubtree("work")
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("placement did not commit: %v rows, %v", len(rows), err)
+	}
+}
+
+// A placement under a session queues behind an archive of it, and the
+// archived parent then refuses the live row.
+func TestPlacementUnderASessionWaitsForItsArchive(t *testing.T) {
+	st := openStore(t)
+	for _, id := range []string{"parent", "mover"} {
+		if err := st.CreateSession(store.Session{ID: id, Name: id, Tool: "claude", Cwd: "/tmp"}); err != nil {
+			t.Fatalf("create session: %v", err)
+		}
+	}
+	release, err := st.LockLifecycle()
+	if err != nil {
+		t.Fatalf("lock lifecycle: %v", err)
+	}
+	labels := &fakeLabels{live: map[string]bool{}, labels: map[string]string{}}
+	done := make(chan error, 1)
+	go func() {
+		_, err := NewWriter(st, labels).Apply(uirail.Mutation{Kind: uirail.PlaceSession, SessionID: "mover", ParentID: "parent"}, Precondition{})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		release()
+		t.Fatalf("placement returned %v while an archive held the lifecycle lock", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := st.SetArchived("parent", true); err != nil {
+		t.Fatalf("archive parent: %v", err)
+	}
+	release()
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "is archived") {
+		t.Fatalf("placement under the archived parent = %v, want it refused", err)
+	}
+	mover, err := st.Get("mover")
+	if err != nil {
+		t.Fatalf("get mover: %v", err)
+	}
+	if mover.ParentID != "" {
+		t.Fatalf("mover hangs under %q", mover.ParentID)
 	}
 }

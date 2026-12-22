@@ -856,6 +856,24 @@ func validParent(tx *sql.Tx, id, parentID string) (string, error) {
 	return group, nil
 }
 
+// liveUnderArchived refuses to hang an active row under an archived one,
+// where archive would never stop its pane.
+func liveUnderArchived(tx *sql.Tx, id, parentID string) error {
+	var name string
+	var parentArchived, archived bool
+	err := tx.QueryRow(`SELECT p.name, p.archived, s.archived FROM sessions p, sessions s WHERE p.id = ? AND s.id = ?`, parentID, id).Scan(&name, &parentArchived, &archived)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("session %s: %w", id, ErrSessionGone)
+	}
+	if err != nil {
+		return err
+	}
+	if parentArchived && !archived {
+		return fmt.Errorf("session %q is archived; restore it in Agent Manager first", name)
+	}
+	return nil
+}
+
 func (s *Store) PlaceSession(id, group, parentID string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -876,6 +894,9 @@ func placeSession(tx *sql.Tx, id, group, parentID string) error {
 			return err
 		}
 		group = parentGroup
+		if err := liveUnderArchived(tx, id, parentID); err != nil {
+			return err
+		}
 	}
 	if parentID != "" {
 		var kids int

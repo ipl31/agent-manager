@@ -41,6 +41,15 @@ func NewWriter(st Store, labels Labels) Writer {
 // since the caller captured it.
 func (w Writer) Apply(mutation uirail.Mutation, placement Precondition) (Result, error) {
 	result := Result{}
+	if mutation.Kind == uirail.PlaceSession || mutation.Kind == uirail.PlaceSessionBefore {
+		// A row placed under a session while it is archived would keep its
+		// pane running under an archived parent.
+		release, err := w.store.LockLifecycle()
+		if err != nil {
+			return result, err
+		}
+		defer release()
+	}
 	if placement.Verify && mutation.Kind == uirail.PlaceSession {
 		source, err := w.store.Get(mutation.SessionID)
 		if err != nil {
