@@ -81,7 +81,7 @@ func TestToolChecksUseWindowsSessionPathAndShims(t *testing.T) {
 	script := filepath.Join(dir, "tool.ps1")
 	touch(t, script)
 	if got, err := checks.resolve("tool"); err != nil || got.Path != script || !got.Pin {
-		t.Fatalf("got %q, %v, want the PowerShell shim at %q", got, err, script)
+		t.Fatalf("got %+v, %v, want the PowerShell shim at %q", got, err, script)
 	}
 	if err := checks.CheckInstalled("tool.cmd"); err == nil || !strings.Contains(err.Error(), "batch file") {
 		t.Fatalf("got %v, want the explicit batch file refused", err)
