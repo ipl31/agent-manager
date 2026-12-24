@@ -57,10 +57,6 @@ func (m *Model) openFormWithReader(reader uipersist.Reader) tea.Cmd {
 	return tea.Batch(uipersist.LoadCmd(uipersist.LoadRequest{Target: uipersist.FormTarget, Generation: uint64(prompt.Gen), Extra: m.choiceSettingKeys()}, reader), catalog, saved)
 }
 
-// applyCachedFormDefaults takes the loaded tool and worktree defaults. A
-// tool the load moved to starts its choice rows over and asks its CLI.
-func (m *Model) formTool() string { return m.form().Tool() }
-
 // selectedGroupPath is the group the open picker highlights: the move
 // card's, or the New Session form's.
 func (m *Model) selectedGroupPath() string {
