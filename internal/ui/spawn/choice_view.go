@@ -1,13 +1,11 @@
 package spawn
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	catalog "github.com/YoanWai/agent-manager/internal/catalog/value"
-	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/lipgloss"
@@ -34,19 +32,11 @@ func ModelNote(h ChoiceHost, toolName string, st Styles) (string, bool) {
 	case state.Err != nil && len(state.Cat.Models) == 0 && h.ChoiceRemoteHost() != "":
 		return st.Subtle.Render(toolName + "'s default on " + h.ChoiceRemoteHost() + "; this machine's " + toolName + " lists no models to pick from"), false
 	case state.Err != nil && len(state.Cat.Models) == 0:
-		return st.Warn.Render("couldn't read models from " + toolName + ": " + catalogError(state.Err)), false
+		return st.Warn.Render("couldn't read models from " + toolName + ": " + state.Err.Error()), false
 	case len(state.Cat.Models) == 0 && len(state.Cat.Profiles) == 0:
 		return st.Subtle.Render(toolName + " lists no models"), false
 	}
 	return "", true
-}
-
-func catalogError(err error) string {
-	var outdated config.OutdatedToolError
-	if errors.As(err, &outdated) {
-		return fmt.Sprintf("Agent Manager's PATH has %s %s. Model discovery requires %s or newer.", outdated.Binary, outdated.Installed, outdated.Minimum)
-	}
-	return err.Error()
 }
 
 func (ch *Choice) EffortRow(h ChoiceHost, toolName string, st Styles) (value string, shown, active bool) {
@@ -120,7 +110,7 @@ func (ch *Choice) ViewSuggestions(h ChoiceHost, toolName string, indent, width, 
 		if !entry.recent && !entry.isDefault() && (i == 0 || list[i-1].recent || list[i-1].isDefault()) {
 			source := fmt.Sprintf("from %s · %d models", toolName, len(ch.models(h, toolName)))
 			if state.Err != nil {
-				source += " · refresh failed: " + catalogError(state.Err)
+				source += " · refresh failed: " + state.Err.Error()
 			}
 			heading(source)
 		}

@@ -129,7 +129,7 @@ func TestAnOlderCatalogCLIWithholdsModelsWithoutOpeningAnUpdateDialog(t *testing
 	if hintOpen(m) || !formOpen(m) || !errors.As(m.ledger.spawner.Catalogs["pi"].Err, &outdated) {
 		t.Fatalf("mode %v catalog %+v", m.screenID(), m.ledger.spawner.Catalogs["pi"])
 	}
-	if body := formBody(m); !strings.Contains(body, "Agent Manager's") || !strings.Contains(body, "Model discovery requires") {
+	if body := formBody(m); !strings.Contains(body, "Agent Manager's") || !strings.Contains(body, "0.84.2") {
 		t.Fatalf("catalog error does not explain the source: %q", body)
 	}
 	if len(m.ledger.spawner.Catalogs["pi"].Cat.Models) != 0 {
