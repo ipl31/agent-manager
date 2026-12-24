@@ -116,7 +116,7 @@ func (s *State) Answer(toolName string) *Answer {
 	err := state.Err
 	var outdated config.OutdatedToolError
 	if errors.As(err, &outdated) {
-		err = fmt.Errorf("Agent Manager's PATH has %s %s. Model discovery requires %s or newer", outdated.Binary, outdated.Installed, outdated.Minimum)
+		err = fmt.Errorf("%s %s on Agent Manager's PATH is too old for model discovery (requires %s or newer)", outdated.Binary, outdated.Installed, outdated.Minimum)
 	}
 	return &Answer{Cat: state.Cat, Err: err, Loaded: state.Loaded, Loading: state.Loading}
 }

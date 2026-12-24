@@ -129,8 +129,9 @@ func TestAnOlderCatalogCLIWithholdsModelsWithoutOpeningAnUpdateDialog(t *testing
 	if hintOpen(m) || !formOpen(m) || !errors.As(m.ledger.spawner.Catalogs["pi"].Err, &outdated) {
 		t.Fatalf("mode %v catalog %+v", m.screenID(), m.ledger.spawner.Catalogs["pi"])
 	}
-	if body := formBody(m); !strings.Contains(body, "Agent Manager's") || !strings.Contains(body, "0.84.2") {
-		t.Fatalf("catalog error does not explain the source: %q", body)
+	answer := m.ledger.spawner.Answer("pi")
+	if answer.Err == nil || !strings.Contains(answer.Err.Error(), "0.84.2 on Agent Manager's PATH") {
+		t.Fatalf("catalog error does not explain the source: %v", answer.Err)
 	}
 	if len(m.ledger.spawner.Catalogs["pi"].Cat.Models) != 0 {
 		t.Fatalf("models = %+v, want the kept answer withheld", m.ledger.spawner.Catalogs["pi"].Cat.Models)
