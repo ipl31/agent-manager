@@ -425,3 +425,14 @@ func dump(cat Catalog) string {
 	raw, _ := json.MarshalIndent(cat, "", " ")
 	return string(raw)
 }
+
+func TestDiscoveryErrorIdentifiesTheManagerLookup(t *testing.T) {
+	err := DiscoveryError(config.MissingToolError{Binary: "pi"})
+	if !strings.Contains(err.Error(), "pi was not found on Agent Manager's PATH for model discovery") {
+		t.Fatalf("catalog error = %v", err)
+	}
+	var missing config.MissingToolError
+	if errors.As(err, &missing) {
+		t.Fatalf("catalog error could open a launch hint: %v", err)
+	}
+}

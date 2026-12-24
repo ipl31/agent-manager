@@ -735,3 +735,45 @@ func TestApplyCursorRefusesAnUnterminatedComment(t *testing.T) {
 		t.Fatalf("file changed to %q, %v", after, readErr)
 	}
 }
+
+func TestApplyCursorWritesTheProfileHomeBeforeEnabling(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	managerHome := cursorHome(t)
+	dir := t.TempDir()
+	exe := filepath.Join(t.TempDir(), "cursor-agent")
+	script := "#!/bin/sh\n[ \"$1 $2 $3\" = 'mcp enable agent-manager' ] && [ -f \"$HOME/.cursor/mcp.json\" ]\n"
+	testenv.Must(t, os.WriteFile(exe, []byte(script), 0o755))
+	cli := CLI{Path: exe, Dir: dir}
+	_, err := cli.Apply("cursor", "/opt/bin/agent-manager", t.TempDir(), "cursor-agent", map[string]string{"HOME": "profile-home"})
+	testenv.Must(t, err)
+	path := filepath.Join(dir, "profile-home", ".cursor", "mcp.json")
+	settings := readCursorMCP(t, path)
+	if servers, ok := settings["mcpServers"].(map[string]any); !ok || servers[serverName] == nil {
+		t.Fatalf("profile MCP settings = %+v", settings)
+	}
+	if _, err := os.Stat(filepath.Join(managerHome, ".cursor", "mcp.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("manager MCP file: %v", err)
+	}
+}
+
+func TestApplyGeminiRegistersEachSessionRelativeHome(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	hooksDir := t.TempDir()
+	exe := filepath.Join(t.TempDir(), "gemini")
+	script := "#!/bin/sh\n[ \"$1 $2\" = 'mcp add' ] && printf 'registered\\n' >> \"$GEMINI_CLI_HOME/registration\"\n"
+	testenv.Must(t, os.WriteFile(exe, []byte(script), 0o755))
+	for range 2 {
+		dir := t.TempDir()
+		testenv.Must(t, os.Mkdir(filepath.Join(dir, "config"), 0o755))
+		cli := CLI{Path: exe, Dir: dir}
+		for range 2 {
+			_, err := cli.Apply("gemini", "/opt/bin/agent-manager", hooksDir, "gemini", map[string]string{"GEMINI_CLI_HOME": "./config"})
+			testenv.Must(t, err)
+		}
+		content, err := os.ReadFile(filepath.Join(dir, "config", "registration"))
+		testenv.Must(t, err)
+		if string(content) != "registered\n" {
+			t.Fatalf("registration calls in %s = %q, want one call", dir, content)
+		}
+	}
+}

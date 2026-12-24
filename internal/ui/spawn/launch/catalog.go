@@ -3,7 +3,6 @@ package launch
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/catalog"
@@ -113,12 +112,7 @@ func (s *State) Answer(toolName string) *Answer {
 	if state == nil {
 		return nil
 	}
-	err := state.Err
-	var outdated config.OutdatedToolError
-	if errors.As(err, &outdated) {
-		err = fmt.Errorf("%s %s on Agent Manager's PATH is too old for model discovery (requires %s or newer)", outdated.Binary, outdated.Installed, outdated.Minimum)
-	}
-	return &Answer{Cat: state.Cat, Err: err, Loaded: state.Loaded, Loading: state.Loading}
+	return &Answer{Cat: state.Cat, Err: catalog.DiscoveryError(state.Err), Loaded: state.Loaded, Loading: state.Loading}
 }
 
 type Answer struct {

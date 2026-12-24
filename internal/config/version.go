@@ -49,7 +49,8 @@ var readVersionOutput = func(path string, dir string, env []string) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	cmd.Dir, cmd.Env = dir, env
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), env...)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	if errors.Is(err, exec.ErrWaitDelay) {
@@ -135,14 +136,14 @@ func (c ToolChecks) installedVersion(binary, path string) (version, resolved str
 	if err != nil {
 		return "", "", err
 	}
-	env := os.Environ()
+	var env []string
 	for _, key := range slices.Sorted(maps.Keys(c.Env)) {
 		env = append(env, key+"="+c.Env[key])
 	}
 	probe := versionProbe{
 		stamp: fmt.Sprintf("%s@%d@%d", resolved, info.ModTime().UnixNano(), info.Size()),
 		dir:   c.Dir,
-		env:   sha256.Sum256([]byte(strings.Join(env, "\x00"))),
+		env:   sha256.Sum256([]byte(strings.Join(append(os.Environ(), env...), "\x00"))),
 	}
 	if previous, ok := probedVersions[path]; ok && previous.stamp == probe.stamp && previous.dir == probe.dir && previous.env == probe.env {
 		return previous.version, resolved, nil

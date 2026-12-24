@@ -139,9 +139,18 @@ func (c ToolChecks) lookupAt(path string) (string, error) {
 				return "", err
 			}
 		}
-		path = pathFrom(dir, path)
+		if driveRooted(path) {
+			path = filepath.VolumeName(dir) + path
+		} else {
+			path = pathFrom(dir, path)
+		}
 	}
 	return c.lookupToolFile(path)
+}
+
+// A Windows path starting at the drive root can omit the volume name.
+func driveRooted(path string) bool {
+	return runtime.GOOS == "windows" && len(path) > 0 && os.IsPathSeparator(path[0])
 }
 
 // Keep dot components for the filesystem to traverse, including symlinks
@@ -172,7 +181,7 @@ func (c ToolChecks) searchPath(binary string, distroOnly bool) (string, error) {
 				continue
 			}
 		}
-		if !overridden && !filepath.IsAbs(dir) {
+		if !overridden && !filepath.IsAbs(dir) && !driveRooted(dir) {
 			return "", &exec.Error{Name: binary, Err: exec.ErrDot}
 		}
 		return hit, nil

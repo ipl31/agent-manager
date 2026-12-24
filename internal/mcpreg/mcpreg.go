@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -351,16 +352,30 @@ type cursorServer struct {
 
 // Cursor reads MCP servers from ~/.cursor/mcp.json. CURSOR_CONFIG_DIR
 // redirects the chat store and leaves this file where it is.
-func cursorMCPPath() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
+func (cli CLI) cursorMCPPath() (string, error) {
+	key := "HOME"
+	if runtime.GOOS == "windows" {
+		key = "USERPROFILE"
+	}
+	home, overridden := cli.env[key]
+	if !overridden {
+		var err error
+		home, err = os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+	}
+	if home == "" {
+		return "", fmt.Errorf("cursor MCP: %s is empty", key)
+	}
+	if !filepath.IsAbs(home) {
+		home = filepath.Join(cli.Dir, home)
 	}
 	return filepath.Join(home, ".cursor", "mcp.json"), nil
 }
 
 func (cli CLI) ensureCursorRegistered(ctx context.Context, exe string) error {
-	path, err := cursorMCPPath()
+	path, err := cli.cursorMCPPath()
 	if err != nil {
 		return err
 	}
@@ -723,7 +738,7 @@ func (cli CLI) registrationStamp(exe string) string {
 	}
 	// A profile can redirect a CLI to a different user config. A launch ID
 	// changes on every spawn but does not choose that config.
-	data := []string{exe, cli.Path}
+	data := []string{exe, cli.Path, cli.Dir}
 	for _, key := range slices.Sorted(maps.Keys(cli.env)) {
 		if key != hooks.EnvSessionID && key != hooks.EnvLaunch {
 			data = append(data, key+"="+cli.env[key])

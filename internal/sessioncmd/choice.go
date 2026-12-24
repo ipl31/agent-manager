@@ -37,7 +37,7 @@ func (s *Sessions) choose(words Vocabulary, toolName string, tool config.Tool, o
 	}
 	cat, err := s.loadCatalog(s.configDir, toolName, tool)
 	if err != nil {
-		return config.Choice{}, fmt.Errorf("cannot read what %s offers to check the choice: %w", toolName, err)
+		return config.Choice{}, fmt.Errorf("cannot read what %s offers to check the choice: %w", toolName, catalog.DiscoveryError(err))
 	}
 	choice := config.Choice{Effort: effort, Profile: profile}
 	if profile != "" && !slices.ContainsFunc(cat.Profiles, func(p catalog.Profile) bool { return p.Name == profile }) {

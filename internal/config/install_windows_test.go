@@ -80,9 +80,9 @@ func TestToolChecksUseWindowsSessionPathAndShims(t *testing.T) {
 	}
 	script := filepath.Join(dir, "tool.ps1")
 	touch(t, script)
-	if got, err := checks.resolve("tool"); err != nil || got.Path != script || !got.Pin {
-		t.Fatalf("got %+v, %v, want the PowerShell shim at %q", got, err, script)
-	}
+	got, err := checks.resolve("tool")
+	testenv.Must(t, err)
+	assertToolFile(t, got, script, true)
 	if err := checks.CheckInstalled("tool.cmd"); err == nil || !strings.Contains(err.Error(), "batch file") {
 		t.Fatalf("got %v, want the explicit batch file refused", err)
 	}
@@ -101,7 +101,61 @@ func TestToolChecksUseEffectivePATHEXTPriority(t *testing.T) {
 	t.Setenv("PATHEXT", ".CMD;.EXE")
 	checks.Env["PathExt"] = ".EXE;.CMD"
 	got, err := checks.CheckLaunch("tool", "")
-	if err != nil || got.Path != filepath.Join(dir, "tool.exe") || !got.Pin {
-		t.Fatalf("got %+v, %v, want the profile's .exe", got, err)
+	testenv.Must(t, err)
+	assertToolFile(t, got, filepath.Join(dir, "tool.exe"), true)
+}
+
+func assertToolFile(t *testing.T, got ToolExecutable, want string, pin bool) {
+	t.Helper()
+	actual, err := os.Stat(got.Path)
+	testenv.Must(t, err)
+	expected, err := os.Stat(want)
+	testenv.Must(t, err)
+	if !os.SameFile(actual, expected) {
+		t.Errorf("selected %q, want the file at %q", got.Path, want)
+	}
+	if got.Pin != pin {
+		t.Errorf("Pin = %t, want %t", got.Pin, pin)
+	}
+}
+
+func TestToolChecksPreferPowerShellScriptToExe(t *testing.T) {
+	dir := t.TempDir()
+	shim, exe := filepath.Join(dir, "pi.ps1"), filepath.Join(dir, "pi.exe")
+	touch(t, shim)
+	touch(t, exe)
+	t.Setenv("PATH", dir)
+	t.Setenv("PATHEXT", ".EXE;.CMD")
+	for _, profile := range []bool{false, true} {
+		checks := ToolChecks{Dir: dir}
+		if profile {
+			checks.Env = map[string]string{"PATH": "."}
+		}
+		got, err := checks.CheckLaunch("pi", "")
+		testenv.Must(t, err)
+		assertToolFile(t, got, shim, profile)
+		got, err = checks.CheckLaunch("pi.exe", "")
+		testenv.Must(t, err)
+		assertToolFile(t, got, exe, profile)
+	}
+}
+
+func TestToolChecksResolveDriveRootedPathOnSessionVolume(t *testing.T) {
+	root := t.TempDir()
+	dir, bin := filepath.Join(root, "work"), filepath.Join(root, "tools")
+	testenv.Must(t, os.Mkdir(dir, 0o755))
+	testenv.Must(t, os.Mkdir(bin, 0o755))
+	exe := filepath.Join(bin, "pi.exe")
+	touch(t, exe)
+	rooted := strings.TrimPrefix(bin, filepath.VolumeName(bin))
+	t.Setenv("PATH", rooted)
+	for _, profile := range []bool{false, true} {
+		checks := ToolChecks{Dir: dir}
+		if profile {
+			checks.Env = map[string]string{"PATH": rooted}
+		}
+		got, err := checks.CheckLaunch("pi", "")
+		testenv.Must(t, err)
+		assertToolFile(t, got, exe, profile)
 	}
 }

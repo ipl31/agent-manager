@@ -29,10 +29,13 @@ func runnableTool(binary, path string) (string, error) {
 }
 
 func (c ToolChecks) lookupToolFile(path string) (string, error) {
-	if filepath.Ext(path) != "" {
-		if hit, err := lookupRegularFile(path); err == nil {
+	if filepath.Ext(path) == "" {
+		// PowerShell considers scripts before the native extensions in PATHEXT.
+		if hit, err := lookupRegularFile(path + ".ps1"); err == nil {
 			return hit, nil
 		}
+	} else if hit, err := lookupRegularFile(path); err == nil {
+		return hit, nil
 	}
 	pathExt, _ := c.getenv("PATHEXT")
 	if pathExt == "" {
@@ -46,11 +49,6 @@ func (c ToolChecks) lookupToolFile(path string) (string, error) {
 			ext = "." + ext
 		}
 		if hit, err := lookupRegularFile(path + ext); err == nil {
-			return hit, nil
-		}
-	}
-	if filepath.Ext(path) == "" {
-		if hit, err := lookupRegularFile(path + ".ps1"); err == nil {
 			return hit, nil
 		}
 	}

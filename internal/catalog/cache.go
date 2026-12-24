@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -78,6 +79,23 @@ func Load(ctx context.Context, configDir, toolName string, tool config.Tool) (Ca
 		return cat, nil
 	}
 	return Refresh(ctx, configDir, toolName, tool)
+}
+
+// DiscoveryError presents lookup failures in the manager environment used by
+// model discovery. The session's executable is checked independently at launch.
+func DiscoveryError(err error) error {
+	var missing config.MissingToolError
+	if errors.As(err, &missing) {
+		if missing.WindowsPath != "" {
+			return fmt.Errorf("%s on Agent Manager's PATH resolves to the Windows copy at %s, which this WSL distro cannot use for model discovery", missing.Binary, missing.WindowsPath)
+		}
+		return fmt.Errorf("%s was not found on Agent Manager's PATH for model discovery", missing.Binary)
+	}
+	var outdated config.OutdatedToolError
+	if errors.As(err, &outdated) {
+		return fmt.Errorf("%s %s on Agent Manager's PATH is too old for model discovery (requires %s or newer)", outdated.Binary, outdated.Installed, outdated.Minimum)
+	}
+	return err
 }
 
 // binaryStamp changes with an upgrade in place, as the mtime does.

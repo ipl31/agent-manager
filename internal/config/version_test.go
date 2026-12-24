@@ -225,3 +225,27 @@ func TestToolChecksProbeDistroCopyWithSessionEnvironment(t *testing.T) {
 		t.Fatalf("got %v, want the version from the changed session environment", err)
 	}
 }
+
+func TestVersionProbeSetsSessionPWDBeforeApplyingOverrides(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads the interpreter's initial environment from procfs")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	testenv.Must(t, err)
+	t.Setenv("PWD", t.TempDir())
+	// The shell can repair PWD at startup, so read the environment it was
+	// given at exec time.
+	const script = `#!/bin/sh
+if command -p tr '\000' '\n' <"/proc/$$/environ" | command -p grep -Fxq "PWD=$EXPECTED"; then
+    printf '2.0.0\n'
+else
+    printf '1.0.0\n'
+fi
+`
+	path := filepath.Join(dir, "profile-cli")
+	testenv.Must(t, os.WriteFile(path, []byte(script), 0o755))
+	checks := ToolChecks{Dir: dir, Env: map[string]string{"PATH": dir, "EXPECTED": dir}}
+	testenv.Must(t, checks.CheckVersion(Tool{Command: "profile-cli", MinimumVersion: "2.0.0"}))
+	checks.Env["PWD"], checks.Env["EXPECTED"] = "explicit-pwd", "explicit-pwd"
+	testenv.Must(t, checks.CheckVersion(Tool{Command: "profile-cli", MinimumVersion: "2.0.0"}))
+}

@@ -243,6 +243,11 @@ func TestAMissingCLIWithAFloorDoesNotOpenTheUpdateDialog(t *testing.T) {
 	if !errors.As(m.ledger.spawner.Catalogs["pi"].Err, &missing) || missing.Binary != "pi" {
 		t.Fatalf("err = %v, want pi missing", m.ledger.spawner.Catalogs["pi"].Err)
 	}
+	answer := m.ledger.spawner.Answer("pi")
+	if answer.Err == nil || !strings.Contains(answer.Err.Error(), "Agent Manager's PATH for model discovery") {
+		t.Fatalf("catalog answer does not identify the manager's lookup: %v", answer.Err)
+	}
+
 }
 
 func TestOutdatedCatalogDoesNotInterruptActiveSpawnDrafts(t *testing.T) {
