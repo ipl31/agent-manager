@@ -2,17 +2,22 @@ package config
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/deps"
+	"github.com/YoanWai/agent-manager/internal/pwsh"
 	"github.com/YoanWai/agent-manager/internal/update"
 )
 
@@ -21,6 +26,7 @@ type OutdatedToolError struct {
 	Installed         string
 	Minimum           string
 	ManagedExternally bool
+	SessionPath       bool
 }
 
 func (e OutdatedToolError) Error() string {
@@ -36,10 +42,20 @@ var versionNumber = regexp.MustCompile(`\d+\.\d+\.\d+`)
 // readVersionOutput gives the probe ten seconds, and a second more for a
 // child the CLI leaves holding stdout, so one stuck CLI cannot hold the
 // probe lock and every spawn with it.
-var readVersionOutput = func(path string) ([]byte, error) {
+var readVersionOutput = func(path string, dir string, env []string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "--version")
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(path), ".ps1") {
+		shell, err := pwsh.Path()
+		if err != nil {
+			return nil, err
+		}
+		cmd = exec.CommandContext(ctx, shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path, "--version")
+	} else {
+		cmd = exec.CommandContext(ctx, path, "--version")
+	}
+	cmd.Dir, cmd.Env = dir, env
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	if errors.Is(err, exec.ErrWaitDelay) {
@@ -48,43 +64,53 @@ var readVersionOutput = func(path string) ([]byte, error) {
 	return out, err
 }
 
-// probedVersions maps a build on disk to the version it printed.
-var probedVersions = map[string]string{}
+type versionProbe struct {
+	stamp   string
+	dir     string
+	env     [sha256.Size]byte
+	version string
+}
+
+// Keep the last probe per executable. A shim may report a different version
+// when its environment or working directory changes.
+var probedVersions = map[string]versionProbe{}
 var versionProbeMu sync.Mutex
 
 // CheckVersion refuses a tool whose installed CLI is older than its
 // MinimumVersion. A CLI this machine cannot run is the install error, so
 // the probe never reads a Windows copy on WSL as an old Linux build.
 func CheckVersion(tool Tool) error {
+	return (ToolChecks{}).CheckVersion(tool)
+}
+
+func (c ToolChecks) CheckVersion(tool Tool) error {
 	fields := strings.Fields(tool.Command)
 	if tool.MinimumVersion == "" || len(fields) == 0 {
 		return nil
 	}
-	if err := CheckInstalled(tool.Command); err != nil {
+	binary := fields[0]
+	path, err := c.resolve(binary)
+	if err != nil {
 		return err
 	}
-	binary := fields[0]
-	installed, resolved, err := installedVersion(binary)
+	installed, resolved, err := c.installedVersion(binary, path)
 	if err != nil {
 		return err
 	}
 	if update.VersionWithin(installed, tool.MinimumVersion, "") {
 		return nil
 	}
-	return OutdatedToolError{Binary: binary, Installed: installed, Minimum: tool.MinimumVersion,
+	_, overridden := c.getenv("PATH")
+	return OutdatedToolError{SessionPath: overridden, Binary: binary, Installed: installed, Minimum: tool.MinimumVersion,
 		ManagedExternally: strings.HasPrefix(filepath.ToSlash(resolved), "/nix/store/")}
 }
 
 // installedVersion asks each build once: an upgrade replaces the file or
 // the link to it, which changes the stamp. It also names the file the
 // probe ran, so the caller reads the same installation it measured.
-func installedVersion(binary string) (version, resolved string, err error) {
+func (c ToolChecks) installedVersion(binary, path string) (version, resolved string, err error) {
 	versionProbeMu.Lock()
 	defer versionProbeMu.Unlock()
-	path, err := lookPath(binary)
-	if err != nil {
-		return "", "", err
-	}
 	resolved, err = filepath.EvalSymlinks(path)
 	if err != nil {
 		return "", "", err
@@ -93,11 +119,19 @@ func installedVersion(binary string) (version, resolved string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	stamp := fmt.Sprintf("%s@%d@%d", resolved, info.ModTime().UnixNano(), info.Size())
-	if version, ok := probedVersions[stamp]; ok {
-		return version, resolved, nil
+	env := os.Environ()
+	for _, key := range slices.Sorted(maps.Keys(c.Env)) {
+		env = append(env, key+"="+c.Env[key])
 	}
-	out, err := readVersionOutput(path)
+	probe := versionProbe{
+		stamp: fmt.Sprintf("%s@%d@%d", resolved, info.ModTime().UnixNano(), info.Size()),
+		dir:   c.Dir,
+		env:   sha256.Sum256([]byte(strings.Join(env, "\x00"))),
+	}
+	if previous, ok := probedVersions[path]; ok && previous.stamp == probe.stamp && previous.dir == probe.dir && previous.env == probe.env {
+		return previous.version, resolved, nil
+	}
+	out, err := readVersionOutput(path, c.Dir, env)
 	if err != nil {
 		return "", "", fmt.Errorf("%s --version: %w", binary, err)
 	}
@@ -105,6 +139,7 @@ func installedVersion(binary string) (version, resolved string, err error) {
 	if version == "" {
 		return "", "", fmt.Errorf("%s --version printed %q, which names no version", binary, strings.TrimSpace(string(out)))
 	}
-	probedVersions[stamp] = version
+	probe.version = version
+	probedVersions[path] = probe
 	return version, resolved, nil
 }

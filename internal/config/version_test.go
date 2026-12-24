@@ -28,7 +28,7 @@ func fakeVersionCLI(t *testing.T, name, banner string) (path string, asked *int)
 		}
 		return path, nil
 	}
-	readVersionOutput = func(target string) ([]byte, error) {
+	readVersionOutput = func(target, _ string, _ []string) ([]byte, error) {
 		*asked++
 		return os.ReadFile(target)
 	}
@@ -89,7 +89,7 @@ func TestCheckVersionReportsAMissingCLIAsNotInstalled(t *testing.T) {
 	origLook, origRead := lookPath, readVersionOutput
 	lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
 	asked := 0
-	readVersionOutput = func(string) ([]byte, error) {
+	readVersionOutput = func(string, string, []string) ([]byte, error) {
 		asked++
 		return nil, errors.New("probed")
 	}
@@ -114,7 +114,7 @@ func TestCheckVersionDoesNotReadAWindowsOnlyCLI(t *testing.T) {
 	t.Setenv("PATH", windows)
 	origRead := readVersionOutput
 	asked := 0
-	readVersionOutput = func(string) ([]byte, error) {
+	readVersionOutput = func(string, string, []string) ([]byte, error) {
 		asked++
 		return []byte("0.1.0\n"), nil
 	}
@@ -189,11 +189,35 @@ func TestVersionProbeReturnsWhenAChildKeepsStdout(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "slow-cli")
 	testenv.Must(t, os.WriteFile(script, []byte("#!/bin/sh\nprintf '1.2.3\\n'\nsleep 30 &\n"), 0o755))
 	start := time.Now()
-	out, err := readVersionOutput(script)
+	out, err := readVersionOutput(script, "", nil)
 	if err != nil || versionNumber.FindString(string(out)) != "1.2.3" {
 		t.Fatalf("probe = %q, %v", out, err)
 	}
 	if time.Since(start) > 10*time.Second {
 		t.Fatalf("probe waited %s on the child's stdout", time.Since(start))
+	}
+}
+
+func TestToolChecksProbeDistroCopyWithSessionEnvironment(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("builds a Unix PATH")
+	}
+	windows, _ := installBinary(t, "profile-cli")
+	distro, path := installBinary(t, "profile-cli")
+	stubWSL(t, windows)
+	dir := t.TempDir()
+	testenv.Must(t, os.WriteFile(filepath.Join(dir, "version"), []byte("3.2.1\n"), 0o644))
+	testenv.Must(t, os.WriteFile(path, []byte("#!/bin/sh\nread -r version < \"$VERSION_FILE\"\nprintf '%s\\n' \"$version\"\n"), 0o755))
+	checks := ToolChecks{Dir: dir, Env: map[string]string{
+		"PATH":         windows + string(os.PathListSeparator) + distro,
+		"VERSION_FILE": "version",
+	}}
+	tool := Tool{Command: "profile-cli", MinimumVersion: "3.0.0"}
+	testenv.Must(t, checks.CheckVersion(tool))
+	checks.Env["VERSION_FILE"] = "old-version"
+	testenv.Must(t, os.WriteFile(filepath.Join(dir, "old-version"), []byte("2.0.0\n"), 0o644))
+	var outdated OutdatedToolError
+	if err := checks.CheckVersion(tool); !errors.As(err, &outdated) || outdated.Installed != "2.0.0" || !outdated.SessionPath {
+		t.Fatalf("got %v, want the version from the changed session environment", err)
 	}
 }

@@ -9,6 +9,7 @@ type Tool struct {
 	WindowsPath string
 	Installed   string
 	Minimum     string
+	SessionPath bool
 }
 
 // MissingText opens on why the launch stopped, then the command that
@@ -17,11 +18,18 @@ type Tool struct {
 // that copy is rather than claiming nothing is installed.
 func MissingText(missing Tool, hint string) string {
 	head := missing.Binary + " is not installed."
+	if missing.SessionPath {
+		head = missing.Binary + " was not found on the session's PATH."
+	}
 	if missing.WindowsPath != "" {
 		head = missing.Binary + " is installed on Windows, not in this WSL distro.\n\n" +
 			"The Windows copy is at " + missing.WindowsPath + "."
 	}
-	return head + "\n\n" + hint
+	text := head + "\n\n" + hint
+	if missing.SessionPath {
+		text += "\n\nInstall actions use Agent Manager's PATH. Make the CLI available on the session's PATH before retrying."
+	}
+	return text
 }
 
 // OutdatedText opens on the version gap, then the command that closes it. An
@@ -31,7 +39,14 @@ func OutdatedText(outdated Tool, command string) string {
 	head := outdated.Binary + " " + outdated.Installed + " is older than " + outdated.Minimum +
 		", the oldest version Agent Manager supports."
 	if command != "" {
-		return head + "\n\nUpdate it with: " + command
+		text := head + "\n\nUpdate it with: " + command
+		if outdated.SessionPath {
+			text += "\n\nUpdate actions use Agent Manager's PATH. Update the CLI on the session's PATH before retrying."
+		}
+		return text
+	}
+	if outdated.SessionPath {
+		return head + "\n\nUpdate the CLI on the session's PATH the way you installed it, then spawn again."
 	}
 	return head + "\n\nUpdate it the way you installed it, then spawn again."
 }

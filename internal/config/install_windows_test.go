@@ -66,3 +66,25 @@ func TestCheckInstalledAcceptsAnExe(t *testing.T) {
 		t.Fatalf("exe: %v", err)
 	}
 }
+
+func TestToolChecksUseWindowsSessionPathAndShims(t *testing.T) {
+	manager, dir := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", manager)
+	t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+	touch(t, filepath.Join(manager, "tool.exe"))
+	touch(t, filepath.Join(dir, "tool.cmd"))
+	touch(t, filepath.Join(dir, "standalone.exe"))
+	checks := ToolChecks{Dir: dir, Env: map[string]string{"Path": "."}}
+	if err := checks.CheckInstalled("tool"); err == nil || !strings.Contains(err.Error(), "batch file") {
+		t.Fatalf("got %v, want the session's batch file refused", err)
+	}
+	script := filepath.Join(dir, "tool.ps1")
+	touch(t, script)
+	if got, err := checks.resolve("tool"); err != nil || got != script {
+		t.Fatalf("got %q, %v, want the PowerShell shim at %q", got, err, script)
+	}
+	if err := checks.CheckInstalled("tool.cmd"); err == nil || !strings.Contains(err.Error(), "batch file") {
+		t.Fatalf("got %v, want the explicit batch file refused", err)
+	}
+	testenv.Must(t, checks.CheckInstalled("standalone"))
+}

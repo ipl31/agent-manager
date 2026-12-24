@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -195,11 +197,16 @@ func ReviveCommand(tool config.Tool, agentSessionID string) string {
 
 // Variables is the profile with the tool's own variables over it.
 func Variables(profile map[string]string, tool config.Tool) map[string]string {
-	env := maps.Clone(profile)
-	if env == nil {
-		env = map[string]string{}
+	env := make(map[string]string, len(profile)+len(tool.Env))
+	for _, vars := range []map[string]string{profile, tool.Env} {
+		if runtime.GOOS == "windows" {
+			for _, key := range slices.Sorted(maps.Keys(vars)) {
+				env[strings.ToUpper(key)] = vars[key]
+			}
+		} else {
+			maps.Copy(env, vars)
+		}
 	}
-	maps.Copy(env, tool.Env)
 	return env
 }
 
@@ -222,10 +229,12 @@ func Environment(manager *hooks.Manager, toolName string, tool config.Tool, base
 	if err := config.CheckSupported(toolName); err != nil {
 		return "", nil, "", err
 	}
-	if err := config.CheckInstalled(baseCommand); err != nil {
+	env := Variables(profile, tool)
+	checks := config.ToolChecks{Dir: cwd, Env: env}
+	if err := checks.CheckInstalled(baseCommand); err != nil {
 		return "", nil, "", err
 	}
-	if err := config.CheckVersion(tool); err != nil {
+	if err := checks.CheckVersion(tool); err != nil {
 		return "", nil, "", err
 	}
 	if err := manager.RemoveName(id); err != nil {
@@ -236,7 +245,6 @@ func Environment(manager *hooks.Manager, toolName string, tool config.Tool, base
 	}
 	stamp := store.LaunchStamp(launchedAt)
 	launch := strconv.FormatInt(stamp, 10)
-	env := Variables(profile, tool)
 	env[hooks.EnvSessionID], env[hooks.EnvLaunch] = id, launch
 	if toolName == "grok" {
 		// Grok's terminal theme leaves row backgrounds unpainted, and only its config file selects it.

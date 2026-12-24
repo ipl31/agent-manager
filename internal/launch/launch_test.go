@@ -670,3 +670,52 @@ func TestAssembleResumeQueuesTheNotesASlashCommandCannotCarry(t *testing.T) {
 		t.Fatalf("a slash-command resume = %q, want %q", slash.PendingInputs, want)
 	}
 }
+
+func TestEnvironmentChecksTheCLIOnTheEffectivePath(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	for _, tc := range []struct {
+		name, manager, profile, tool, outdated string
+	}{
+		{name: "profile only", profile: "2.0.0"},
+		{name: "profile newer", manager: "1.0.0", profile: "2.0.0"},
+		{name: "profile older", manager: "2.0.0", profile: "1.0.0", outdated: "1.0.0"},
+		{name: "inherited PATH", manager: "2.0.0"},
+		{name: "tool PATH wins", manager: "1.0.0", profile: "1.0.0", tool: "2.0.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cwd := t.TempDir()
+			writeCLI := func(subdir, version string) string {
+				dir := filepath.Join(cwd, subdir)
+				testenv.Must(t, os.Mkdir(dir, 0o755))
+				if version != "" {
+					testenv.Must(t, os.WriteFile(filepath.Join(dir, "profile-cli"), []byte("#!/bin/sh\nprintf '%s\\n' '"+version+"'\n"), 0o755))
+				}
+				return dir
+			}
+			t.Setenv("PATH", writeCLI("manager", tc.manager))
+			profile := map[string]string{"OTHER": "value"}
+			if tc.profile != "" {
+				writeCLI("profile", tc.profile)
+				profile["PATH"] = "profile"
+			}
+			tool := config.Tool{Command: "profile-cli", MinimumVersion: "2.0.0", MCP: mcpreg.StyleNone}
+			if tc.tool != "" {
+				writeCLI("tool", tc.tool)
+				tool.Env = map[string]string{"PATH": "tool"}
+			}
+			manager := hooks.NewManager(t.TempDir())
+			_, env, _, err := Environment(manager, "profile-cli", tool, tool.Command, "abcd1234", cwd, time.Time{}, profile)
+			if tc.outdated != "" {
+				var outdated config.OutdatedToolError
+				if !errors.As(err, &outdated) || outdated.Installed != tc.outdated || !outdated.SessionPath {
+					t.Fatalf("got %v, want an outdated CLI on the session PATH", err)
+				}
+				return
+			}
+			testenv.Must(t, err)
+			if want := Variables(profile, tool)["PATH"]; env["PATH"] != want {
+				t.Fatalf("launch PATH = %q, want %q", env["PATH"], want)
+			}
+		})
+	}
+}

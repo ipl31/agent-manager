@@ -23,7 +23,7 @@ func FixFor(err error) (Fix, bool) {
 	}
 	var missing config.MissingToolError
 	if errors.As(err, &missing) {
-		tool := Tool{Binary: missing.Binary, WindowsPath: missing.WindowsPath}
+		tool := Tool{Binary: missing.Binary, WindowsPath: missing.WindowsPath, SessionPath: missing.SessionPath}
 		return Fix{
 			Text:    MissingText(tool, deps.Hint(missing.Binary)),
 			Command: deps.Shown(missing.Binary),
@@ -62,8 +62,9 @@ func OutdatedCommand(outdated config.OutdatedToolError) string {
 
 func outdatedTool(outdated config.OutdatedToolError) Tool {
 	return Tool{
-		Binary:    outdated.Binary,
-		Installed: outdated.Installed,
-		Minimum:   outdated.Minimum,
+		Binary:      outdated.Binary,
+		Installed:   outdated.Installed,
+		Minimum:     outdated.Minimum,
+		SessionPath: outdated.SessionPath,
 	}
 }

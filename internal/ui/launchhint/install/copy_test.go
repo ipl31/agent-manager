@@ -92,3 +92,18 @@ func TestSettleMessage(t *testing.T) {
 		t.Fatalf("shell gone = %q, %v; want no message", text, failed)
 	}
 }
+
+func TestProfilePathDialogCopy(t *testing.T) {
+	missing := MissingText(Tool{Binary: "pi", SessionPath: true}, "Install it with npm")
+	if !strings.Contains(missing, "pi was not found on the session's PATH") ||
+		!strings.Contains(missing, "Install actions use Agent Manager's PATH") {
+		t.Fatalf("missing dialog = %q", missing)
+	}
+	outdated := Tool{Binary: "pi", Installed: "0.84.2", Minimum: "0.84.3", SessionPath: true}
+	if text := OutdatedText(outdated, "npm update"); !strings.Contains(text, "Update actions use Agent Manager's PATH") {
+		t.Fatalf("update dialog = %q", text)
+	}
+	if text := OutdatedText(outdated, ""); !strings.Contains(text, "Update the CLI on the session's PATH the way you installed it") {
+		t.Fatalf("manual update dialog = %q", text)
+	}
+}

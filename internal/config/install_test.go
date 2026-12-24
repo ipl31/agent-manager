@@ -228,3 +228,32 @@ func TestCheckInstalledKeepsMountLookupErrors(t *testing.T) {
 		t.Fatal("an unreadable mount table must not read as a missing tool")
 	}
 }
+
+func TestToolChecksResolveSessionPaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("builds a Unix PATH")
+	}
+	manager, _ := installBinary(t, "manager-cli")
+	t.Setenv("PATH", manager)
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	testenv.Must(t, os.Mkdir(bin, 0o755))
+	for _, path := range []string{filepath.Join(bin, "profile-cli"), filepath.Join(dir, "local-cli")} {
+		testenv.Must(t, os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755))
+	}
+	checks := ToolChecks{Dir: dir, Env: map[string]string{"PATH": "bin:"}}
+	for _, command := range []string{"profile-cli --flag", "./bin/profile-cli", "local-cli"} {
+		testenv.Must(t, checks.CheckInstalled(command))
+	}
+	var missing MissingToolError
+	if err := checks.CheckInstalled("manager-cli"); !errors.As(err, &missing) || !missing.SessionPath {
+		t.Fatalf("got %v, want a missing CLI on the session PATH", err)
+	}
+	checks.Env["PATH"] = ""
+	testenv.Must(t, checks.CheckInstalled("local-cli"))
+	if err := checks.CheckInstalled("manager-cli"); !errors.As(err, &missing) {
+		t.Fatalf("empty PATH picked up the manager CLI: %v", err)
+	}
+	checks.Env = map[string]string{"OTHER": "value"}
+	testenv.Must(t, checks.CheckInstalled("manager-cli"))
+}
