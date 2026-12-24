@@ -353,7 +353,7 @@ func TestRestartHermesWithoutMCPSupportPromptsInstall(t *testing.T) {
 		t.Skip("fake Hermes executable is a shell script")
 	}
 	m := buildModel(t)
-	m.services.cfg.Tools["hermes"] = config.Tool{Command: "cat", DefaultStatus: status.Idle}
+	m.services.cfg.Tools["hermes"] = config.Tool{Command: "hermes", DefaultStatus: status.Idle}
 	installSDKlessHermes(t)
 	sess := store.Session{ID: newID(), Name: "agent", Tool: "hermes", Cwd: t.TempDir()}
 	testenv.Must(t, m.services.store.CreateSession(sess))
@@ -375,7 +375,7 @@ func TestQuickSpawnHermesWithoutMCPSupportClosesTheBar(t *testing.T) {
 		t.Skip("fake Hermes executable is a shell script")
 	}
 	m := buildModel(t)
-	m.services.cfg.Tools["hermes"] = config.Tool{Command: "cat", DefaultStatus: status.Idle}
+	m.services.cfg.Tools["hermes"] = config.Tool{Command: "hermes", DefaultStatus: status.Idle}
 	installSDKlessHermes(t)
 	if err := m.services.store.CreateGroup("backend", t.TempDir()); err != nil {
 		t.Fatalf("create group: %v", err)
@@ -402,7 +402,7 @@ func TestQuickSpawnRefusedByTheHintKeepsANewerPromptOnTheBar(t *testing.T) {
 		t.Skip("fake Hermes executable is a shell script")
 	}
 	m := buildModel(t)
-	m.services.cfg.Tools["hermes"] = config.Tool{Command: "cat", DefaultStatus: status.Idle}
+	m.services.cfg.Tools["hermes"] = config.Tool{Command: "hermes", DefaultStatus: status.Idle}
 	installSDKlessHermes(t)
 	if err := m.services.store.CreateGroup("backend", t.TempDir()); err != nil {
 		t.Fatalf("create group: %v", err)
@@ -444,7 +444,7 @@ func TestFormSpawnRefusedByTheHintReleasesItsImages(t *testing.T) {
 		t.Skip("fake Hermes executable is a shell script")
 	}
 	m := buildModel(t)
-	m.services.cfg.Tools["hermes"] = config.Tool{Command: "cat", DefaultStatus: status.Idle}
+	m.services.cfg.Tools["hermes"] = config.Tool{Command: "hermes", DefaultStatus: status.Idle}
 	installSDKlessHermes(t)
 
 	m.openForm()
@@ -540,7 +540,7 @@ func TestSpawnHermesWithoutMCPSupportPromptsInstall(t *testing.T) {
 		t.Skip("fake Hermes executable is a shell script")
 	}
 	m := buildModel(t)
-	m.services.cfg.Tools["hermes"] = config.Tool{Command: "cat", DefaultStatus: status.Idle}
+	m.services.cfg.Tools["hermes"] = config.Tool{Command: "hermes", DefaultStatus: status.Idle}
 	installSDKlessHermes(t)
 
 	m.openForm()
