@@ -12,7 +12,6 @@ import (
 
 	"github.com/YoanWai/agent-manager/internal/catalog"
 	"github.com/YoanWai/agent-manager/internal/config"
-	"github.com/YoanWai/agent-manager/internal/deps"
 	"github.com/YoanWai/agent-manager/internal/testenv"
 	"github.com/YoanWai/agent-manager/internal/ui/composer"
 	uiinstall "github.com/YoanWai/agent-manager/internal/ui/launchhint/install"
@@ -104,9 +103,8 @@ func TestAFailedCatalogIsRetriedAfterAWait(t *testing.T) {
 	}
 }
 
-// The model list stops before it reads a kept answer, and the update dialog
-// opens without taking a draft prompt's images.
-func TestAnOlderCLIOpensTheUpdateDialogInsteadOfListingModels(t *testing.T) {
+// A manager catalog failure leaves the session draft and its images in place.
+func TestAnOlderCatalogCLIWithholdsModelsWithoutOpeningAnUpdateDialog(t *testing.T) {
 	testenv.SkipPOSIXShell(t)
 	m := buildModel(t)
 	m.services.configDir = t.TempDir()
@@ -127,18 +125,19 @@ func TestAnOlderCLIOpensTheUpdateDialogInsteadOfListingModels(t *testing.T) {
 
 	m.applyCmd(t, m.ensureCatalog("pi"))
 
-	if !hintOpen(m) || !hintFix(m).Update || hintFix(m).Command != deps.Command("pi") {
-		t.Fatalf("mode %v fix %+v catalog %+v", m.screenID(), hintFix(m), m.ledger.spawner.Catalogs["pi"])
+	var outdated config.OutdatedToolError
+	if hintOpen(m) || !formOpen(m) || !errors.As(m.ledger.spawner.Catalogs["pi"].Err, &outdated) {
+		t.Fatalf("mode %v catalog %+v", m.screenID(), m.ledger.spawner.Catalogs["pi"])
 	}
 	if len(m.ledger.spawner.Catalogs["pi"].Cat.Models) != 0 {
 		t.Fatalf("models = %+v, want the kept answer withheld", m.ledger.spawner.Catalogs["pi"].Cat.Models)
 	}
-	if len(m.formPromptFor().Attachments) != 1 || len(hintFix(m).Images) != 0 {
-		t.Fatalf("draft images moved: form %v dialog %v", m.formPromptFor().Attachments, hintFix(m).Images)
+	if len(m.formPromptFor().Attachments) != 1 {
+		t.Fatalf("draft images moved: %v", m.formPromptFor().Attachments)
 	}
 }
 
-// Closing the dialog and updating the CLI lists models on the next open.
+// Updating the catalog CLI lists models on the next open.
 // A fetch failure waits half a minute. An old CLI does not.
 func TestAnUpdatedCLIIsAskedAgainRightAway(t *testing.T) {
 	testenv.SkipPOSIXShell(t)
@@ -164,21 +163,15 @@ func TestAnUpdatedCLIIsAskedAgainRightAway(t *testing.T) {
 		t.Fatal("the version probe should start once")
 	}
 	m.applyCmd(t, cmd)
-	if !hintOpen(m) {
-		t.Fatalf("mode %v, want the update dialog", m.screenID())
-	}
-	if cmd := hintKey(m, tea.KeyMsg{Type: tea.KeyEsc}); cmd != nil {
-		t.Fatalf("esc returned %T", cmd)
-	}
-	if !formOpen(m) {
-		t.Fatalf("esc left mode %v, want the form it came from", m.screenID())
+	if hintOpen(m) || !formOpen(m) {
+		t.Fatalf("mode %v, want the form to stay open", m.screenID())
 	}
 
 	testenv.Must(t, os.WriteFile(script, []byte("#!/bin/sh\necho 0.85.0 updated\n"), 0o755))
 	testenv.Must(t, catalog.Keep(m.services.configDir, "pi", tool, kept))
 	cmd = m.ensureCatalog("pi")
 	if cmd == nil {
-		t.Fatal("an old CLI was not asked again after the dialog closed")
+		t.Fatal("an old CLI was not asked again after the catalog version error")
 	}
 	m.applyCmd(t, cmd)
 	if hintOpen(m) || m.ledger.spawner.Catalogs["pi"].Err != nil {
@@ -248,11 +241,14 @@ func TestAMissingCLIWithAFloorDoesNotOpenTheUpdateDialog(t *testing.T) {
 	}
 }
 
-func TestOutdatedCatalogDoesNotReplaceAnotherInteraction(t *testing.T) {
+func TestOutdatedCatalogDoesNotInterruptActiveSpawnDrafts(t *testing.T) {
 	for _, form := range []bool{false, true} {
 		m := buildModel(t)
 		if form {
-			pushForm(m).Form = spawn.NewForm(m.spawnHost(), []string{"claude"}, 0)
+			pushForm(m).Form = spawn.NewForm(m.spawnHost(), []string{"pi"}, 0)
+		} else {
+			pushQuick(m)
+			m.quick().SetTools([]string{"pi"}, 0)
 		}
 		before := len(m.surfaces)
 		m.ledger.spawner.Catalogs = map[string]*uilaunch.CatalogState{"pi": {Loading: true}}
@@ -270,14 +266,21 @@ func TestClosingTheUpdateDialogReturnsToTheFormDraft(t *testing.T) {
 	m.form().SetName("draft-name")
 	m.formPromptFor().Attachments = []composer.Attachment{{ID: 7}}
 	m.ledger.spawner.Catalogs = map[string]*uilaunch.CatalogState{"pi-tool": {Loading: true}}
-	m.handleCatalog(uilaunch.CatalogMsg{Tool: "pi-tool", Err: config.OutdatedToolError{Binary: "pi", Installed: "0.84.2", Minimum: "0.84.3"}})
+	fix, ok := uiinstall.FixFor(config.OutdatedToolError{Binary: "pi", Installed: "0.84.2", Minimum: "0.84.3"})
+	if !ok {
+		t.Fatal("outdated launch did not produce a fix")
+	}
+	m.presentLaunchHint(fix)
 	if !hintOpen(m) {
 		t.Fatalf("screen = %v, want the update dialog", m.screenID())
 	}
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	*m = *updated.(*Model)
 	m.applyCmd(t, cmd)
-	if !formOpen(m) || m.form().Name() != "draft-name" || len(m.formPromptFor().Attachments) != 1 {
+	if !formOpen(m) {
+		t.Fatalf("mode %v, want the original form", m.screenID())
+	}
+	if m.form().Name() != "draft-name" || len(m.formPromptFor().Attachments) != 1 {
 		t.Fatalf("mode %v name %q attachments %d, want the form draft back", m.screenID(), m.form().Name(), len(m.formPromptFor().Attachments))
 	}
 }

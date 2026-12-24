@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/hooks"
@@ -231,12 +232,11 @@ func Environment(manager *hooks.Manager, toolName string, tool config.Tool, base
 	}
 	env := Variables(profile, tool)
 	checks := config.ToolChecks{Dir: cwd, Env: env}
-	if err := checks.CheckInstalled(baseCommand); err != nil {
+	executable, err := checks.CheckLaunch(baseCommand, tool.MinimumVersion)
+	if err != nil {
 		return "", nil, "", err
 	}
-	if err := checks.CheckVersion(tool); err != nil {
-		return "", nil, "", err
-	}
+	baseCommand = pinCommand(baseCommand, executable)
 	if err := manager.RemoveName(id); err != nil {
 		return "", nil, "", err
 	}
@@ -265,7 +265,7 @@ func Environment(manager *hooks.Manager, toolName string, tool config.Tool, base
 	if err := os.MkdirAll(manager.Dir(), 0o755); err != nil {
 		return "", nil, "", err
 	}
-	command, err := mcpreg.Apply(mcpreg.Style(toolName, tool.MCP), Executable(), manager.Dir(), agentCommand(baseCommand), env)
+	command, err := (mcpreg.CLI{Path: executable.Path, Dir: cwd}).Apply(mcpreg.Style(toolName, tool.MCP), Executable(), manager.Dir(), agentCommand(baseCommand), env)
 	var timedOut *mcpreg.TimeoutError
 	if errors.As(err, &timedOut) {
 		// A CLI that stops answering must not keep the session from
@@ -301,6 +301,15 @@ func Environment(manager *hooks.Manager, toolName string, tool config.Tool, base
 	}
 	env[hooks.EnvStatusFile] = manager.StatusFile(id)
 	return asAgentProcess(agentFile, stamp, command+" --settings "+tmux.ShellQuote(settingsPath)), env, warning, nil
+}
+
+func pinCommand(command string, executable config.ToolExecutable) string {
+	if !executable.Pin {
+		return command
+	}
+	command = strings.TrimLeftFunc(command, unicode.IsSpace)
+	binary := strings.Fields(command)[0]
+	return tmux.ShellInvoke(executable.Path) + command[len(binary):]
 }
 
 // executablePath is settled as the process starts, while the binary it

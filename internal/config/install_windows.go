@@ -5,6 +5,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -20,25 +21,43 @@ func runnableTool(binary, path string) (string, error) {
 		return path, nil
 	}
 	if filepath.Ext(binary) == "" {
-		if script, err := lookupPS1(strings.TrimSuffix(path, ext) + ".ps1"); err == nil {
+		if script, err := lookupRegularFile(strings.TrimSuffix(path, ext) + ".ps1"); err == nil {
 			return script, nil
 		}
 	}
 	return "", fmt.Errorf("%s is a batch file, which cannot take a prompt holding \" safely; point the tool's command at its .exe or .ps1", path)
 }
 
-func lookupToolFile(path string) (string, error) {
-	hit, err := lookPath(path)
-	if err == nil || filepath.Ext(path) != "" {
-		return hit, err
+func (c ToolChecks) lookupToolFile(path string) (string, error) {
+	if filepath.Ext(path) != "" {
+		if hit, err := lookupRegularFile(path); err == nil {
+			return hit, nil
+		}
 	}
-	if script, scriptErr := lookupPS1(path + ".ps1"); scriptErr == nil {
-		return script, nil
+	pathExt, _ := c.getenv("PATHEXT")
+	if pathExt == "" {
+		pathExt = ".COM;.EXE;.BAT;.CMD"
 	}
-	return "", err
+	for ext := range strings.SplitSeq(pathExt, ";") {
+		if ext == "" {
+			continue
+		}
+		if !strings.HasPrefix(ext, ".") {
+			ext = "." + ext
+		}
+		if hit, err := lookupRegularFile(path + ext); err == nil {
+			return hit, nil
+		}
+	}
+	if filepath.Ext(path) == "" {
+		if hit, err := lookupRegularFile(path + ".ps1"); err == nil {
+			return hit, nil
+		}
+	}
+	return "", exec.ErrNotFound
 }
 
-func lookupPS1(path string) (string, error) {
+func lookupRegularFile(path string) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", err

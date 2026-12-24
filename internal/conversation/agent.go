@@ -38,7 +38,7 @@ const endedLine = "ended"
 // which writes the agent's own pid, the launch and the pane's terminal to
 // path.
 func RecordCommand(path string, launch int64) string {
-	return `printf '%s %s %s\n' "$$" ` + strconv.FormatInt(launch, 10) + ` "$(tty)" > ` + tmux.ShellQuote(path)
+	return `printf '%s %s %s\n' "$$" ` + strconv.FormatInt(launch, 10) + ` "$(command -p tty)" > ` + tmux.ShellQuote(path)
 }
 
 // EndedCommand is the shell line a launch runs once its agent has quit,

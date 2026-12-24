@@ -84,10 +84,8 @@ func refreshCatalog(configDir, toolName string, tool config.Tool) tea.Msg {
 	return CatalogMsg{Tool: toolName, Cat: cat, Err: err}
 }
 
-// Apply keeps a CLI's answer, and asks again when the kept one was stale,
-// returning the command that asks. Outdated reports the CLI version error
-// the answer held, so the root can open its update dialog.
-func (s *State) Apply(msg CatalogMsg, cfg config.Config, configDir string, now time.Time) (outdated *config.OutdatedToolError, cmd tea.Cmd) {
+// Apply keeps the manager's catalog answer and refreshes a stale one.
+func (s *State) Apply(msg CatalogMsg, cfg config.Config, configDir string, now time.Time) tea.Cmd {
 	state := s.Catalogs[msg.Tool]
 	if state == nil {
 		state = &CatalogState{}
@@ -100,15 +98,11 @@ func (s *State) Apply(msg CatalogMsg, cfg config.Config, configDir string, now t
 	state.Loaded = true
 	state.Loading = msg.Stale
 	state.CheckedAt = now
-	var found config.OutdatedToolError
-	if errors.As(msg.Err, &found) {
-		outdated = &found
-	}
 	if !msg.Stale {
-		return outdated, nil
+		return nil
 	}
 	tool := cfg.Tools[msg.Tool]
-	return outdated, func() tea.Msg { return refreshCatalog(configDir, msg.Tool, tool) }
+	return func() tea.Msg { return refreshCatalog(configDir, msg.Tool, tool) }
 }
 
 // Answer hands a caller a copy of one CLI's answer, so only Apply changes

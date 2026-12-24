@@ -33,15 +33,13 @@ func FixFor(err error) (Fix, bool) {
 	}
 	var outdated config.OutdatedToolError
 	if errors.As(err, &outdated) {
-		return OutdatedFix(outdated, OutdatedCommand(outdated)), true
+		return outdatedFix(outdated, outdatedCommand(outdated)), true
 	}
 	return Fix{}, false
 }
 
-// OutdatedFix is the card a CLI older than the manager supports opens, and
-// the same card an answered catalog opens for a version the manager cannot
-// run.
-func OutdatedFix(outdated config.OutdatedToolError, command string) Fix {
+// outdatedFix is the card a refused session launch opens.
+func outdatedFix(outdated config.OutdatedToolError, command string) Fix {
 	return Fix{
 		Text:    OutdatedText(outdatedTool(outdated), command),
 		Command: command,
@@ -51,9 +49,9 @@ func OutdatedFix(outdated config.OutdatedToolError, command string) Fix {
 	}
 }
 
-// OutdatedCommand is the installer line a too-old CLI updates with, empty
+// outdatedCommand is the installer line a too-old CLI updates with, empty
 // when the manager ships none and the user updates the way they installed it.
-func OutdatedCommand(outdated config.OutdatedToolError) string {
+func outdatedCommand(outdated config.OutdatedToolError) string {
 	if outdated.ManagedExternally {
 		return ""
 	}

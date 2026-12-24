@@ -45,15 +45,9 @@ var versionNumber = regexp.MustCompile(`\d+\.\d+\.\d+`)
 var readVersionOutput = func(path string, dir string, env []string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(path), ".ps1") {
-		shell, err := pwsh.Path()
-		if err != nil {
-			return nil, err
-		}
-		cmd = exec.CommandContext(ctx, shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path, "--version")
-	} else {
-		cmd = exec.CommandContext(ctx, path, "--version")
+	cmd, err := ToolCommand(ctx, path, "--version")
+	if err != nil {
+		return nil, err
 	}
 	cmd.Dir, cmd.Env = dir, env
 	cmd.WaitDelay = time.Second
@@ -62,6 +56,18 @@ var readVersionOutput = func(path string, dir string, env []string) ([]byte, err
 		return out, nil
 	}
 	return out, err
+}
+
+// ToolCommand invokes a resolved CLI, including PowerShell shims on Windows.
+func ToolCommand(ctx context.Context, path string, args ...string) (*exec.Cmd, error) {
+	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(path), ".ps1") {
+		shell, err := pwsh.Path()
+		if err != nil {
+			return nil, err
+		}
+		return exec.CommandContext(ctx, shell, append([]string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path}, args...)...), nil
+	}
+	return exec.CommandContext(ctx, path, args...), nil
 }
 
 type versionProbe struct {
@@ -84,24 +90,34 @@ func CheckVersion(tool Tool) error {
 }
 
 func (c ToolChecks) CheckVersion(tool Tool) error {
-	fields := strings.Fields(tool.Command)
-	if tool.MinimumVersion == "" || len(fields) == 0 {
+	if tool.MinimumVersion == "" {
 		return nil
+	}
+	_, err := c.CheckLaunch(tool.Command, tool.MinimumVersion)
+	return err
+}
+
+// CheckLaunch checks the executable the pane will run and probes that same
+// file when a minimum version is configured.
+func (c ToolChecks) CheckLaunch(command, minimum string) (ToolExecutable, error) {
+	fields := strings.Fields(command)
+	if len(fields) == 0 {
+		return ToolExecutable{}, nil
 	}
 	binary := fields[0]
-	path, err := c.resolve(binary)
-	if err != nil {
-		return err
+	executable, err := c.resolve(binary)
+	if err != nil || minimum == "" {
+		return executable, err
 	}
-	installed, resolved, err := c.installedVersion(binary, path)
+	installed, resolved, err := c.installedVersion(binary, executable.Path)
 	if err != nil {
-		return err
+		return ToolExecutable{}, err
 	}
-	if update.VersionWithin(installed, tool.MinimumVersion, "") {
-		return nil
+	if update.VersionWithin(installed, minimum, "") {
+		return executable, nil
 	}
 	_, overridden := c.getenv("PATH")
-	return OutdatedToolError{SessionPath: overridden, Binary: binary, Installed: installed, Minimum: tool.MinimumVersion,
+	return ToolExecutable{}, OutdatedToolError{SessionPath: overridden, Binary: binary, Installed: installed, Minimum: minimum,
 		ManagedExternally: strings.HasPrefix(filepath.ToSlash(resolved), "/nix/store/")}
 }
 

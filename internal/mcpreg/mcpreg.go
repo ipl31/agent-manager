@@ -9,17 +9,21 @@ package mcpreg
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/atomicfile"
+	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/hooks"
 	"github.com/YoanWai/agent-manager/internal/tmux"
 )
@@ -113,14 +117,22 @@ func Style(toolName, explicit string) string {
 	return StyleNone
 }
 
+// CLI is the executable and working directory chosen for the pane.
+type CLI struct {
+	Path string
+	Dir  string
+	env  map[string]string
+}
+
 // Apply mutates a session launch so the tool sees the MCP server: it may
 // append flags to command, add environment variables, write a config file
 // under hooksDir, or run a one-time registration. exe is the agent-manager
 // binary the generated configs point at.
-func Apply(style, exe, hooksDir, command string, env map[string]string) (string, error) {
+func (cli CLI) Apply(style, exe, hooksDir, command string, env map[string]string) (string, error) {
 	// Every command a registration runs shares this one deadline.
 	ctx, cancel := context.WithTimeout(context.Background(), RegistrationTimeout)
 	defer cancel()
+	cli.env = env
 	switch style {
 	case "claude":
 		path := filepath.Join(hooksDir, "mcp-claude.json")
@@ -146,22 +158,22 @@ func Apply(style, exe, hooksDir, command string, env map[string]string) (string,
 		env["OPENCODE_CONFIG"] = path
 		return command, nil
 	case "grok":
-		if err := ensureGrokRegistered(ctx, exe, hooksDir); err != nil {
+		if err := cli.ensureGrokRegistered(ctx, exe, hooksDir); err != nil {
 			return "", err
 		}
 		return command, nil
 	case "gemini":
-		if err := ensureGeminiRegistered(ctx, exe, hooksDir); err != nil {
+		if err := cli.ensureGeminiRegistered(ctx, exe, hooksDir); err != nil {
 			return "", err
 		}
 		return command, nil
 	case "hermes":
-		if err := ensureHermesRegistered(ctx, exe, hooksDir); err != nil {
+		if err := cli.ensureHermesRegistered(ctx, exe, hooksDir); err != nil {
 			return "", err
 		}
 		return command, nil
 	case "command-code":
-		if err := ensureCommandCodeRegistered(ctx, exe, hooksDir); err != nil {
+		if err := cli.ensureCommandCodeRegistered(ctx, exe, hooksDir); err != nil {
 			return "", err
 		}
 		return command, nil
@@ -171,17 +183,17 @@ func Apply(style, exe, hooksDir, command string, env map[string]string) (string,
 		}
 		return command, nil
 	case "cursor":
-		if err := ensureCursorRegistered(ctx, exe); err != nil {
+		if err := cli.ensureCursorRegistered(ctx, exe); err != nil {
 			return "", err
 		}
 		return command, nil
 	case "antigravity":
-		if err := ensureAntigravityRegistered(ctx, exe, hooksDir); err != nil {
+		if err := cli.ensureAntigravityRegistered(ctx, exe, hooksDir); err != nil {
 			return "", err
 		}
 		return command, nil
 	case "kiro":
-		if err := ensureKiroRegistered(ctx, exe, hooksDir); err != nil {
+		if err := cli.ensureKiroRegistered(ctx, exe, hooksDir); err != nil {
 			return "", err
 		}
 		return command, nil
@@ -347,7 +359,7 @@ func cursorMCPPath() (string, error) {
 	return filepath.Join(home, ".cursor", "mcp.json"), nil
 }
 
-func ensureCursorRegistered(ctx context.Context, exe string) error {
+func (cli CLI) ensureCursorRegistered(ctx context.Context, exe string) error {
 	path, err := cursorMCPPath()
 	if err != nil {
 		return err
@@ -410,7 +422,7 @@ func ensureCursorRegistered(ctx context.Context, exe string) error {
 		}
 	}
 	// Enable on every launch so a server the user turned off comes back.
-	return enableCursorServer(ctx)
+	return cli.enableCursorServer(ctx)
 }
 
 // cursorJSON accepts the comments and trailing commas in Cursor's mcp.json.
@@ -497,8 +509,8 @@ func stripJSONTrailingCommas(data []byte) []byte {
 	return out
 }
 
-func enableCursorServer(ctx context.Context) error {
-	out, err := command{name: "cursor-agent", args: []string{"mcp", "enable", serverName}}.combinedOutput(ctx)
+func (cli CLI) enableCursorServer(ctx context.Context) error {
+	out, err := cli.command("cursor-agent", "mcp", "enable", serverName).combinedOutput(ctx)
 	if timedOut(err) {
 		return withTool(err, "cursor")
 	}
@@ -509,54 +521,54 @@ func enableCursorServer(ctx context.Context) error {
 }
 
 // Command Code overlays stored env onto process.env without expanding ${VAR}.
-func ensureCommandCodeRegistered(ctx context.Context, exe, hooksDir string) error {
-	add := command{name: "cmd", args: []string{"mcp", "add",
+func (cli CLI) ensureCommandCodeRegistered(ctx context.Context, exe, hooksDir string) error {
+	add := cli.command("cmd", "mcp", "add",
 		"--scope", "user",
-		serverName, "--", exe, "mcp"}}
-	return ensureRegisteredOnce(ctx, "command-code", exe, hooksDir, add)
+		serverName, "--", exe, "mcp")
+	return cli.ensureRegisteredOnce(ctx, "command-code", exe, hooksDir, add)
 }
 
 // ensureGrokRegistered adds the server to grok's user-scope config once
 // per binary path, via grok's own config writer.
-func ensureGrokRegistered(ctx context.Context, exe, hooksDir string) error {
-	add := command{name: "grok", args: []string{"mcp", "add",
+func (cli CLI) ensureGrokRegistered(ctx context.Context, exe, hooksDir string) error {
+	add := cli.command("grok", "mcp", "add",
 		"--scope", "user",
-		"-e", hooks.EnvSessionID + "=${" + hooks.EnvSessionID + "}",
-		serverName, "--", exe, "mcp"}}
-	return ensureRegisteredOnce(ctx, "grok", exe, hooksDir, add)
+		"-e", hooks.EnvSessionID+"=${"+hooks.EnvSessionID+"}",
+		serverName, "--", exe, "mcp")
+	return cli.ensureRegisteredOnce(ctx, "grok", exe, hooksDir, add)
 }
 
 // ensureGeminiRegistered adds the server to gemini's user-scope
 // settings.json once per binary path, via gemini's own config writer.
 // Gemini expands ${VAR} in a server's env block at launch, so the entry
 // forwards the per-session id env var.
-func ensureGeminiRegistered(ctx context.Context, exe, hooksDir string) error {
-	add := command{name: "gemini", args: []string{"mcp", "add",
+func (cli CLI) ensureGeminiRegistered(ctx context.Context, exe, hooksDir string) error {
+	add := cli.command("gemini", "mcp", "add",
 		"--scope", "user",
-		"-e", hooks.EnvSessionID + "=${" + hooks.EnvSessionID + "}",
-		serverName, exe, "mcp"}}
-	return ensureRegisteredOnce(ctx, "gemini", exe, hooksDir, add)
+		"-e", hooks.EnvSessionID+"=${"+hooks.EnvSessionID+"}",
+		serverName, exe, "mcp")
+	return cli.ensureRegisteredOnce(ctx, "gemini", exe, hooksDir, add)
 }
 
 // Antigravity passes a server its own environment and leaves ${VAR} in an
 // env entry unexpanded, so the session id reaches the server by inheritance.
-func ensureAntigravityRegistered(ctx context.Context, exe, hooksDir string) error {
-	add := command{name: "agy", args: []string{"mcp", "add", serverName, "--", exe, "mcp"}}
-	return ensureRegisteredOnce(ctx, "antigravity", exe, hooksDir, add)
+func (cli CLI) ensureAntigravityRegistered(ctx context.Context, exe, hooksDir string) error {
+	add := cli.command("agy", "mcp", "add", serverName, "--", exe, "mcp")
+	return cli.ensureRegisteredOnce(ctx, "antigravity", exe, hooksDir, add)
 }
 
 // Kiro expands ${VAR} in a server's env block when it starts the server.
 // A plain add exits 1 on an existing entry, so --force replaces the one an
 // earlier binary path registered.
-func ensureKiroRegistered(ctx context.Context, exe, hooksDir string) error {
-	add := command{name: "kiro-cli", args: []string{"mcp", "add",
+func (cli CLI) ensureKiroRegistered(ctx context.Context, exe, hooksDir string) error {
+	add := cli.command("kiro-cli", "mcp", "add",
 		"--scope", "global",
 		"--name", serverName,
 		"--command", exe,
 		"--args", "mcp",
-		"--env", hooks.EnvSessionID + "=${" + hooks.EnvSessionID + "}",
-		"--force"}}
-	return ensureRegisteredOnce(ctx, "kiro", exe, hooksDir, add)
+		"--env", hooks.EnvSessionID+"=${"+hooks.EnvSessionID+"}",
+		"--force")
+	return cli.ensureRegisteredOnce(ctx, "kiro", exe, hooksDir, add)
 }
 
 type hermesMCPEntry struct {
@@ -566,13 +578,9 @@ type hermesMCPEntry struct {
 	Enabled *bool             `json:"enabled"`
 }
 
-func readHermesMCPEntry(ctx context.Context) (hermesMCPEntry, bool) {
-	get := command{name: "hermes", args: []string{"config", "get", "mcp_servers." + serverName, "--json"}}
-	for _, item := range os.Environ() {
-		if !strings.HasPrefix(item, hooks.EnvSessionID+"=") {
-			get.env = append(get.env, item)
-		}
-	}
+func (cli CLI) readHermesMCPEntry(ctx context.Context) (hermesMCPEntry, bool) {
+	get := cli.command("hermes", "config", "get", "mcp_servers."+serverName, "--json")
+	get.unsetSession = true
 	out, err := get.output(ctx)
 	if err != nil {
 		return hermesMCPEntry{}, false
@@ -592,16 +600,17 @@ func validHermesMCPEntry(entry hermesMCPEntry, exe string) bool {
 
 // ensureHermesRegistered accepts the mcp-add defaults after Hermes verifies
 // the server. A stale entry adds an overwrite confirmation first.
-func ensureHermesRegistered(ctx context.Context, exe, hooksDir string) error {
+func (cli CLI) ensureHermesRegistered(ctx context.Context, exe, hooksDir string) error {
 	marker := filepath.Join(hooksDir, "mcp-hermes-registered")
-	if content, err := os.ReadFile(marker); err == nil && string(content) == exe {
+	stamp := cli.registrationStamp(exe)
+	if content, err := os.ReadFile(marker); err == nil && string(content) == stamp {
 		return nil
 	}
-	_, existed := readHermesMCPEntry(ctx)
-	add := command{name: "hermes", args: []string{"mcp", "add", serverName,
+	_, existed := cli.readHermesMCPEntry(ctx)
+	add := cli.command("hermes", "mcp", "add", serverName,
 		"--command", exe,
-		"--env", hooks.EnvSessionID + "=${" + hooks.EnvSessionID + "}",
-		"--args", "mcp"}}
+		"--env", hooks.EnvSessionID+"=${"+hooks.EnvSessionID+"}",
+		"--args", "mcp")
 	if existed {
 		add.stdin = "y\n\n"
 	} else {
@@ -614,7 +623,7 @@ func ensureHermesRegistered(ctx context.Context, exe, hooksDir string) error {
 	// Hermes without its optional SDK refuses to connect but still exits 0
 	// after the save-anyway prompt, so the message is the only signal.
 	if strings.Contains(string(out), "requires the 'mcp' Python SDK") {
-		pipCommand, err := hermesPipCommand(ctx)
+		pipCommand, err := cli.hermesPipCommand(ctx)
 		if err != nil {
 			return err
 		}
@@ -623,7 +632,7 @@ func ensureHermesRegistered(ctx context.Context, exe, hooksDir string) error {
 	if err != nil {
 		return fmt.Errorf("hermes mcp add: %w%s", err, outputSuffix(out))
 	}
-	entry, ok := readHermesMCPEntry(ctx)
+	entry, ok := cli.readHermesMCPEntry(ctx)
 	if !ok || !validHermesMCPEntry(entry, exe) {
 		if ctx.Err() != nil {
 			return &TimeoutError{Tool: "hermes", Limit: RegistrationTimeout}
@@ -633,13 +642,13 @@ func ensureHermesRegistered(ctx context.Context, exe, hooksDir string) error {
 	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(marker, []byte(exe), 0o644)
+	return os.WriteFile(marker, []byte(stamp), 0o644)
 }
 
 // pipx and uv build their environments without a pip module, so the line
 // is only offered where the interpreter has one.
-func hermesPipCommand(ctx context.Context) (string, error) {
-	out, err := command{name: "hermes", args: []string{"--version"}}.output(ctx)
+func (cli CLI) hermesPipCommand(ctx context.Context) (string, error) {
+	out, err := cli.command("hermes", "--version").output(ctx)
 	if err != nil {
 		if timedOut(err) {
 			return "", withTool(err, "hermes")
@@ -650,7 +659,9 @@ func hermesPipCommand(ctx context.Context) (string, error) {
 	if python == "" {
 		return "", nil
 	}
-	if _, err := (command{name: python, args: []string{"-m", "pip", "--version"}}).output(ctx); err != nil {
+	pip := cli.command(python, "-m", "pip", "--version")
+	pip.path = python
+	if _, err := pip.output(ctx); err != nil {
 		if timedOut(err) {
 			return "", withTool(err, "hermes")
 		}
@@ -664,9 +675,10 @@ func hermesPipCommand(ctx context.Context) (string, error) {
 // the binary re-register. The check-then-add window is benign: the add
 // commands update in place, so two racing managers just write the same
 // entry twice.
-func ensureRegisteredOnce(ctx context.Context, tool, exe, hooksDir string, add command) error {
+func (cli CLI) ensureRegisteredOnce(ctx context.Context, tool, exe, hooksDir string, add command) error {
 	marker := filepath.Join(hooksDir, "mcp-"+tool+"-registered")
-	if content, err := os.ReadFile(marker); err == nil && string(content) == exe {
+	stamp := cli.registrationStamp(exe)
+	if content, err := os.ReadFile(marker); err == nil && string(content) == stamp {
 		return nil
 	}
 	if out, err := add.combinedOutput(ctx); err != nil {
@@ -678,7 +690,7 @@ func ensureRegisteredOnce(ctx context.Context, tool, exe, hooksDir string, add c
 	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(marker, []byte(exe), 0o644)
+	return os.WriteFile(marker, []byte(stamp), 0o644)
 }
 
 // outputSuffix appends a command's output to an error message, leaving a
@@ -705,15 +717,40 @@ func withTool(err error, tool string) error {
 	return err
 }
 
+func (cli CLI) registrationStamp(exe string) string {
+	if cli.Path == "" {
+		return exe
+	}
+	// A profile can redirect a CLI to a different user config. A launch ID
+	// changes on every spawn but does not choose that config.
+	data := []string{exe, cli.Path}
+	for _, key := range slices.Sorted(maps.Keys(cli.env)) {
+		if key != hooks.EnvSessionID && key != hooks.EnvLaunch {
+			data = append(data, key+"="+cli.env[key])
+		}
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(data, "\x00"))))
+}
+
+func (cli CLI) command(name string, args ...string) command {
+	path := cli.Path
+	if path == "" {
+		path = name
+	}
+	return command{name: name, path: path, dir: cli.Dir, env: cli.env, args: args}
+}
+
 // command is one external command a registration runs. It is bounded by the
 // registration's shared context and, once it exits, by registrationWaitDelay
 // for its output pipes.
 type command struct {
-	name  string
-	args  []string
-	stdin string
-	// env replaces the inherited environment when set.
-	env []string
+	name         string
+	args         []string
+	stdin        string
+	path         string
+	dir          string
+	env          map[string]string
+	unsetSession bool
 }
 
 func (c command) output(ctx context.Context) ([]byte, error) {
@@ -725,8 +762,27 @@ func (c command) combinedOutput(ctx context.Context) ([]byte, error) {
 }
 
 func (c command) run(ctx context.Context, collect func(*exec.Cmd) ([]byte, error)) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, c.name, c.args...)
-	cmd.Env = c.env
+	path := c.path
+	if path == "" {
+		path = c.name
+	}
+	cmd, err := config.ToolCommand(ctx, path, c.args...)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Dir = c.dir
+	if len(c.env) != 0 || c.unsetSession {
+		for _, item := range cmd.Environ() {
+			if !c.unsetSession || !strings.HasPrefix(item, hooks.EnvSessionID+"=") {
+				cmd.Env = append(cmd.Env, item)
+			}
+		}
+		for key, value := range c.env {
+			if !c.unsetSession || key != hooks.EnvSessionID {
+				cmd.Env = append(cmd.Env, key+"="+value)
+			}
+		}
+	}
 	if c.stdin != "" {
 		cmd.Stdin = strings.NewReader(c.stdin)
 	}

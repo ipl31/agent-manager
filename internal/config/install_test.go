@@ -168,10 +168,9 @@ func TestCheckInstalledUnderWSLAcceptsADistroInstallInAnEmptyPathEntry(t *testin
 	windows, _ := installBinary(t, "claude")
 	distro, _ := installBinary(t, "claude")
 	stubWSL(t, windows)
-	t.Chdir(distro)
-	t.Setenv("PATH", windows+string(os.PathListSeparator))
+	checks := ToolChecks{Dir: distro, Env: map[string]string{"PATH": windows + string(os.PathListSeparator)}}
 
-	if err := CheckInstalled("claude"); err != nil {
+	if err := checks.CheckInstalled("claude"); err != nil {
 		t.Fatalf("a copy in the working directory should answer: %v", err)
 	}
 }
@@ -256,4 +255,38 @@ func TestToolChecksResolveSessionPaths(t *testing.T) {
 	}
 	checks.Env = map[string]string{"OTHER": "value"}
 	testenv.Must(t, checks.CheckInstalled("manager-cli"))
+}
+
+func TestLaunchChecksKeepErrDotForInheritedPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("builds a Unix PATH")
+	}
+	dir, _ := installBinary(t, "local-cli")
+	t.Setenv("PATH", ".:/usr/bin:/bin")
+	checks := ToolChecks{Dir: dir}
+	if _, err := checks.CheckLaunch("local-cli", "1.0.0"); !errors.Is(err, exec.ErrDot) {
+		t.Fatalf("got %v, want ErrDot before any version probe", err)
+	}
+	testenv.Must(t, checks.CheckInstalled("./local-cli"))
+}
+
+func TestToolChecksPreservePathTraversal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("builds a Unix PATH")
+	}
+	dir := t.TempDir()
+	testenv.Must(t, os.Mkdir(filepath.Join(dir, "profile-bin"), 0o755))
+	testenv.Must(t, os.WriteFile(filepath.Join(dir, "profile-bin", "tool"), []byte("#!/bin/sh\n"), 0o755))
+	checks := ToolChecks{Dir: dir, Env: map[string]string{"PATH": "absent/../profile-bin"}}
+	var missing MissingToolError
+	if err := checks.CheckInstalled("tool"); !errors.As(err, &missing) {
+		t.Fatalf("got %v, want the absent prefix to prevent traversal", err)
+	}
+	target := t.TempDir()
+	testenv.Must(t, os.Mkdir(filepath.Join(target, "child"), 0o755))
+	testenv.Must(t, os.Mkdir(filepath.Join(target, "profile-bin"), 0o755))
+	testenv.Must(t, os.WriteFile(filepath.Join(target, "profile-bin", "tool"), []byte("#!/bin/sh\nprintf '%s\\n' '2.0.0'\n"), 0o755))
+	testenv.Must(t, os.Symlink(filepath.Join(target, "child"), filepath.Join(dir, "link")))
+	checks.Env["PATH"] = "link/../profile-bin"
+	testenv.Must(t, checks.CheckVersion(Tool{Command: "tool", MinimumVersion: "2.0.0"}))
 }

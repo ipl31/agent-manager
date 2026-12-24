@@ -292,20 +292,9 @@ func (m *Model) ensureCatalog(toolName string) tea.Cmd {
 }
 
 func (m *Model) handleCatalog(msg uilaunch.CatalogMsg) tea.Cmd {
-	outdated, cmd := m.ledger.spawner.Apply(msg, m.services.cfg, m.services.configDir, time.Now())
+	cmd := m.ledger.spawner.Apply(msg, m.services.cfg, m.services.configDir, time.Now())
 	m.fitChoices()
-	if outdated != nil && m.catalogToolActive(msg.Tool) {
-		m.advanceDialogGen()
-		command := uiinstall.OutdatedCommand(*outdated)
-		m.presentLaunchHint(uiinstall.OutdatedFix(*outdated, command))
-	}
 	return cmd
-}
-
-// catalogToolActive reports whether the form or the quick bar shows the CLI
-// whose answer this is, which is what earns the update dialog.
-func (m *Model) catalogToolActive(tool string) bool {
-	return (m.form() != nil && m.formTool() == tool) || (m.quick() != nil && m.quickTool() == tool)
 }
 
 // formSpawnRequest names the session, places it in the picked group and

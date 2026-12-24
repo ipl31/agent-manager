@@ -48,12 +48,15 @@ func CheckInstalled(command string) error {
 }
 
 func (c ToolChecks) CheckInstalled(command string) error {
-	fields := strings.Fields(command)
-	if len(fields) == 0 {
-		return nil
-	}
-	_, err := c.resolve(fields[0])
+	_, err := c.CheckLaunch(command, "")
 	return err
+}
+
+type ToolExecutable struct {
+	Path string
+	// Pin is set when the shell must be given the exact path to bypass a
+	// Windows interop hit or honor Windows extension and shim selection.
+	Pin bool
 }
 
 func (c ToolChecks) getenv(key string) (string, bool) {
@@ -78,13 +81,14 @@ func (c ToolChecks) pathDirs() []string {
 	return filepath.SplitList(path)
 }
 
-func (c ToolChecks) resolve(binary string) (string, error) {
+func (c ToolChecks) resolve(binary string) (ToolExecutable, error) {
 	_, overridden := c.getenv("PATH")
+	_, extensionsOverridden := c.getenv("PATHEXT")
 	explicit := filepath.Base(binary) != binary
 	var path string
 	var err error
 	switch {
-	case c.Dir == "" && !overridden:
+	case c.Dir == "" && !overridden && !(runtime.GOOS == "windows" && extensionsOverridden):
 		path, err = lookPath(binary)
 	case explicit:
 		path, err = c.lookupAt(binary)
@@ -93,48 +97,69 @@ func (c ToolChecks) resolve(binary string) (string, error) {
 	}
 	if err != nil {
 		if !errors.Is(err, exec.ErrNotFound) && (!explicit || !errors.Is(err, os.ErrNotExist)) {
-			return "", err
+			return ToolExecutable{}, err
 		}
-		return "", MissingToolError{Binary: binary, SessionPath: overridden}
+		return ToolExecutable{}, MissingToolError{Binary: binary, SessionPath: overridden}
 	}
-	if explicit {
-		return runnableTool(binary, path)
-	}
-	windows, err := onWindowsInterop(path)
-	if err != nil {
-		return "", err
-	}
-	if windows {
-		// A Windows hit can hide a distro copy later on the same PATH.
-		distro, err := c.searchPath(binary, true)
-		if errors.Is(err, exec.ErrNotFound) {
-			return "", MissingToolError{Binary: binary, WindowsPath: path, SessionPath: overridden}
-		}
+	pin := runtime.GOOS == "windows" && (overridden || extensionsOverridden)
+	if !explicit {
+		windows, err := onWindowsInterop(path)
 		if err != nil {
-			return "", err
+			return ToolExecutable{}, err
 		}
-		path = distro
+		if windows {
+			// A Windows hit can hide a distro copy later on the same PATH.
+			distro, err := c.searchPath(binary, true)
+			if errors.Is(err, exec.ErrNotFound) {
+				return ToolExecutable{}, MissingToolError{Binary: binary, WindowsPath: path, SessionPath: overridden}
+			}
+			if err != nil {
+				return ToolExecutable{}, err
+			}
+			path, pin = distro, true
+		}
 	}
-	return runnableTool(binary, path)
+	runnable, err := runnableTool(binary, path)
+	return ToolExecutable{Path: runnable, Pin: pin || runnable != path}, err
 }
 
 func (c ToolChecks) lookupAt(path string) (string, error) {
 	if !filepath.IsAbs(path) {
-		var err error
-		path, err = filepath.Abs(filepath.Join(c.Dir, path))
-		if err != nil {
-			return "", err
+		dir := c.Dir
+		if dir == "" {
+			var err error
+			dir, err = os.Getwd()
+			if err != nil {
+				return "", err
+			}
+		} else if !filepath.IsAbs(dir) {
+			var err error
+			dir, err = filepath.Abs(dir)
+			if err != nil {
+				return "", err
+			}
 		}
+		path = pathFrom(dir, path)
 	}
-	return lookupToolFile(path)
+	return c.lookupToolFile(path)
+}
+
+// Keep dot components for the filesystem to traverse, including symlinks
+// and missing directories before a parent component.
+func pathFrom(dir, path string) string {
+	if dir == "" || os.IsPathSeparator(dir[len(dir)-1]) {
+		return dir + path
+	}
+	return dir + string(filepath.Separator) + path
 }
 
 func (c ToolChecks) searchPath(binary string, distroOnly bool) (string, error) {
+	_, overridden := c.getenv("PATH")
 	for _, dir := range c.pathDirs() {
 		if dir == "" && runtime.GOOS == "windows" {
 			continue
 		}
-		hit, err := c.lookupAt(filepath.Join(dir, binary))
+		hit, err := c.lookupAt(pathFrom(dir, binary))
 		if err != nil {
 			continue
 		}
@@ -146,6 +171,9 @@ func (c ToolChecks) searchPath(binary string, distroOnly bool) (string, error) {
 			if windows {
 				continue
 			}
+		}
+		if !overridden && !filepath.IsAbs(dir) {
+			return "", &exec.Error{Name: binary, Err: exec.ErrDot}
 		}
 		return hit, nil
 	}

@@ -273,7 +273,7 @@ func agentLaunch(manager *hooks.Manager, command string) string {
 		return command
 	}
 	agentFile := manager.AgentFile("abcd1234")
-	return "sh -c " + tmux.ShellQuote("export "+hooks.EnvAgentPID+"=$$; "+conversation.RecordCommand(agentFile, 0)+"; exec "+command) + "; " + conversation.EndedCommand(agentFile)
+	return "/bin/sh -c " + tmux.ShellQuote("export "+hooks.EnvAgentPID+"=$$; "+conversation.RecordCommand(agentFile, 0)+"; exec "+command) + "; " + conversation.EndedCommand(agentFile)
 }
 
 // skipUntracked skips a test of the conversation wiring a Windows launch
@@ -576,7 +576,7 @@ func TestEnvironmentStartsWithoutMCPWhenRegistrationTimesOut(t *testing.T) {
 	t.Cleanup(func() { mcpreg.RegistrationTimeout = saved })
 
 	manager := hooks.NewManager(t.TempDir())
-	registering := config.Tool{Command: "cat"}
+	registering := config.Tool{Command: "grok"}
 	command, env, warning, err := Environment(manager, "grok", registering, registering.Command, "abcd1234", t.TempDir(), time.Time{}, nil)
 	if err != nil {
 		t.Fatalf("a registration timeout failed the launch: %v", err)
@@ -588,7 +588,7 @@ func TestEnvironmentStartsWithoutMCPWhenRegistrationTimesOut(t *testing.T) {
 	if env[hooks.EnvSessionID] != "abcd1234" {
 		t.Fatalf("env = %v, want the session id", env)
 	}
-	unregistered := config.Tool{Command: "cat", MCP: mcpreg.StyleNone}
+	unregistered := config.Tool{Command: "grok", MCP: mcpreg.StyleNone}
 	want, _, quiet, err := Environment(manager, "grok", unregistered, unregistered.Command, "abcd1234", t.TempDir(), time.Time{}, nil)
 	if err != nil || quiet != "" {
 		t.Fatalf("Environment without MCP = %q, %v", quiet, err)
@@ -717,5 +717,57 @@ func TestEnvironmentChecksTheCLIOnTheEffectivePath(t *testing.T) {
 				t.Fatalf("launch PATH = %q, want %q", env["PATH"], want)
 			}
 		})
+	}
+}
+
+func TestEnvironmentRegistersAndRunsProfileCLIWithoutSystemPath(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	for _, tc := range []struct{ style, binary, minimum string }{
+		{"gemini", "gemini", ""},
+		{"antigravity", "agy", "1.3.4"},
+		{"kiro", "kiro-cli", "3.1.0"},
+	} {
+		t.Run(tc.style, func(t *testing.T) {
+			cwd, bin := t.TempDir(), t.TempDir()
+			script := "#!/bin/sh\ncase \"$1\" in\n" +
+				"--version) printf '9.0.0\\n';;\n" +
+				"mcp) printf '%s' \"$REGISTRATION_TEST\" > registered;;\n" +
+				"*) printf 'pane started\\n';;\nesac\n"
+			testenv.Must(t, os.WriteFile(filepath.Join(bin, tc.binary), []byte(script), 0o755))
+			tool := config.Tool{Command: tc.binary, MinimumVersion: tc.minimum, MCP: tc.style}
+			profile := map[string]string{"PATH": bin, "REGISTRATION_TEST": "session"}
+			manager := hooks.NewManager(t.TempDir())
+			command, env, _, err := Environment(manager, tc.style, tool, tool.Command, "abcd1234", cwd, time.Time{}, profile)
+			testenv.Must(t, err)
+			registered, err := os.ReadFile(filepath.Join(cwd, "registered"))
+			testenv.Must(t, err)
+			if string(registered) != "session" {
+				t.Fatalf("registration environment = %q", registered)
+			}
+			cmd := exec.Command("/bin/sh", "-c", command)
+			cmd.Dir, cmd.Env = cwd, append(os.Environ(), "PATH="+env["PATH"])
+			out, err := cmd.CombinedOutput()
+			if err != nil || string(out) != "pane started\n" {
+				t.Fatalf("launch output = %q, %v", out, err)
+			}
+		})
+	}
+}
+
+func TestPinnedLaunchExecutesTheDistroCopyWithWindowsFirstOnPath(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	windows := t.TempDir()
+	distro := filepath.Join(t.TempDir(), "distro's bin")
+	testenv.Must(t, os.Mkdir(distro, 0o755))
+	for dir, message := range map[string]string{windows: "windows", distro: "distro"} {
+		testenv.Must(t, os.WriteFile(filepath.Join(dir, "tool"), []byte("#!/bin/sh\nprintf '%s %s\\n' '"+message+"' \"$1\"\n"), 0o755))
+	}
+	executable := config.ToolExecutable{Path: filepath.Join(distro, "tool"), Pin: true}
+	line := asAgentProcess(filepath.Join(t.TempDir(), "agent"), 0, agentCommand(pinCommand("tool 'with spaces'", executable)))
+	cmd := exec.Command("/bin/sh", "-c", line)
+	cmd.Env = append(os.Environ(), "PATH="+windows+":"+distro)
+	out, err := cmd.CombinedOutput()
+	if err != nil || string(out) != "distro with spaces\n" {
+		t.Fatalf("launch output = %q, %v", out, err)
 	}
 }

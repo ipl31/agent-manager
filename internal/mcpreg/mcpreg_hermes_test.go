@@ -19,7 +19,7 @@ import (
 func TestApplyHermesSkipsWhenMarkerMatches(t *testing.T) {
 	dir := t.TempDir()
 	testenv.Must(t, os.WriteFile(filepath.Join(dir, "mcp-hermes-registered"), []byte("/opt/bin/agent-manager"), 0o644))
-	command, err := Apply("hermes", "/opt/bin/agent-manager", dir, "hermes --cli", map[string]string{})
+	command, err := (CLI{}).Apply("hermes", "/opt/bin/agent-manager", dir, "hermes --cli", map[string]string{})
 	testenv.Must(t, err)
 	if command != "hermes --cli" {
 		t.Fatalf("command = %q", command)
@@ -83,7 +83,7 @@ exit 1
 	t.Setenv("FAKE_HERMES_EXE", exe)
 	t.Setenv(hooks.EnvSessionID, "parent-session")
 
-	command, err := Apply("hermes", exe, dir, "hermes --cli", map[string]string{})
+	command, err := (CLI{}).Apply("hermes", exe, dir, "hermes --cli", map[string]string{})
 	testenv.Must(t, err)
 	if command != "hermes --cli" {
 		t.Fatalf("command = %q", command)
@@ -125,7 +125,7 @@ exit 0
 	testenv.Must(t, os.WriteFile(filepath.Join(bin, "hermes"), []byte(script), 0o755))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	_, err := Apply("hermes", "/opt/bin/agent-manager", t.TempDir(), "hermes --cli", map[string]string{})
+	_, err := (CLI{}).Apply("hermes", "/opt/bin/agent-manager", t.TempDir(), "hermes --cli", map[string]string{})
 	var unavailable HermesMCPUnavailableError
 	if !errors.As(err, &unavailable) {
 		t.Fatalf("err = %v, want HermesMCPUnavailableError", err)
@@ -174,7 +174,7 @@ func TestHermesPipCommandNamesTheInterpreterThatHasPip(t *testing.T) {
 		t.Skip("fake Hermes executable is a shell script")
 	}
 	python := fakeHermesEnvironment(t, 0)
-	if got, err := hermesPipCommand(context.Background()); err != nil || got != tmux.ShellInvoke(python)+" -m pip install mcp" {
+	if got, err := (CLI{}).hermesPipCommand(context.Background()); err != nil || got != tmux.ShellInvoke(python)+" -m pip install mcp" {
 		t.Fatalf("hermesPipCommand = %q, %v, want an install command", got, err)
 	}
 }
@@ -184,7 +184,7 @@ func TestHermesPipCommandIsEmptyWithoutPip(t *testing.T) {
 		t.Skip("fake Hermes executable is a shell script")
 	}
 	fakeHermesEnvironment(t, 1)
-	if got, err := hermesPipCommand(context.Background()); err != nil || got != "" {
+	if got, err := (CLI{}).hermesPipCommand(context.Background()); err != nil || got != "" {
 		t.Fatalf("hermesPipCommand = %q, %v, want none when the interpreter has no pip", got, err)
 	}
 }
@@ -203,7 +203,7 @@ exit 7
 `
 	testenv.Must(t, os.WriteFile(filepath.Join(bin, "hermes"), []byte(script), 0o755))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	err := ensureHermesRegistered(context.Background(), "/opt/bin/agent-manager", t.TempDir())
+	err := (CLI{}).ensureHermesRegistered(context.Background(), "/opt/bin/agent-manager", t.TempDir())
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) {
 		t.Fatalf("error should wrap exec.ExitError, got %v", err)

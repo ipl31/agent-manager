@@ -213,7 +213,11 @@ func TestToolChecksProbeDistroCopyWithSessionEnvironment(t *testing.T) {
 		"VERSION_FILE": "version",
 	}}
 	tool := Tool{Command: "profile-cli", MinimumVersion: "3.0.0"}
-	testenv.Must(t, checks.CheckVersion(tool))
+	selected, err := checks.CheckLaunch(tool.Command, tool.MinimumVersion)
+	testenv.Must(t, err)
+	if selected.Path != path || !selected.Pin {
+		t.Fatalf("selected = %+v, want a pinned distro executable at %q", selected, path)
+	}
 	checks.Env["VERSION_FILE"] = "old-version"
 	testenv.Must(t, os.WriteFile(filepath.Join(dir, "old-version"), []byte("2.0.0\n"), 0o644))
 	var outdated OutdatedToolError

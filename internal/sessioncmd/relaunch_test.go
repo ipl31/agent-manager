@@ -188,3 +188,43 @@ func testConfigTool(t *testing.T, name string) config.Tool {
 	testenv.Must(t, err)
 	return cfg.Tools[name]
 }
+
+func TestRelaunchInPaneChecksRelativePathFromTheLiveDirectory(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	h := newSessionHarness(t)
+	original := h.caller.Cwd
+	live := t.TempDir()
+	for dir, version := range map[string]string{original: "1.0.0", live: "2.0.0"} {
+		bin := filepath.Join(dir, "bin")
+		testenv.Must(t, os.Mkdir(bin, 0o755))
+		script := "#!/bin/sh\nif [ \"$1\" = --version ]; then printf '%s\\n' '" + version +
+			"'; else printf '%s\\n' 'agent " + version + "'; fi\n"
+		testenv.Must(t, os.WriteFile(filepath.Join(bin, "envshow"), []byte(script), 0o755))
+	}
+	h.sessions.loadConfig = testConfigLoader(t, sessionConfig+`
+[tools.moving]
+command = "envshow"
+mcp = "none"
+`)
+	_, err := h.store.SetEnvVars("moving", map[string]string{"PATH": "bin"})
+	testenv.Must(t, err)
+	created, err := h.sessions.Create(h.caller.ID, CreateSessionOptions{
+		Tool: "moving", Name: "moving", Directory: original, Environment: envName("moving"),
+	})
+	testenv.Must(t, err)
+	waitForSessionOutput(t, h.sessions, h.caller.ID, created.ID, "agent 1.0.0")
+	waitForAgentGone(t, h.driver, created.ID)
+	testenv.Must(t, h.driver.SendKeys(created.ID, "cd "+tmux.ShellQuote(live), "Enter"))
+	want, err := filepath.EvalSymlinks(live)
+	testenv.Must(t, err)
+	if !testenv.WaitFor(3*time.Second, func() bool {
+		path, err := h.driver.PaneCurrentPath(created.ID)
+		return err == nil && path == want
+	}) {
+		t.Fatal("pane did not change directories")
+	}
+	tool := config.Tool{Command: "envshow", MCP: "none", MinimumVersion: "2.0.0"}
+	_, _, err = RelaunchInPane(h.driver, h.store, hooks.NewManager(t.TempDir()), nil, created.ID, tool, "", resumeOverride{})
+	testenv.Must(t, err)
+	waitForSessionOutput(t, h.sessions, h.caller.ID, created.ID, "agent 2.0.0")
+}

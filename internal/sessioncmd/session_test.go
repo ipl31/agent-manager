@@ -352,7 +352,7 @@ func harnessRuntime(t *testing.T, h *sessionHarness) Runtime {
 func TestSessionsStartThroughAMCPRegistrationThatTimesOut(t *testing.T) {
 	testenv.SkipPOSIXShell(t)
 	bin := t.TempDir()
-	testenv.Must(t, os.WriteFile(filepath.Join(bin, "grok"), []byte("#!/bin/sh\nexec sleep 30\n"), 0o755))
+	testenv.Must(t, os.WriteFile(filepath.Join(bin, "grok"), []byte("#!/bin/sh\nif [ \"$1\" = mcp ]; then exec sleep 30; fi\nprintf '%s\\n' \"$1\"\n"), 0o755))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	saved := mcpreg.RegistrationTimeout
 	mcpreg.RegistrationTimeout = 300 * time.Millisecond
@@ -361,8 +361,8 @@ func TestSessionsStartThroughAMCPRegistrationThatTimesOut(t *testing.T) {
 	h := newSessionHarness(t)
 	h.sessions.loadConfig = testConfigLoader(t, sessionConfig+`
 [tools.slowmcp]
-command = "echo started"
-revive_command = "echo restarted"
+command = "grok started"
+revive_command = "grok restarted"
 mcp = "grok"
 default_status = "idle"
 `)

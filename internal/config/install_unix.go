@@ -2,7 +2,7 @@
 
 package config
 
-func lookupToolFile(path string) (string, error) {
+func (ToolChecks) lookupToolFile(path string) (string, error) {
 	return lookPath(path)
 }
 

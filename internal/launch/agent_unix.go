@@ -24,5 +24,5 @@ func agentCommand(base string) string {
 // is nested. The shell that started it marks the record once it has quit.
 func asAgentProcess(agentFile string, launch int64, command string) string {
 	agent := "export " + hooks.EnvAgentPID + "=$$; " + conversation.RecordCommand(agentFile, launch) + "; " + command
-	return "sh -c " + tmux.ShellQuote(agent) + "; " + conversation.EndedCommand(agentFile)
+	return "/bin/sh -c " + tmux.ShellQuote(agent) + "; " + conversation.EndedCommand(agentFile)
 }

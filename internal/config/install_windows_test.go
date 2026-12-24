@@ -80,11 +80,28 @@ func TestToolChecksUseWindowsSessionPathAndShims(t *testing.T) {
 	}
 	script := filepath.Join(dir, "tool.ps1")
 	touch(t, script)
-	if got, err := checks.resolve("tool"); err != nil || got != script {
+	if got, err := checks.resolve("tool"); err != nil || got.Path != script || !got.Pin {
 		t.Fatalf("got %q, %v, want the PowerShell shim at %q", got, err, script)
 	}
 	if err := checks.CheckInstalled("tool.cmd"); err == nil || !strings.Contains(err.Error(), "batch file") {
 		t.Fatalf("got %v, want the explicit batch file refused", err)
 	}
 	testenv.Must(t, checks.CheckInstalled("standalone"))
+}
+
+func TestToolChecksUseEffectivePATHEXTPriority(t *testing.T) {
+	dir := t.TempDir()
+	touch(t, filepath.Join(dir, "tool.exe"))
+	touch(t, filepath.Join(dir, "tool.cmd"))
+	t.Setenv("PATHEXT", ".EXE;.CMD")
+	checks := ToolChecks{Dir: dir, Env: map[string]string{"PATH": dir, "PathExt": ".CMD;.EXE"}}
+	if err := checks.CheckInstalled("tool"); err == nil || !strings.Contains(err.Error(), "batch file") {
+		t.Fatalf("got %v, want the profile's first extension refused", err)
+	}
+	t.Setenv("PATHEXT", ".CMD;.EXE")
+	checks.Env["PathExt"] = ".EXE;.CMD"
+	got, err := checks.CheckLaunch("tool", "")
+	if err != nil || got.Path != filepath.Join(dir, "tool.exe") || !got.Pin {
+		t.Fatalf("got %+v, %v, want the profile's .exe", got, err)
+	}
 }

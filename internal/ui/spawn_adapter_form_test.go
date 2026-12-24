@@ -376,7 +376,7 @@ func TestFormPromptComposesWithSettings(t *testing.T) {
 	}
 	// A Windows launch runs the agent straight from the pane's PowerShell;
 	// elsewhere a shell of its own records the agent's pid and execs it.
-	agentLine := strings.HasPrefix(command, "sh -c 'export "+hooks.EnvAgentPID+"=$$; ") && strings.Contains(command, "; exec "+tool.Command+" '\\''fix the bug'\\'' --mcp-config '")
+	agentLine := strings.HasPrefix(command, "/bin/sh -c 'export "+hooks.EnvAgentPID+"=$$; ") && strings.Contains(command, "; exec "+tool.Command+" '\\''fix the bug'\\'' --mcp-config '")
 	if runtime.GOOS == "windows" {
 		agentLine = strings.HasPrefix(command, tool.Command+" 'fix the bug' --mcp-config '")
 	}
