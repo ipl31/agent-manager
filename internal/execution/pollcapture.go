@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/agentsession"
+	"github.com/YoanWai/agent-manager/internal/launch"
 
 	"github.com/YoanWai/agent-manager/internal/store"
 
@@ -20,7 +21,7 @@ import (
 // tool that mints its own conversation id.
 func (p *Runner) idMinting(sess store.Session, panes map[string]tmux.Pane) bool {
 	return !sess.Archived && panes[sess.ID].PID != 0 && sess.AgentSessionID == "" &&
-		p.sessionStores[sess.Tool] != ""
+		p.sessionTools[sess.Tool].SessionStore != ""
 }
 
 func (p *Runner) isHeld(id string) bool {
@@ -116,7 +117,7 @@ func (p *Runner) captureAgentSessionIDs(sessions []store.Session, panes map[stri
 		if resolved, err := filepath.EvalSymlinks(cwd); err == nil {
 			cwd = resolved
 		}
-		return p.sessionStores[sess.Tool] + "\x00" + cwd
+		return p.sessionTools[sess.Tool].SessionStore + "\x00" + cwd
 	}
 	recaptureCounts := map[string]int{}
 	for _, i := range pending {
@@ -157,13 +158,22 @@ cands:
 		// A resumed session cannot use the earliest-write tie-break: in a
 		// shared cwd it would bind the wrong conversation, so only one
 		// exact candidate counts.
+		profile, err := p.store.LaunchEnv(sess.Environment)
+		if err != nil {
+			// A missing profile must not let this session claim a conversation
+			// from the manager's store or block other sessions' captures.
+			p.clearRecaptureSeen(sess.ID)
+			continue
+		}
+		tool := p.sessionTools[sess.Tool].WithChoice(sess.Choice)
+		session := agentsession.Launch{Cwd: sess.Cwd, Env: launch.Variables(profile, tool), Profile: sess.Choice.Profile}
 		var agentID string
 		var ok bool
 		if sess.AgentLaunchedAt.IsZero() && sess.RelaunchSnapshot == nil {
 			if heldDirs[recaptureScope(sess)] {
 				continue
 			}
-			agentID, ok = agentsession.Capture(p.sessionStores[sess.Tool], sess.Cwd, sess.LaunchTime(), claimed, panes[sess.ID].TTY)
+			agentID, ok = agentsession.Capture(tool.SessionStore, session, sess.LaunchTime(), claimed, panes[sess.ID].TTY)
 		} else {
 			if recaptureCounts[recaptureScope(sess)] > 1 {
 				p.clearRecaptureSeen(sess.ID)
@@ -174,7 +184,7 @@ cands:
 				// capture; recapture refuses rather than guess.
 				continue
 			}
-			agentID, ok = agentsession.Recapture(p.sessionStores[sess.Tool], sess.Cwd, sess.RelaunchSnapshot, claimed)
+			agentID, ok = agentsession.Recapture(tool.SessionStore, session, sess.RelaunchSnapshot, claimed)
 			if ok && !p.stableRecapture(sess.ID, sess.AgentLaunchedAt, agentID) {
 				// First sighting: bind once the next pass sees it again, so
 				// a picker still settling is not mistaken for the resumed

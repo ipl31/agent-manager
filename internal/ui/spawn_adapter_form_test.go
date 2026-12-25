@@ -795,7 +795,7 @@ func TestSendModePromptSurvivesPollerRestart(t *testing.T) {
 	}
 	old := m.poller
 	m.poller = newPoller(m.services.store, m.services.tmux, m.services.engine, m.services.hooks, m.services.gitDrv,
-		old.options.StatusSources, old.options.SessionStores, old.options.MCPStyles, old.options.ReportStyles, old.options.ShellTools, old.options.Binaries, old.options.Interval)
+		old.options.StatusSources, old.options.MCPStyles, old.options.ReportStyles, old.options.SessionTools, old.options.ShellTools, old.options.Binaries, old.options.Interval)
 	m.applyCmd(t, m.refreshCmd())
 	if !testenv.WaitFor(5*time.Second, func() bool {
 		if len(sessionPendingInputs(t, m, sess.ID)) == 0 {
@@ -827,7 +827,7 @@ func TestSendModeReconcilesAmbiguousDeliveryWithoutResending(t *testing.T) {
 	}
 	old := m.poller
 	m.poller = newPoller(m.services.store, m.services.tmux, m.services.engine, m.services.hooks, m.services.gitDrv,
-		old.options.StatusSources, old.options.SessionStores, old.options.MCPStyles, old.options.ReportStyles, old.options.ShellTools, old.options.Binaries, old.options.Interval)
+		old.options.StatusSources, old.options.MCPStyles, old.options.ReportStyles, old.options.SessionTools, old.options.ShellTools, old.options.Binaries, old.options.Interval)
 	msg := m.poller.refreshOnce()
 	gotErr, ok := msg.(errMsg)
 	if !ok || !strings.Contains(gotErr.err.Error(), "ambiguous pending input") {

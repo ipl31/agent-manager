@@ -404,9 +404,6 @@ func (l *Lifecycle) revive(sess store.Session, pane PaneSize, reason string, ove
 	}
 	tool = tool.WithChoice(sess.Choice)
 	conversation := override.conversation(sess.AgentSessionID)
-	if err := SnapshotRelaunch(l.runtime.Store, sess, tool, conversation); err != nil {
-		return RelaunchResult{}, err
-	}
 	chosen := sess
 	chosen.AgentSessionID = conversation
 	result, err := l.launchExisting(sess, tool, launch.ReviveCommand(tool, conversation), pane, degraded(chosen), override.id == "", reason, conversation, func(at time.Time) error {
@@ -451,9 +448,6 @@ func (l *Lifecycle) Restart(listed store.Session, pane PaneSize) (RelaunchResult
 		agentSessionID = uuid.NewString()
 		baseCommand += " " + tool.SessionIDFlag + " " + agentSessionID
 	}
-	if err := SnapshotRelaunch(l.runtime.Store, sess, tool, agentSessionID); err != nil {
-		return RelaunchResult{}, err
-	}
 	result, err := l.launchExisting(sess, tool, baseCommand, pane, false, false, lifecyclehook.ReasonRestart, agentSessionID, func(at time.Time) error {
 		return l.runtime.Store.RestartAgent(sess.ID, agentSessionID, at)
 	})
@@ -471,6 +465,9 @@ func (l *Lifecycle) launchExisting(sess store.Session, tool config.Tool, baseCom
 	launchedAt := time.Now()
 	profile, err := l.runtime.Store.LaunchEnv(sess.Environment)
 	if err != nil {
+		return RelaunchResult{}, err
+	}
+	if err := snapshotRelaunch(l.runtime.Store, sess, tool, conversation, profile); err != nil {
 		return RelaunchResult{}, err
 	}
 	command, env, warning, err := launch.Environment(l.runtime.Hooks, sess.Tool, tool, baseCommand, sess.ID, sess.Cwd, launchedAt, profile)

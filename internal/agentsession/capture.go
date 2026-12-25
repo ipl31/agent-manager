@@ -62,28 +62,28 @@ func resolvePath(p string) string {
 // directory apart where file times cannot; the other stores ignore it. It
 // returns ok=false when no confident match exists yet; the caller retries on
 // the next poll.
-func Capture(sessionStore, cwd string, launchedAt time.Time, claimed map[string]bool, terminal string) (string, bool) {
+func Capture(sessionStore string, session Launch, launchedAt time.Time, claimed map[string]bool, terminal string) (string, bool) {
 	switch sessionStore {
 	case "codex":
-		return captureCodex(codexRoot(managerEnv), cwd, launchedAt, claimed)
+		return captureCodex(codexRoot(session.Env), session.Cwd, launchedAt, claimed)
 	case "opencode":
-		return captureOpencode(cwd, launchedAt, claimed)
+		return captureOpencode(session.Cwd, session.Env, launchedAt, claimed)
 	case "gemini":
-		return captureGemini(geminiRoot(managerEnv), cwd, launchedAt, claimed)
+		return captureGemini(geminiRoot(session.Env), session.Cwd, launchedAt, claimed)
 	case "hermes":
-		return captureHermes(hermesStateDB(managerEnv, ""), cwd, launchedAt, claimed)
+		return captureHermes(hermesStateDB(session.Env, session.Profile), session.Cwd, launchedAt, claimed)
 	case "command-code":
-		return captureCommandCode(commandCodeRoot(managerEnv), cwd, launchedAt, claimed)
+		return captureCommandCode(commandCodeRoot(session.Env), session.Cwd, launchedAt, claimed)
 	case "muse":
-		return captureMuse(museRoot(managerEnv), cwd, launchedAt, claimed)
+		return captureMuse(museRoot(session.Env), session.Cwd, launchedAt, claimed)
 	case "antigravity":
-		return captureAntigravity(antigravityRoot(managerEnv), cwd, launchedAt, claimed)
+		return captureAntigravity(antigravityRoot(session.Env), session.Cwd, launchedAt, claimed)
 	case "omp":
-		return captureOmp(ompRoot(managerEnv), cwd, terminal, launchedAt, claimed)
+		return captureOmp(ompRoot(session.Env), session.Cwd, terminal, launchedAt, claimed)
 	case "cursor":
-		return captureCursor(cursorConfigDir(managerEnv), cwd, launchedAt, claimed)
+		return captureCursor(cursorConfigDir(session.Env), session.Cwd, launchedAt, claimed)
 	case "kiro":
-		return captureKiro(cwd, launchedAt, claimed)
+		return captureKiro(session.Cwd, session.Env, launchedAt, claimed)
 	default:
 		return "", false
 	}
@@ -95,11 +95,8 @@ func Capture(sessionStore, cwd string, launchedAt time.Time, claimed map[string]
 // saw, which tells the conversation the picker selected apart from ones that
 // merely predate the launch. ok=false when the store cannot be read; the
 // relaunch proceeds without a snapshot and recapture refuses to guess.
-func Snapshot(sessionStore, cwd string) (map[string]int64, bool) {
-	return snapshotUnder(sessionStore, cwd, "", managerEnv)
-}
-
-func snapshotUnder(sessionStore, cwd, profile string, env Env) (map[string]int64, bool) {
+func Snapshot(sessionStore string, session Launch) (map[string]int64, bool) {
+	cwd, env := session.Cwd, session.Env
 	switch sessionStore {
 	case "codex":
 		return snapshotCodex(codexRoot(env), cwd)
@@ -109,7 +106,7 @@ func snapshotUnder(sessionStore, cwd, profile string, env Env) (map[string]int64
 	case "gemini":
 		return snapshotGemini(geminiRoot(env), cwd)
 	case "hermes":
-		return snapshotHermes(hermesStateDB(env, profile), cwd)
+		return snapshotHermes(hermesStateDB(env, session.Profile), cwd)
 	case "command-code":
 		return snapshotCommandCode(commandCodeRoot(env), cwd)
 	case "muse":
@@ -132,32 +129,32 @@ func snapshotUnder(sessionStore, cwd, profile string, env Env) (map[string]int64
 // launch. A nil snapshot or several qualifying conversations refuses rather
 // than guess. hermes carries no file mtime to touch, so its signal is the
 // activity columns in state.db.
-func Recapture(sessionStore, cwd string, snapshot map[string]int64, claimed map[string]bool) (string, bool) {
+func Recapture(sessionStore string, session Launch, snapshot map[string]int64, claimed map[string]bool) (string, bool) {
 	if snapshot == nil {
 		return "", false
 	}
 	var cands []candidate
 	switch sessionStore {
 	case "codex":
-		cands = recaptureCodex(codexRoot(managerEnv), cwd, snapshot, claimed)
+		cands = recaptureCodex(codexRoot(session.Env), session.Cwd, snapshot, claimed)
 	case "gemini":
-		cands = recaptureGemini(geminiRoot(managerEnv), cwd, snapshot, claimed)
+		cands = recaptureGemini(geminiRoot(session.Env), session.Cwd, snapshot, claimed)
 	case "command-code":
-		cands = recaptureCommandCode(commandCodeRoot(managerEnv), cwd, snapshot, claimed)
+		cands = recaptureCommandCode(commandCodeRoot(session.Env), session.Cwd, snapshot, claimed)
 	case "opencode":
-		cands = recaptureOpencode(cwd, snapshot, claimed)
+		cands = recaptureOpencode(session.Cwd, session.Env, snapshot, claimed)
 	case "hermes":
-		return recaptureHermes(hermesStateDB(managerEnv, ""), cwd, snapshot, claimed)
+		return recaptureHermes(hermesStateDB(session.Env, session.Profile), session.Cwd, snapshot, claimed)
 	case "muse":
-		cands = recaptureMuse(museRoot(managerEnv), cwd, snapshot, claimed)
+		cands = recaptureMuse(museRoot(session.Env), session.Cwd, snapshot, claimed)
 	case "antigravity":
-		cands = recaptureAntigravity(antigravityRoot(managerEnv), cwd, snapshot, claimed)
+		cands = recaptureAntigravity(antigravityRoot(session.Env), session.Cwd, snapshot, claimed)
 	case "omp":
-		cands = recaptureOmp(ompRoot(managerEnv), cwd, snapshot, claimed)
+		cands = recaptureOmp(ompRoot(session.Env), session.Cwd, snapshot, claimed)
 	case "cursor":
-		cands = recaptureCursor(cursorConfigDir(managerEnv), cwd, snapshot, claimed)
+		cands = recaptureCursor(cursorConfigDir(session.Env), session.Cwd, snapshot, claimed)
 	case "kiro":
-		cands = recaptureKiro(cwd, snapshot, claimed)
+		cands = recaptureKiro(session.Cwd, session.Env, snapshot, claimed)
 	default:
 		return "", false
 	}
@@ -292,8 +289,8 @@ func snapshotOpencode(cwd string, env Env) (map[string]int64, error) {
 
 // recaptureOpencode is the snapshot's counterpart: the same one-subprocess
 // list, admitting the conversation whose update time outran the snapshot.
-func recaptureOpencode(cwd string, snapshot map[string]int64, claimed map[string]bool) []candidate {
-	entries, err := opencodeSessionListJSON(cwd, managerEnv)
+func recaptureOpencode(cwd string, env Env, snapshot map[string]int64, claimed map[string]bool) []candidate {
+	entries, err := opencodeSessionListJSON(cwd, env)
 	if err != nil {
 		return nil
 	}
@@ -921,8 +918,8 @@ func codexMeta(path string) (id, cwd string, err error) {
 // rather than its private storage. It inspects the most-recent sessions,
 // keeps those whose directory matches and that were created at or after
 // launch, and returns the earliest such conversation not already claimed.
-func captureOpencode(cwd string, launchedAt time.Time, claimed map[string]bool) (string, bool) {
-	entries, err := opencodeSessionListJSON(cwd, managerEnv)
+func captureOpencode(cwd string, env Env, launchedAt time.Time, claimed map[string]bool) (string, bool) {
+	entries, err := opencodeSessionListJSON(cwd, env)
 	if err != nil {
 		return "", false
 	}

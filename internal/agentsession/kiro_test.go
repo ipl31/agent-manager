@@ -84,16 +84,16 @@ func TestCaptureKiroTakesTheSessionListedAfterLaunch(t *testing.T) {
 	cwd := t.TempDir()
 	stubKiroList(t, func(string) (string, error) { return inCwd(kiroListAfterTrust, cwd), nil })
 	launched := time.Date(2026, 11, 6, 15, 41, 50, 0, time.UTC)
-	if id, ok := Capture("kiro", cwd, launched, nil, ""); !ok || id != kiroCapturedID {
+	if id, ok := Capture("kiro", Launch{Cwd: cwd}, launched, nil, ""); !ok || id != kiroCapturedID {
 		t.Fatalf("Capture = %q %v, want %s", id, ok, kiroCapturedID)
 	}
-	if id, ok := Capture("kiro", cwd, launched, map[string]bool{kiroCapturedID: true}, ""); ok {
+	if id, ok := Capture("kiro", Launch{Cwd: cwd}, launched, map[string]bool{kiroCapturedID: true}, ""); ok {
 		t.Fatalf("Capture took a claimed session %q", id)
 	}
-	if id, ok := Capture("kiro", cwd, launched.Add(time.Hour), nil, ""); ok {
+	if id, ok := Capture("kiro", Launch{Cwd: cwd}, launched.Add(time.Hour), nil, ""); ok {
 		t.Fatalf("Capture took a session older than the launch: %q", id)
 	}
-	if id, ok := Capture("kiro", filepath.Join(cwd, "other"), launched, nil, ""); ok {
+	if id, ok := Capture("kiro", Launch{Cwd: filepath.Join(cwd, "other")}, launched, nil, ""); ok {
 		t.Fatalf("Capture took another directory's session: %q", id)
 	}
 }
@@ -107,10 +107,10 @@ func TestCaptureKiroPicksTheEarliestUnclaimedOfSeveral(t *testing.T) {
 		`{"sessionId":"bad id; rm","updatedAt":"2026-11-06T15:42:00.000Z"}],"complete":true}]`
 	stubKiroList(t, func(string) (string, error) { return list, nil })
 	launched := time.Date(2026, 11, 6, 15, 42, 5, 0, time.UTC)
-	if id, ok := Capture("kiro", cwd, launched, nil, ""); !ok || id != first {
+	if id, ok := Capture("kiro", Launch{Cwd: cwd}, launched, nil, ""); !ok || id != first {
 		t.Fatalf("Capture = %q %v, want %s", id, ok, first)
 	}
-	if id, ok := Capture("kiro", cwd, launched, map[string]bool{first: true}, ""); !ok || id != second {
+	if id, ok := Capture("kiro", Launch{Cwd: cwd}, launched, map[string]bool{first: true}, ""); !ok || id != second {
 		t.Fatalf("Capture with the first claimed = %q %v, want %s", id, ok, second)
 	}
 }
@@ -118,10 +118,10 @@ func TestCaptureKiroPicksTheEarliestUnclaimedOfSeveral(t *testing.T) {
 func TestKiroListFailureCapturesNothing(t *testing.T) {
 	cwd := t.TempDir()
 	stubKiroList(t, func(string) (string, error) { return "", errors.New("kiro-cli: not logged in") })
-	if id, ok := Capture("kiro", cwd, time.Time{}, nil, ""); ok {
+	if id, ok := Capture("kiro", Launch{Cwd: cwd}, time.Time{}, nil, ""); ok {
 		t.Fatalf("Capture = %q on a failed list", id)
 	}
-	if _, ok := Snapshot("kiro", cwd); ok {
+	if _, ok := Snapshot("kiro", Launch{Cwd: cwd}); ok {
 		t.Fatal("Snapshot succeeded on a failed list")
 	}
 	if _, err := Saved("kiro", "none", kiroCapturedID, Launch{Cwd: cwd}); err == nil {
@@ -132,19 +132,37 @@ func TestKiroListFailureCapturesNothing(t *testing.T) {
 func TestRecaptureKiroBindsTheSessionThatMoved(t *testing.T) {
 	cwd := t.TempDir()
 	document := kiroListAfterTrust
-	stubKiroList(t, func(string) (string, error) { return inCwd(document, cwd), nil })
-	snapshot, ok := Snapshot("kiro", cwd)
-	if !ok || len(snapshot) != 1 {
+	manager, profile := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", manager)
+	managerID := "sess_11111111-1111-4111-8111-111111111111"
+	savedList := kiroSessionList
+	t.Cleanup(func() { kiroSessionList = savedList })
+	kiroSessionList = func(cwd string, env Env) ([]kiroWorkspace, error) {
+		switch env.get("HOME") {
+		case profile:
+			return parseKiroSessions([]byte(inCwd(document, cwd)))
+		case manager:
+			return parseKiroSessions([]byte(inCwd(strings.ReplaceAll(kiroListAfterTrust, kiroCapturedID, managerID), cwd)))
+		default:
+			return nil, errors.New("unexpected home")
+		}
+	}
+	launch := Launch{Cwd: cwd, Env: Env{"HOME": profile}}
+	if id, ok := Capture("kiro", launch, time.Time{}, nil, ""); !ok || id != kiroCapturedID {
+		t.Fatalf("profile Capture = %q %v, want %s", id, ok, kiroCapturedID)
+	}
+	snapshot, ok := Snapshot("kiro", launch)
+	if !ok || len(snapshot) != 1 || snapshot[kiroCapturedID] == 0 {
 		t.Fatalf("Snapshot = %v %v", snapshot, ok)
 	}
-	if id, ok := Recapture("kiro", cwd, snapshot, nil); ok {
+	if id, ok := Recapture("kiro", launch, snapshot, nil); ok {
 		t.Fatalf("Recapture bound %q before it moved", id)
 	}
 	document = kiroListDuringApproval
-	if id, ok := Recapture("kiro", cwd, snapshot, nil); !ok || id != kiroCapturedID {
+	if id, ok := Recapture("kiro", launch, snapshot, nil); !ok || id != kiroCapturedID {
 		t.Fatalf("Recapture = %q %v, want %s", id, ok, kiroCapturedID)
 	}
-	if saved, err := Saved("kiro", "none", kiroCapturedID, Launch{Cwd: cwd}); err != nil || !saved {
+	if saved, err := Saved("kiro", "none", kiroCapturedID, launch); err != nil || !saved {
 		t.Fatalf("Saved = %v %v", saved, err)
 	}
 }
@@ -162,7 +180,7 @@ printf '[{"cwd":"%s","sessions":[{"sessionId":"sess_a92aea39-1bad-4faf-a546-793e
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cwd := t.TempDir()
 	launched := time.Date(2026, 11, 6, 15, 41, 50, 0, time.UTC)
-	if id, ok := Capture("kiro", cwd, launched, nil, ""); !ok || id != kiroCapturedID {
+	if id, ok := Capture("kiro", Launch{Cwd: cwd}, launched, nil, ""); !ok || id != kiroCapturedID {
 		t.Fatalf("Capture = %q %v, want %s", id, ok, kiroCapturedID)
 	}
 }

@@ -1132,6 +1132,55 @@ func writeCodexRollout(t *testing.T, path, sessionID, cwd string, modTime time.T
 	testenv.Must(t, os.Chtimes(path, modTime, modTime))
 }
 
+func TestCaptureAgentSessionIDsUsesProfileStore(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+	testenv.Must(t, err)
+	t.Cleanup(func() { st.Close() })
+	manager, profile, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("CODEX_HOME", manager)
+	_, err = st.SetEnvVars("work", map[string]string{"CODEX_HOME": profile})
+	testenv.Must(t, err)
+	now := time.Now()
+	for id, home := range map[string]string{"manager-id": manager, "profile-id": profile} {
+		writeCodexRollout(t, filepath.Join(home, "sessions", "rollout-"+id+".jsonl"), id, cwd, now)
+	}
+	runner := New(Dependencies{Store: st}, OptionsFromConfig(config.Config{Tools: map[string]config.Tool{
+		"codex": {SessionStore: "codex"},
+	}}))
+	for _, tc := range []struct {
+		name     string
+		snapshot map[string]int64
+		passes   int
+	}{
+		{name: "capture", passes: 1},
+		{name: "picker recapture", snapshot: map[string]int64{"profile-id": now.Add(-time.Minute).UnixNano()}, passes: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess := store.Session{ID: "profiled", Name: "profiled", Tool: "codex", Cwd: cwd, Environment: "work", CreatedAt: now}
+			testenv.Must(t, st.CreateSession(sess))
+			t.Cleanup(func() { testenv.Must(t, st.Delete(sess.ID)) })
+			if tc.snapshot != nil {
+				testenv.Must(t, st.SetRelaunchSnapshot(sess.ID, tc.snapshot))
+			}
+			sess, err = st.Get(sess.ID)
+			testenv.Must(t, err)
+			panes := map[string]tmux.Pane{sess.ID: {PID: 123}}
+			for pass := 1; pass <= tc.passes; pass++ {
+				captured, err := runner.captureAgentSessionIDs([]store.Session{sess}, panes, runner.holdGeneration())
+				testenv.Must(t, err)
+				if (captured == 1) != (pass == tc.passes) {
+					t.Fatalf("pass %d of %d captured %d", pass, tc.passes, captured)
+				}
+			}
+			got, err := st.Get(sess.ID)
+			testenv.Must(t, err)
+			if got.AgentSessionID != "profile-id" {
+				t.Fatalf("captured %q, want profile-id", got.AgentSessionID)
+			}
+		})
+	}
+}
+
 // Two codex sessions share a directory, A launched a fraction of a second
 // before B, both within the same wall-clock second. The poller receives
 // them in store order (B first), not launch order. Sub-second launch times
@@ -1161,7 +1210,7 @@ func TestCaptureAgentSessionIDsAssignsInLaunchOrder(t *testing.T) {
 	testenv.Must(t, err)
 
 	sessions := []store.Session{sessB, sessA} // store order, not launch order
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}}
+	p := &Runner{store: st, sessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}}
 	panes := map[string]tmux.Pane{"sess-A": {PID: 123}, "sess-B": {PID: 456}}
 	captured, err := p.captureAgentSessionIDs(sessions, panes, p.holdGeneration())
 	testenv.Must(t, err)
@@ -1209,7 +1258,7 @@ func TestCaptureAgentSessionIDsKeepsABoundConversationFromAStaleSnapshot(t *test
 	testenv.Must(t, err)
 
 	stale := []store.Session{sessA, sessB}
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}}
+	p := &Runner{store: st, sessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}}
 	panes := map[string]tmux.Pane{"sess-A": {PID: 123}, "sess-B": {PID: 456}}
 	if _, err := p.captureAgentSessionIDs(stale, panes, p.holdGeneration()); err != nil {
 		t.Fatal(err)
@@ -1246,7 +1295,7 @@ func TestCaptureAgentSessionIDsSkipsASessionDeletedDuringThePass(t *testing.T) {
 	testenv.Must(t, err)
 	testenv.Must(t, st.Delete("sess-A"))
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}}
+	p := &Runner{store: st, sessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}}
 	captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess-A": {PID: 123}}, p.holdGeneration())
 	if err != nil || captured != 0 {
 		t.Fatalf("captured %d, err %v; want 0 and no error", captured, err)
@@ -1285,7 +1334,7 @@ func TestCaptureAgentSessionIDsKeepsAConversationRetiredDuringThePass(t *testing
 	testenv.Must(t, st.RestartAgent("sess-A", "", time.Now()))
 
 	stale := []store.Session{sessA, sessB}
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}}
+	p := &Runner{store: st, sessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}}
 	panes := map[string]tmux.Pane{"sess-A": {PID: 123}, "sess-B": {PID: 456}}
 	if _, err := p.captureAgentSessionIDs(stale, panes, p.holdGeneration()); err != nil {
 		t.Fatal(err)
@@ -1327,7 +1376,7 @@ func TestCaptureAgentSessionIDsSkipsARetiredConversation(t *testing.T) {
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}, recaptureSeen: map[string]recaptureSighting{}}
+	p := &Runner{store: st, sessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}, recaptureSeen: map[string]recaptureSighting{}}
 	// First sighting stores the candidate without binding.
 	if captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration()); err != nil || captured != 0 {
 		t.Fatalf("first pass captured %d err=%v, want 0 without a bind", captured, err)
@@ -1368,7 +1417,7 @@ func TestCaptureAgentSessionIDsDropsAnAnswerARestartOutran(t *testing.T) {
 	testenv.Must(t, err)
 	testenv.Must(t, st.RestartAgent("sess", "", time.Now()))
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}}
+	p := &Runner{store: st, sessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}}
 	captured, err := p.captureAgentSessionIDs([]store.Session{snapshot}, map[string]tmux.Pane{"sess": {PID: 7}}, p.holdGeneration())
 	testenv.Must(t, err)
 	if captured != 0 {
@@ -1407,7 +1456,7 @@ func TestCaptureAgentSessionIDsRefusesAnAmbiguousResume(t *testing.T) {
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}, recaptureSeen: map[string]recaptureSighting{}}
+	p := &Runner{store: st, sessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}, recaptureSeen: map[string]recaptureSighting{}}
 	captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration())
 	testenv.Must(t, err)
 	if captured != 0 {
@@ -1446,7 +1495,7 @@ func TestCaptureAgentSessionIDsBindsTheSingleResumedConversation(t *testing.T) {
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}, recaptureSeen: map[string]recaptureSighting{}}
+	p := &Runner{store: st, sessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}, recaptureSeen: map[string]recaptureSighting{}}
 	if captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration()); err != nil || captured != 0 {
 		t.Fatalf("first pass captured %d err=%v, want 0 without a bind", captured, err)
 	}
@@ -1464,7 +1513,7 @@ func TestCaptureAgentSessionIDsBindsTheSingleResumedConversation(t *testing.T) {
 // activity. A choice made in the second pane must not bind to the first row.
 func TestCaptureAgentSessionIDsRefusesSharedRelaunchScope(t *testing.T) {
 	p, first := newTestPollerWithSession(t)
-	p.sessionStores = map[string]string{"codex": "codex"}
+	p.sessionTools = map[string]config.Tool{"codex": {SessionStore: "codex"}}
 	p.recaptureSeen = map[string]recaptureSighting{}
 	codexHome := t.TempDir()
 	t.Setenv("CODEX_HOME", codexHome)
@@ -1523,7 +1572,7 @@ func TestCaptureAgentSessionIDsRefusesCaptureInTheStampingWindow(t *testing.T) {
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}, recaptureSeen: map[string]recaptureSighting{}}
+	p := &Runner{store: st, sessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}, recaptureSeen: map[string]recaptureSighting{}}
 	if captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration()); err != nil || captured != 0 {
 		t.Fatalf("captured %d err=%v, want the stamping window refused", captured, err)
 	}
@@ -1569,7 +1618,7 @@ func TestCaptureAgentSessionIDsClearsTheSightingWhenAmbiguityFollows(t *testing.
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}, recaptureSeen: map[string]recaptureSighting{}}
+	p := &Runner{store: st, sessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}, recaptureSeen: map[string]recaptureSighting{}}
 	writeCodexRollout(t, filepath.Join(codexHome, "sessions", "rollout-1.jsonl"), "id-1", cwd, relaunched.Add(time.Second))
 	if captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration()); err != nil || captured != 0 {
 		t.Fatalf("first pass captured %d err=%v, want 0 without a bind", captured, err)
@@ -1613,7 +1662,7 @@ func TestCaptureAgentSessionIDsRefusesARelaunchWithoutASnapshot(t *testing.T) {
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}, recaptureSeen: map[string]recaptureSighting{}}
+	p := &Runner{store: st, sessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}, recaptureSeen: map[string]recaptureSighting{}}
 	if captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration()); err != nil || captured != 0 {
 		t.Fatalf("captured %d err=%v, want 0 without a snapshot", captured, err)
 	}
@@ -1647,7 +1696,7 @@ func TestCaptureAgentSessionIDsKeepsTheEarliestWriteForASpawn(t *testing.T) {
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}}
+	p := &Runner{store: st, sessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}}
 	captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration())
 	testenv.Must(t, err)
 	if captured != 1 {

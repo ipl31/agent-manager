@@ -18,11 +18,12 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func SnapshotRelaunch(st *store.Store, sess store.Session, tool config.Tool, agentSessionID string) error {
+func snapshotRelaunch(st *store.Store, sess store.Session, tool config.Tool, agentSessionID string, profile map[string]string) error {
 	if agentSessionID != "" || tool.SessionStore == "" {
 		return nil
 	}
-	snapshot, ok := agentsession.Snapshot(tool.SessionStore, sess.Cwd)
+	session := agentsession.Launch{Cwd: sess.Cwd, Env: launch.Variables(profile, tool), Profile: sess.Choice.Profile}
+	snapshot, ok := agentsession.Snapshot(tool.SessionStore, session)
 	if !ok {
 		snapshot = nil
 	}
@@ -122,14 +123,14 @@ func RelaunchInPane(driver *tmux.Driver, st *store.Store, hookManager *hooks.Man
 		return store.Session{}, "", err
 	}
 	conversation := override.conversation(sess.AgentSessionID)
-	if err := SnapshotRelaunch(st, sess, tool, conversation); err != nil {
-		return store.Session{}, "", err
-	}
 	tool = tool.WithChoice(sess.Choice)
 	base := launch.ReviveCommand(tool, conversation)
 	launchedAt := time.Now()
 	profile, err := st.LaunchEnv(sess.Environment)
 	if err != nil {
+		return store.Session{}, "", err
+	}
+	if err := snapshotRelaunch(st, sess, tool, conversation, profile); err != nil {
 		return store.Session{}, "", err
 	}
 	command, env, warning, err := launch.Environment(hookManager, sess.Tool, tool, base, sess.ID, sess.Cwd, launchedAt, profile)

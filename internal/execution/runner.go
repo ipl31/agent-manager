@@ -30,7 +30,7 @@ type Dependencies struct {
 
 type Options struct {
 	StatusSources map[string]string
-	SessionStores map[string]string
+	SessionTools  map[string]config.Tool
 	MCPStyles     map[string]string
 	ReportStyles  map[string]string
 	ShellTools    map[string]bool
@@ -103,7 +103,7 @@ func New(deps Dependencies, opts Options) *Runner {
 	return &Runner{
 		store: deps.Store, tmux: deps.TMux, engine: deps.Engine, hooks: deps.Hooks,
 		gitDrv: deps.Git, inboxOwner: inbox, notifyFn: notifyFn, events: deps.Events, takeFocus: deps.TakeFocus,
-		statusSources: opts.StatusSources, sessionStores: opts.SessionStores,
+		statusSources: opts.StatusSources, sessionTools: opts.SessionTools,
 		mcpStyles: opts.MCPStyles, reportStyles: opts.ReportStyles, shellTools: opts.ShellTools, binaries: opts.Binaries,
 		interval: interval, poke: make(chan struct{}, 1), paneHashes: map[string]uint64{}, turnMarks: map[string]turnMark{},
 		transcripts: map[string]transcriptTailCache{}, quietSince: map[string]quietTimer{}, waitingScreens: map[string]uint64{},
@@ -112,10 +112,10 @@ func New(deps Dependencies, opts Options) *Runner {
 }
 
 func OptionsFromConfig(cfg config.Config) Options {
-	opts := Options{Interval: config.PollInterval, StatusSources: map[string]string{}, SessionStores: map[string]string{}, MCPStyles: map[string]string{}, ReportStyles: map[string]string{}, ShellTools: map[string]bool{}, Binaries: NewToolBinaries(cfg)}
+	opts := Options{Interval: config.PollInterval, StatusSources: map[string]string{}, SessionTools: map[string]config.Tool{}, MCPStyles: map[string]string{}, ReportStyles: map[string]string{}, ShellTools: map[string]bool{}, Binaries: NewToolBinaries(cfg)}
 	for name, tool := range cfg.Tools {
 		opts.StatusSources[name] = tool.StatusSource
-		opts.SessionStores[name] = tool.SessionStore
+		opts.SessionTools[name] = tool
 		opts.MCPStyles[name] = mcpreg.Style(name, tool.MCP)
 		opts.ReportStyles[name] = tool.SessionReport
 		opts.ShellTools[name] = tool.Shell

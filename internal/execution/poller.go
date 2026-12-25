@@ -40,7 +40,7 @@ type Runner struct {
 	hooks         *hooks.Manager
 	gitDrv        *git.Driver
 	statusSources map[string]string
-	sessionStores map[string]string
+	sessionTools  map[string]config.Tool
 	transcripts   map[string]transcriptTailCache
 	mcpStyles     map[string]string
 	reportStyles  map[string]string

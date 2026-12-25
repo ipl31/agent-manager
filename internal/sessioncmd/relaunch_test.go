@@ -22,7 +22,7 @@ func TestSnapshotRelaunchClearsUnavailableAndSkipsKnownIDs(t *testing.T) {
 	tool := config.Tool{SessionStore: "codex"}
 	testenv.Must(t, h.store.SetRelaunchSnapshot(h.caller.ID, map[string]int64{"stale": 1}))
 	t.Setenv("CODEX_HOME", t.TempDir())
-	testenv.Must(t, SnapshotRelaunch(h.store, h.caller, tool, ""))
+	testenv.Must(t, snapshotRelaunch(h.store, h.caller, tool, "", nil))
 	got, err := h.store.Get(h.caller.ID)
 	testenv.Must(t, err)
 	if got.RelaunchSnapshot != nil {
@@ -30,11 +30,36 @@ func TestSnapshotRelaunchClearsUnavailableAndSkipsKnownIDs(t *testing.T) {
 	}
 
 	testenv.Must(t, h.store.SetRelaunchSnapshot(h.caller.ID, map[string]int64{"keep": 2}))
-	testenv.Must(t, SnapshotRelaunch(h.store, h.caller, tool, "known-id"))
+	testenv.Must(t, snapshotRelaunch(h.store, h.caller, tool, "known-id", nil))
 	got, err = h.store.Get(h.caller.ID)
 	testenv.Must(t, err)
 	if got.RelaunchSnapshot["keep"] != 2 {
 		t.Fatalf("known-id relaunch changed snapshot to %v", got.RelaunchSnapshot)
+	}
+}
+
+func TestReviveSnapshotsTheProfileStore(t *testing.T) {
+	h := newSessionHarness(t)
+	cwd, manager, profile := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("CODEX_HOME", manager)
+	_, err := h.store.SetEnvVars("work", map[string]string{"CODEX_HOME": profile})
+	testenv.Must(t, err)
+	for id, home := range map[string]string{"manager-id": manager, "profile-id": profile} {
+		dir := filepath.Join(home, "sessions")
+		testenv.Must(t, os.MkdirAll(dir, 0o755))
+		line := fmt.Sprintf(`{"type":"session_meta","payload":{"session_id":%q,"cwd":%q}}`+"\n", id, filepath.ToSlash(cwd))
+		testenv.Must(t, os.WriteFile(filepath.Join(dir, "rollout-"+id+".jsonl"), []byte(line), 0o600))
+	}
+	sess := store.Session{ID: "profiled", Name: "profiled", Tool: "saver", Cwd: cwd, Environment: "work"}
+	testenv.Must(t, h.store.CreateSession(sess))
+	lifecycle, err := NewLifecycle(harnessRuntime(t, h))
+	testenv.Must(t, err)
+	_, err = lifecycle.Revive(sess, PaneSize{Width: 80, Height: 24})
+	testenv.Must(t, err)
+	got, err := h.store.Get(sess.ID)
+	testenv.Must(t, err)
+	if len(got.RelaunchSnapshot) != 1 || got.RelaunchSnapshot["profile-id"] == 0 {
+		t.Fatalf("relaunch snapshot = %v, want profile-id only", got.RelaunchSnapshot)
 	}
 }
 

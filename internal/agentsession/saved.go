@@ -92,7 +92,7 @@ func Saved(sessionStore, sessionReport, id string, launch Launch) (bool, error) 
 		return saved, nil
 	}
 	if sessionStore != "" {
-		snapshot, ok := snapshotUnder(sessionStore, launch.Cwd, launch.Profile, launch.Env)
+		snapshot, ok := Snapshot(sessionStore, launch)
 		if !ok {
 			return false, fmt.Errorf("cannot read the conversations %s saved", sessionStore)
 		}

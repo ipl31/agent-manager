@@ -74,8 +74,8 @@ func kiroCandidates(cwd string, env Env, cutoff time.Time, claimed map[string]bo
 // captureKiro takes the earliest unclaimed session listed for cwd since
 // the launch. Kiro lists it once the workspace trust gate is accepted,
 // before the first prompt.
-func captureKiro(cwd string, launchedAt time.Time, claimed map[string]bool) (string, bool) {
-	return captureCandidates(kiroCandidates(cwd, managerEnv, launchedAt.Add(-clockSlack), claimed))
+func captureKiro(cwd string, env Env, launchedAt time.Time, claimed map[string]bool) (string, bool) {
+	return captureCandidates(kiroCandidates(cwd, env, launchedAt.Add(-clockSlack), claimed))
 }
 
 func snapshotKiro(cwd string, env Env) (map[string]int64, error) {
@@ -87,7 +87,7 @@ func snapshotKiro(cwd string, env Env) (map[string]int64, error) {
 	return snapshot, nil
 }
 
-func recaptureKiro(cwd string, snapshot map[string]int64, claimed map[string]bool) []candidate {
-	cands, err := kiroCandidates(cwd, managerEnv, time.Time{}, claimed)
+func recaptureKiro(cwd string, env Env, snapshot map[string]int64, claimed map[string]bool) []candidate {
+	cands, err := kiroCandidates(cwd, env, time.Time{}, claimed)
 	return recaptureCandidates(cands, err, snapshot)
 }
