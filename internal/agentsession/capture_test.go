@@ -133,6 +133,26 @@ func TestCaptureCodexPicksSessionAfterLaunchInCwd(t *testing.T) {
 	}
 }
 
+func TestCodexRelativeStoreUsesLaunchDirectory(t *testing.T) {
+	cwd := t.TempDir()
+	launch := Launch{Cwd: cwd, Env: Env{"CODEX_HOME": ".codex-profile"}}
+	now := time.Now()
+	path := filepath.Join(cwd, ".codex-profile", "sessions", "rollout-profile.jsonl")
+	rollout := codexRollout("profile-id", cwd)
+	writeFile(t, path, rollout, now)
+	if id, ok := Capture("codex", launch, now, nil, ""); !ok || id != "profile-id" {
+		t.Fatalf("Capture = %q %v, want profile-id", id, ok)
+	}
+	snapshot, ok := Snapshot("codex", launch)
+	if !ok || len(snapshot) != 1 || snapshot["profile-id"] == 0 {
+		t.Fatalf("Snapshot = %v %v, want profile-id", snapshot, ok)
+	}
+	writeFile(t, path, rollout, now.Add(time.Minute))
+	if id, ok := Recapture("codex", launch, snapshot, nil); !ok || id != "profile-id" {
+		t.Fatalf("Recapture = %q %v, want profile-id", id, ok)
+	}
+}
+
 func TestCaptureCodexSkipsClaimed(t *testing.T) {
 	root := t.TempDir()
 	launch := time.Now()
@@ -368,7 +388,7 @@ func TestCaptureHermesSkipsClaimed(t *testing.T) {
 func TestHermesStateDBFollowsHermesHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HERMES_HOME", home)
-	if got := hermesStateDB(managerEnv, ""); got != filepath.Join(home, "state.db") {
+	if got := hermesStateDB("", managerEnv, ""); got != filepath.Join(home, "state.db") {
 		t.Fatalf("hermesStateDB() = %q", got)
 	}
 }
@@ -378,7 +398,7 @@ func TestHermesStateDBFollowsStickyProfile(t *testing.T) {
 	t.Setenv("HERMES_HOME", home)
 	testenv.Must(t, os.WriteFile(filepath.Join(home, "active_profile"), []byte("coder\n"), 0o644))
 	want := filepath.Join(home, "profiles", "coder", "state.db")
-	if got := hermesStateDB(managerEnv, ""); got != want {
+	if got := hermesStateDB("", managerEnv, ""); got != want {
 		t.Fatalf("hermesStateDB() = %q want %q", got, want)
 	}
 }
@@ -386,7 +406,7 @@ func TestHermesStateDBFollowsStickyProfile(t *testing.T) {
 func TestHermesStateDBKeepsExplicitProfileHome(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "profiles", "research")
 	t.Setenv("HERMES_HOME", home)
-	if got := hermesStateDB(managerEnv, ""); got != filepath.Join(home, "state.db") {
+	if got := hermesStateDB("", managerEnv, ""); got != filepath.Join(home, "state.db") {
 		t.Fatalf("hermesStateDB() = %q", got)
 	}
 }

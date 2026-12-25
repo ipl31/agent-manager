@@ -1132,55 +1132,6 @@ func writeCodexRollout(t *testing.T, path, sessionID, cwd string, modTime time.T
 	testenv.Must(t, os.Chtimes(path, modTime, modTime))
 }
 
-func TestCaptureAgentSessionIDsUsesProfileStore(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
-	testenv.Must(t, err)
-	t.Cleanup(func() { st.Close() })
-	manager, profile, cwd := t.TempDir(), t.TempDir(), t.TempDir()
-	t.Setenv("CODEX_HOME", manager)
-	_, err = st.SetEnvVars("work", map[string]string{"CODEX_HOME": profile})
-	testenv.Must(t, err)
-	now := time.Now()
-	for id, home := range map[string]string{"manager-id": manager, "profile-id": profile} {
-		writeCodexRollout(t, filepath.Join(home, "sessions", "rollout-"+id+".jsonl"), id, cwd, now)
-	}
-	runner := New(Dependencies{Store: st}, OptionsFromConfig(config.Config{Tools: map[string]config.Tool{
-		"codex": {SessionStore: "codex"},
-	}}))
-	for _, tc := range []struct {
-		name     string
-		snapshot map[string]int64
-		passes   int
-	}{
-		{name: "capture", passes: 1},
-		{name: "picker recapture", snapshot: map[string]int64{"profile-id": now.Add(-time.Minute).UnixNano()}, passes: 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sess := store.Session{ID: "profiled", Name: "profiled", Tool: "codex", Cwd: cwd, Environment: "work", CreatedAt: now}
-			testenv.Must(t, st.CreateSession(sess))
-			t.Cleanup(func() { testenv.Must(t, st.Delete(sess.ID)) })
-			if tc.snapshot != nil {
-				testenv.Must(t, st.SetRelaunchSnapshot(sess.ID, tc.snapshot))
-			}
-			sess, err = st.Get(sess.ID)
-			testenv.Must(t, err)
-			panes := map[string]tmux.Pane{sess.ID: {PID: 123}}
-			for pass := 1; pass <= tc.passes; pass++ {
-				captured, err := runner.captureAgentSessionIDs([]store.Session{sess}, panes, runner.holdGeneration())
-				testenv.Must(t, err)
-				if (captured == 1) != (pass == tc.passes) {
-					t.Fatalf("pass %d of %d captured %d", pass, tc.passes, captured)
-				}
-			}
-			got, err := st.Get(sess.ID)
-			testenv.Must(t, err)
-			if got.AgentSessionID != "profile-id" {
-				t.Fatalf("captured %q, want profile-id", got.AgentSessionID)
-			}
-		})
-	}
-}
-
 // Two codex sessions share a directory, A launched a fraction of a second
 // before B, both within the same wall-clock second. The poller receives
 // them in store order (B first), not launch order. Sub-second launch times
@@ -1328,7 +1279,7 @@ func TestCaptureAgentSessionIDsKeepsAConversationRetiredDuringThePass(t *testing
 	testenv.Must(t, err)
 	sessB, err := st.Get("sess-B")
 	testenv.Must(t, err)
-	if _, err := st.BindAgentSessionID("sess-A", "A-id", time.Time{}); err != nil {
+	if _, err := st.BindAgentSessionID("sess-A", "A-id", time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	testenv.Must(t, st.RestartAgent("sess-A", "", time.Now()))

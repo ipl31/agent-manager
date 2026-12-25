@@ -18,16 +18,31 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func snapshotRelaunch(st *store.Store, sess store.Session, tool config.Tool, agentSessionID string, profile map[string]string) error {
-	if agentSessionID != "" || tool.SessionStore == "" {
-		return nil
+func captureContext(sess store.Session, tool config.Tool, env map[string]string) *store.CaptureContext {
+	session := agentsession.Launch{Cwd: sess.Cwd, Env: env, Profile: sess.Choice.Profile}
+	capture := session.CaptureContext(tool.SessionStore)
+	if capture != nil {
+		agentsession.IdentifyCLIStore(capture)
 	}
-	session := agentsession.Launch{Cwd: sess.Cwd, Env: launch.Variables(profile, tool), Profile: sess.Choice.Profile}
-	snapshot, ok := agentsession.Snapshot(tool.SessionStore, session)
-	if !ok {
-		snapshot = nil
+	return capture
+}
+
+func snapshotRelaunch(st *store.Store, sess store.Session, tool config.Tool, agentSessionID string, env map[string]string, launchedAt time.Time) (*store.CaptureContext, error) {
+	capture := captureContext(sess, tool, env)
+	if capture == nil {
+		if sess.CaptureContext != nil {
+			return nil, st.SetRelaunchCapture(sess.ID, nil, nil, true)
+		}
+		return nil, nil
 	}
-	return st.SetRelaunchSnapshot(sess.ID, snapshot)
+	capture.LaunchStamp = store.LaunchStamp(launchedAt)
+	takeSnapshot := agentSessionID == ""
+	var snapshot map[string]int64
+	if takeSnapshot {
+		session := agentsession.Launch{Cwd: sess.Cwd, Capture: capture}
+		snapshot, _ = agentsession.Snapshot(capture.Store, session)
+	}
+	return capture, st.SetRelaunchCapture(sess.ID, capture, snapshot, takeSnapshot)
 }
 
 const pickerInjectionTimeout = 45 * time.Second
@@ -130,10 +145,18 @@ func RelaunchInPane(driver *tmux.Driver, st *store.Store, hookManager *hooks.Man
 	if err != nil {
 		return store.Session{}, "", err
 	}
-	if err := snapshotRelaunch(st, sess, tool, conversation, profile); err != nil {
+	command, env, warning, err := launch.Environment(hookManager, sess.Tool, tool, base, sess.ID, sess.Cwd, launchedAt, profile)
+	if err != nil {
 		return store.Session{}, "", err
 	}
-	command, env, warning, err := launch.Environment(hookManager, sess.Tool, tool, base, sess.ID, sess.Cwd, launchedAt, profile)
+	launchSession := sess
+	if tool.SessionStore != "" {
+		launchSession.Cwd, err = driver.PaneCurrentPath(sess.ID)
+		if err != nil {
+			return store.Session{}, "", err
+		}
+	}
+	sess.CaptureContext, err = snapshotRelaunch(st, launchSession, tool, conversation, env, launchedAt)
 	if err != nil {
 		return store.Session{}, "", err
 	}

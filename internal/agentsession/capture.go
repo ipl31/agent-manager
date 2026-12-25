@@ -63,27 +63,31 @@ func resolvePath(p string) string {
 // returns ok=false when no confident match exists yet; the caller retries on
 // the next poll.
 func Capture(sessionStore string, session Launch, launchedAt time.Time, claimed map[string]bool, terminal string) (string, bool) {
+	capture := session.Capture
+	if capture == nil {
+		capture = session.CaptureContext(sessionStore)
+	}
 	switch sessionStore {
 	case "codex":
-		return captureCodex(codexRoot(session.Env), session.Cwd, launchedAt, claimed)
+		return captureCodex(capture.Path, session.Cwd, launchedAt, claimed)
 	case "opencode":
-		return captureOpencode(session.Cwd, session.Env, launchedAt, claimed)
+		return captureOpencode(session.Cwd, capture.Env, launchedAt, claimed)
 	case "gemini":
-		return captureGemini(geminiRoot(session.Env), session.Cwd, launchedAt, claimed)
+		return captureGemini(capture.Path, session.Cwd, launchedAt, claimed)
 	case "hermes":
-		return captureHermes(hermesStateDB(session.Env, session.Profile), session.Cwd, launchedAt, claimed)
+		return captureHermes(capture.Path, session.Cwd, launchedAt, claimed)
 	case "command-code":
-		return captureCommandCode(commandCodeRoot(session.Env), session.Cwd, launchedAt, claimed)
+		return captureCommandCode(capture.Path, session.Cwd, launchedAt, claimed)
 	case "muse":
-		return captureMuse(museRoot(session.Env), session.Cwd, launchedAt, claimed)
+		return captureMuse(capture.Path, session.Cwd, launchedAt, claimed)
 	case "antigravity":
-		return captureAntigravity(antigravityRoot(session.Env), session.Cwd, launchedAt, claimed)
+		return captureAntigravity(capture.Path, session.Cwd, launchedAt, claimed)
 	case "omp":
-		return captureOmp(ompRoot(session.Env), session.Cwd, terminal, launchedAt, claimed)
+		return captureOmp(capture.Path, session.Cwd, terminal, launchedAt, claimed)
 	case "cursor":
-		return captureCursor(cursorConfigDir(session.Env), session.Cwd, launchedAt, claimed)
+		return captureCursor(capture.Path, session.Cwd, launchedAt, claimed)
 	case "kiro":
-		return captureKiro(session.Cwd, session.Env, launchedAt, claimed)
+		return captureKiro(session.Cwd, capture.Env, launchedAt, claimed)
 	default:
 		return "", false
 	}
@@ -96,27 +100,31 @@ func Capture(sessionStore string, session Launch, launchedAt time.Time, claimed 
 // merely predate the launch. ok=false when the store cannot be read; the
 // relaunch proceeds without a snapshot and recapture refuses to guess.
 func Snapshot(sessionStore string, session Launch) (map[string]int64, bool) {
-	cwd, env := session.Cwd, session.Env
+	cwd := session.Cwd
+	capture := session.Capture
+	if capture == nil {
+		capture = session.CaptureContext(sessionStore)
+	}
 	switch sessionStore {
 	case "codex":
-		return snapshotCodex(codexRoot(env), cwd)
+		return snapshotCodex(capture.Path, cwd)
 	case "opencode", "kiro":
-		snapshot, err := snapshotListed(sessionStore, cwd, env)
+		snapshot, err := snapshotListed(sessionStore, cwd, capture.Env)
 		return snapshot, err == nil
 	case "gemini":
-		return snapshotGemini(geminiRoot(env), cwd)
+		return snapshotGemini(capture.Path, cwd)
 	case "hermes":
-		return snapshotHermes(hermesStateDB(env, session.Profile), cwd)
+		return snapshotHermes(capture.Path, cwd)
 	case "command-code":
-		return snapshotCommandCode(commandCodeRoot(env), cwd)
+		return snapshotCommandCode(capture.Path, cwd)
 	case "muse":
-		return snapshotMuse(museRoot(env), cwd)
+		return snapshotMuse(capture.Path, cwd)
 	case "antigravity":
-		return snapshotAntigravity(antigravityRoot(env), cwd)
+		return snapshotAntigravity(capture.Path, cwd)
 	case "omp":
-		return snapshotOmp(ompRoot(env), cwd)
+		return snapshotOmp(capture.Path, cwd)
 	case "cursor":
-		return snapshotCursor(cursorConfigDir(env), cwd)
+		return snapshotCursor(capture.Path, cwd)
 	default:
 		return nil, false
 	}
@@ -134,27 +142,31 @@ func Recapture(sessionStore string, session Launch, snapshot map[string]int64, c
 		return "", false
 	}
 	var cands []candidate
+	capture := session.Capture
+	if capture == nil {
+		capture = session.CaptureContext(sessionStore)
+	}
 	switch sessionStore {
 	case "codex":
-		cands = recaptureCodex(codexRoot(session.Env), session.Cwd, snapshot, claimed)
+		cands = recaptureCodex(capture.Path, session.Cwd, snapshot, claimed)
 	case "gemini":
-		cands = recaptureGemini(geminiRoot(session.Env), session.Cwd, snapshot, claimed)
+		cands = recaptureGemini(capture.Path, session.Cwd, snapshot, claimed)
 	case "command-code":
-		cands = recaptureCommandCode(commandCodeRoot(session.Env), session.Cwd, snapshot, claimed)
+		cands = recaptureCommandCode(capture.Path, session.Cwd, snapshot, claimed)
 	case "opencode":
-		cands = recaptureOpencode(session.Cwd, session.Env, snapshot, claimed)
+		cands = recaptureOpencode(session.Cwd, capture.Env, snapshot, claimed)
 	case "hermes":
-		return recaptureHermes(hermesStateDB(session.Env, session.Profile), session.Cwd, snapshot, claimed)
+		return recaptureHermes(capture.Path, session.Cwd, snapshot, claimed)
 	case "muse":
-		cands = recaptureMuse(museRoot(session.Env), session.Cwd, snapshot, claimed)
+		cands = recaptureMuse(capture.Path, session.Cwd, snapshot, claimed)
 	case "antigravity":
-		cands = recaptureAntigravity(antigravityRoot(session.Env), session.Cwd, snapshot, claimed)
+		cands = recaptureAntigravity(capture.Path, session.Cwd, snapshot, claimed)
 	case "omp":
-		cands = recaptureOmp(ompRoot(session.Env), session.Cwd, snapshot, claimed)
+		cands = recaptureOmp(capture.Path, session.Cwd, snapshot, claimed)
 	case "cursor":
-		cands = recaptureCursor(cursorConfigDir(session.Env), session.Cwd, snapshot, claimed)
+		cands = recaptureCursor(capture.Path, session.Cwd, snapshot, claimed)
 	case "kiro":
-		cands = recaptureKiro(session.Cwd, session.Env, snapshot, claimed)
+		cands = recaptureKiro(session.Cwd, capture.Env, snapshot, claimed)
 	default:
 		return "", false
 	}
@@ -486,8 +498,8 @@ func commandCodeMeta(path string) (id, cwd string, err error) {
 	return line.ID, line.Cwd, nil
 }
 
-func hermesStateDB(env Env, profile string) string {
-	root := strings.TrimSpace(env.get("HERMES_HOME"))
+func hermesStateDB(cwd string, env Env, profile string) string {
+	root := launchPath(cwd, strings.TrimSpace(env.get("HERMES_HOME")))
 	if root != "" && filepath.Base(filepath.Dir(root)) == "profiles" {
 		if profile == "" {
 			return filepath.Join(root, "state.db")

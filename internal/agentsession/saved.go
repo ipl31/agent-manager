@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/YoanWai/agent-manager/internal/store"
 )
 
 // Env holds the variables an agent launches with over the manager's own.
@@ -17,13 +19,28 @@ type Env map[string]string
 
 var managerEnv Env
 
-func (env Env) get(key string) string {
+// An absent launch variable must stay absent even if a later manager sets it.
+const unsetEnv = "\x00"
+
+func (env Env) lookup(key string) (string, bool) {
 	for name, value := range env {
-		if name == key || runtime.GOOS == "windows" && strings.EqualFold(name, key) {
-			return value
+		if envKeyEqual(name, key) {
+			if value == unsetEnv {
+				return "", false
+			}
+			return value, true
 		}
 	}
-	return os.Getenv(key)
+	return os.LookupEnv(key)
+}
+
+func (env Env) get(key string) string {
+	value, _ := env.lookup(key)
+	return value
+}
+
+func envKeyEqual(a, b string) bool {
+	return a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b)
 }
 
 func (env Env) homeDir() (string, error) {
@@ -41,9 +58,24 @@ func (env Env) environ() []string {
 	if len(env) == 0 {
 		return nil
 	}
-	environ := os.Environ()
+	var environ []string
+	for _, setting := range os.Environ() {
+		name, _, _ := strings.Cut(setting, "=")
+		overridden := false
+		for key := range env {
+			if envKeyEqual(name, key) {
+				overridden = true
+				break
+			}
+		}
+		if !overridden {
+			environ = append(environ, setting)
+		}
+	}
 	for key, value := range env {
-		environ = append(environ, key+"="+value)
+		if value != unsetEnv {
+			environ = append(environ, key+"="+value)
+		}
 	}
 	return environ
 }
@@ -77,6 +109,7 @@ type Launch struct {
 	Cwd     string
 	Env     Env
 	Profile string
+	Capture *store.CaptureContext
 }
 
 // Saved reports whether a tool started as launch saved conversation id there.

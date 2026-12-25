@@ -1,0 +1,101 @@
+package agentsession
+
+import (
+	"context"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/YoanWai/agent-manager/internal/store"
+)
+
+func (session Launch) CaptureContext(sessionStore string) *store.CaptureContext {
+	env := session.Env
+	capture := &store.CaptureContext{Store: sessionStore, Cwd: session.Cwd}
+	var path string
+	switch sessionStore {
+	case "codex":
+		path = codexRoot(env)
+	case "gemini":
+		path = geminiRoot(env)
+	case "hermes":
+		path = hermesStateDB(session.Cwd, env, session.Profile)
+	case "command-code":
+		path = commandCodeRoot(env)
+	case "muse":
+		path = museRoot(env)
+	case "antigravity":
+		path = antigravityRoot(env)
+	case "omp":
+		path = ompRoot(env)
+	case "cursor":
+		path = cursorConfigDir(env)
+	case "opencode", "kiro":
+		cliEnv := Env{}
+		capture.Env = cliEnv
+		for _, key := range []string{"HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "PATH"} {
+			cliEnv.remember(env, key)
+		}
+		if sessionStore == "opencode" {
+			for _, key := range []string{"OPENCODE_DB", "OPENCODE_DISABLE_CHANNEL_DB", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR"} {
+				cliEnv.remember(env, key)
+			}
+		} else {
+			path = env.get("KIRO_HOME")
+			cliEnv.remember(env, "KIRO_HOME")
+			if path == "" {
+				if home, err := env.homeDir(); err == nil {
+					path = filepath.Join(home, ".kiro")
+				}
+			}
+		}
+	default:
+		return nil
+	}
+	capture.Path = launchPath(session.Cwd, path)
+	return capture
+}
+
+func (env Env) remember(source Env, key string) {
+	value, ok := source.lookup(key)
+	if !ok {
+		value = unsetEnv
+	}
+	env[key] = value
+}
+
+// IdentifyCLIStore asks OpenCode for the effective database without relying
+// on its private layout. When a CLI's store cannot be identified, the poller
+// keeps the shared-directory guard.
+func IdentifyCLIStore(capture *store.CaptureContext) {
+	if capture.Store != "opencode" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := Env(capture.Env).command(ctx, "opencode", "debug", "paths", "db")
+	cmd.Dir = capture.Cwd
+	if out, err := cmd.Output(); err == nil {
+		if path := strings.TrimSpace(string(out)); filepath.IsAbs(path) {
+			capture.Path = path
+		}
+	}
+}
+
+func launchPath(cwd, path string) string {
+	if path == "" || filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(cwd, path)
+}
+
+// StoreIdentity normalizes aliases after the store has had a chance to be
+// created. On Windows paths to the same store can differ only in case.
+func StoreIdentity(path string) string {
+	path = resolvePath(path)
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(path)
+	}
+	return path
+}

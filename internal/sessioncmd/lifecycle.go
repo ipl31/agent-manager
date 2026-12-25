@@ -253,11 +253,13 @@ func (l *Lifecycle) Launch(request LaunchRequest) (LaunchResult, error) {
 		discard()
 		return LaunchResult{}, err
 	}
+	sess.CaptureContext = captureContext(sess, request.Tool, env)
 	if err := l.createPane(sess, command, env, size); err != nil {
 		discard()
 		return LaunchResult{}, err
 	}
 	sess.TmuxSocket = l.runtime.Driver.SocketPath()
+
 	create := l.runtime.Store.CreateActiveSession
 	if request.BesideSessionID != "" {
 		create = func(row store.Session) error {
@@ -467,14 +469,15 @@ func (l *Lifecycle) launchExisting(sess store.Session, tool config.Tool, baseCom
 	if err != nil {
 		return RelaunchResult{}, err
 	}
-	if err := snapshotRelaunch(l.runtime.Store, sess, tool, conversation, profile); err != nil {
-		return RelaunchResult{}, err
-	}
 	command, env, warning, err := launch.Environment(l.runtime.Hooks, sess.Tool, tool, baseCommand, sess.ID, sess.Cwd, launchedAt, profile)
 	if err != nil {
 		return RelaunchResult{}, err
 	}
 	size, err := l.paneSize(pane)
+	if err != nil {
+		return RelaunchResult{}, err
+	}
+	sess.CaptureContext, err = snapshotRelaunch(l.runtime.Store, sess, tool, conversation, env, launchedAt)
 	if err != nil {
 		return RelaunchResult{}, err
 	}

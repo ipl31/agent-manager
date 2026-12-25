@@ -22,7 +22,8 @@ func TestSnapshotRelaunchClearsUnavailableAndSkipsKnownIDs(t *testing.T) {
 	tool := config.Tool{SessionStore: "codex"}
 	testenv.Must(t, h.store.SetRelaunchSnapshot(h.caller.ID, map[string]int64{"stale": 1}))
 	t.Setenv("CODEX_HOME", t.TempDir())
-	testenv.Must(t, snapshotRelaunch(h.store, h.caller, tool, "", nil))
+	_, err := snapshotRelaunch(h.store, h.caller, tool, "", nil, time.Time{})
+	testenv.Must(t, err)
 	got, err := h.store.Get(h.caller.ID)
 	testenv.Must(t, err)
 	if got.RelaunchSnapshot != nil {
@@ -30,7 +31,8 @@ func TestSnapshotRelaunchClearsUnavailableAndSkipsKnownIDs(t *testing.T) {
 	}
 
 	testenv.Must(t, h.store.SetRelaunchSnapshot(h.caller.ID, map[string]int64{"keep": 2}))
-	testenv.Must(t, snapshotRelaunch(h.store, h.caller, tool, "known-id", nil))
+	_, err = snapshotRelaunch(h.store, h.caller, tool, "known-id", nil, time.Time{})
+	testenv.Must(t, err)
 	got, err = h.store.Get(h.caller.ID)
 	testenv.Must(t, err)
 	if got.RelaunchSnapshot["keep"] != 2 {
@@ -58,6 +60,10 @@ func TestReviveSnapshotsTheProfileStore(t *testing.T) {
 	testenv.Must(t, err)
 	got, err := h.store.Get(sess.ID)
 	testenv.Must(t, err)
+	if got.CaptureContext == nil || got.CaptureContext.Path != filepath.Join(profile, "sessions") ||
+		got.CaptureContext.LaunchStamp != store.LaunchStamp(got.AgentLaunchedAt) {
+		t.Fatalf("persisted launch context = %+v, want the profile store and current launch stamp", got.CaptureContext)
+	}
 	if len(got.RelaunchSnapshot) != 1 || got.RelaunchSnapshot["profile-id"] == 0 {
 		t.Fatalf("relaunch snapshot = %v, want profile-id only", got.RelaunchSnapshot)
 	}

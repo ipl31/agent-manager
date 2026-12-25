@@ -3,14 +3,12 @@ package execution
 import (
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"slices"
 	"sort"
 
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/agentsession"
-	"github.com/YoanWai/agent-manager/internal/launch"
 
 	"github.com/YoanWai/agent-manager/internal/store"
 
@@ -21,7 +19,7 @@ import (
 // tool that mints its own conversation id.
 func (p *Runner) idMinting(sess store.Session, panes map[string]tmux.Pane) bool {
 	return !sess.Archived && panes[sess.ID].PID != 0 && sess.AgentSessionID == "" &&
-		p.sessionTools[sess.Tool].SessionStore != ""
+		(sess.CaptureContext != nil || p.sessionTools[sess.Tool].SessionStore != "")
 }
 
 func (p *Runner) isHeld(id string) bool {
@@ -45,7 +43,7 @@ func (p *Runner) bindUnlessHeld(sess store.Session, agentID string, waitOn []str
 	if slices.ContainsFunc(waitOn, func(id string) bool { return p.held[id] || p.holdChangedAt[id] > since }) {
 		return false, true, nil
 	}
-	bound, err = p.store.BindAgentSessionID(sess.ID, agentID, sess.AgentLaunchedAt)
+	bound, err = p.store.BindAgentSessionID(sess.ID, agentID, sess.AgentLaunchedAt, sess.CaptureContext)
 	return bound, false, err
 }
 
@@ -112,70 +110,87 @@ func (p *Runner) captureAgentSessionIDs(sessions []store.Session, panes map[stri
 	sort.SliceStable(pending, func(a, b int) bool {
 		return sessions[pending[a]].LaunchTime().Before(sessions[pending[b]].LaunchTime())
 	})
-	recaptureScope := func(sess store.Session) string {
-		cwd := sess.Cwd
-		if resolved, err := filepath.EvalSymlinks(cwd); err == nil {
-			cwd = resolved
-		}
-		return p.sessionTools[sess.Tool].SessionStore + "\x00" + cwd
+	type scope struct{ store, cwd, path string }
+	overlaps := func(a, b scope) bool {
+		return a.store == b.store && a.cwd == b.cwd && (a.path == "" || b.path == "" || a.path == b.path)
 	}
-	recaptureCounts := map[string]int{}
+	type captureTarget struct {
+		scope
+		context *store.CaptureContext
+	}
+	targets := make(map[string]captureTarget, len(sessions))
+	targetFor := func(sess store.Session) captureTarget {
+		if target, ok := targets[sess.ID]; ok {
+			return target
+		}
+		target := captureTarget{scope: scope{store: p.sessionTools[sess.Tool].SessionStore, cwd: sess.Cwd}, context: sess.CaptureContext}
+		if target.context == nil && sess.Environment == "" {
+			// Rows created before capture context was persisted used the
+			// default store. The old values of a named profile are unknown.
+			session := agentsession.Launch{Cwd: sess.Cwd, Profile: sess.Choice.Profile}
+			target.context = session.CaptureContext(target.store)
+		}
+		if target.context != nil {
+			target.scope = scope{store: target.context.Store, cwd: target.context.Cwd, path: agentsession.StoreIdentity(target.context.Path)}
+		}
+		target.cwd = agentsession.StoreIdentity(target.cwd)
+		targets[sess.ID] = target
+		return target
+	}
+	relaunchScopes := map[scope]int{}
+	var heldScopes []scope
 	for _, i := range pending {
-		// The persisted snapshot marks a relaunch even while AgentLaunchedAt
-		// is still in flight, so the shared-scope refusal covers the
-		// stamping window too.
-		if !sessions[i].AgentLaunchedAt.IsZero() || sessions[i].RelaunchSnapshot != nil {
-			recaptureCounts[recaptureScope(sessions[i])]++
+		sess := sessions[i]
+		target := targetFor(sess)
+		// The snapshot also marks a relaunch during the stamping window.
+		if !sess.AgentLaunchedAt.IsZero() || sess.RelaunchSnapshot != nil {
+			relaunchScopes[target.scope]++
+		}
+		if p.isHeld(sess.ID) {
+			heldScopes = append(heldScopes, target.scope)
 		}
 	}
-	// A first launch takes the earliest unclaimed conversation in its
-	// directory, which may be a held peer's, so the directory waits out the hold.
-	heldDirs := map[string]bool{}
 	// Archived rows count too: a restore holds its session while still archived.
 	everySession, err := p.store.ListSessions(true)
 	if err != nil {
 		return 0, err
 	}
-	scopePeers := map[string][]string{}
+	scopePeers := map[scope][]string{}
 	for _, sess := range everySession {
-		scopePeers[recaptureScope(sess)] = append(scopePeers[recaptureScope(sess)], sess.ID)
-	}
-	for _, i := range pending {
-		if p.isHeld(sessions[i].ID) {
-			heldDirs[recaptureScope(sessions[i])] = true
-		}
+		target := targetFor(sess)
+		scopePeers[target.scope] = append(scopePeers[target.scope], sess.ID)
 	}
 	captured := 0
 cands:
 	for _, i := range pending {
 		sess := sessions[i]
-		// A held session still counts toward its scope above, so a peer
-		// relaunched beside it cannot take its new conversation.
+		target := targetFor(sess)
+		// A held session still counts as a peer so another session cannot
+		// take a conversation the held launch is about to claim.
 		if p.isHeld(sess.ID) {
-			heldDirs[recaptureScope(sess)] = true
+			heldScopes = append(heldScopes, target.scope)
 			continue
 		}
-		// A resumed session cannot use the earliest-write tie-break: in a
-		// shared cwd it would bind the wrong conversation, so only one
-		// exact candidate counts.
-		profile, err := p.store.LaunchEnv(sess.Environment)
-		if err != nil {
-			// A missing profile must not let this session claim a conversation
-			// from the manager's store or block other sessions' captures.
+		if target.context == nil || target.context.LaunchStamp != store.LaunchStamp(sess.AgentLaunchedAt) && sess.CaptureContext != nil {
 			p.clearRecaptureSeen(sess.ID)
 			continue
 		}
-		tool := p.sessionTools[sess.Tool].WithChoice(sess.Choice)
-		session := agentsession.Launch{Cwd: sess.Cwd, Env: launch.Variables(profile, tool), Profile: sess.Choice.Profile}
+		session := agentsession.Launch{Cwd: target.context.Cwd, Capture: target.context}
 		var agentID string
 		var ok bool
 		if sess.AgentLaunchedAt.IsZero() && sess.RelaunchSnapshot == nil {
-			if heldDirs[recaptureScope(sess)] {
+			if slices.ContainsFunc(heldScopes, func(held scope) bool { return overlaps(target.scope, held) }) {
 				continue
 			}
-			agentID, ok = agentsession.Capture(tool.SessionStore, session, sess.LaunchTime(), claimed, panes[sess.ID].TTY)
+			agentID, ok = agentsession.Capture(target.store, session, sess.LaunchTime(), claimed, panes[sess.ID].TTY)
 		} else {
-			if recaptureCounts[recaptureScope(sess)] > 1 {
+			count := 0
+			for peer, n := range relaunchScopes {
+				if overlaps(target.scope, peer) {
+					count += n
+				}
+			}
+			if count > 1 {
 				p.clearRecaptureSeen(sess.ID)
 				continue
 			}
@@ -184,7 +199,7 @@ cands:
 				// capture; recapture refuses rather than guess.
 				continue
 			}
-			agentID, ok = agentsession.Recapture(tool.SessionStore, session, sess.RelaunchSnapshot, claimed)
+			agentID, ok = agentsession.Recapture(target.store, session, sess.RelaunchSnapshot, claimed)
 			if ok && !p.stableRecapture(sess.ID, sess.AgentLaunchedAt, agentID) {
 				// First sighting: bind once the next pass sees it again, so
 				// a picker still settling is not mistaken for the resumed
@@ -199,9 +214,15 @@ cands:
 		// The raw field, never LaunchTime(): the compare-and-set matches the
 		// stored column, which is zero for a session that never restarted,
 		// while LaunchTime() answers CreatedAt and would match nothing.
-		bound, held, err := p.bindUnlessHeld(sess, agentID, scopePeers[recaptureScope(sess)], since)
+		var peers []string
+		for peer, ids := range scopePeers {
+			if overlaps(target.scope, peer) {
+				peers = append(peers, ids...)
+			}
+		}
+		bound, held, err := p.bindUnlessHeld(sess, agentID, peers, since)
 		if held {
-			heldDirs[recaptureScope(sess)] = true
+			heldScopes = append(heldScopes, target.scope)
 			continue
 		}
 		if err != nil {

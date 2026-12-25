@@ -45,6 +45,8 @@ type Session struct {
 	// outruns this, which tells the conversation the picker selected apart
 	// from ones that merely predate the launch.
 	RelaunchSnapshot map[string]int64
+	// CaptureContext describes the store selected when this pane launched.
+	CaptureContext *CaptureContext
 	// WorktreeRepo and WorktreeBranch are set for sessions running in a
 	// worktree Agent Manager created. Forks share these values so the last
 	// session to leave can clean up the worktree and its am/ branch.
@@ -122,6 +124,10 @@ func (s *Store) createSession(sess Session, anchorID string, requireActive bool)
 	if err != nil {
 		return err
 	}
+	capture, err := json.Marshal(sess.CaptureContext)
+	if err != nil {
+		return err
+	}
 	sess.ParentID = strings.TrimSpace(sess.ParentID)
 	anchorID = strings.TrimSpace(anchorID)
 	tx, err := s.db.Begin()
@@ -157,13 +163,13 @@ func (s *Store) createSession(sess Session, anchorID string, requireActive bool)
 		}
 	}
 	_, err = tx.Exec(
-		`INSERT INTO sessions (id, name, tool, cwd, group_name, status, archived, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, pending_inputs, parent_id, launch_prompt, tmux_socket, model_provider, model, effort, profile, opened_without_session, environment, spawned_by, sort_order)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		`INSERT INTO sessions (id, name, tool, cwd, group_name, status, archived, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, pending_inputs, parent_id, launch_prompt, tmux_socket, model_provider, model, effort, profile, opened_without_session, environment, spawned_by, capture_context, sort_order)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 		         (SELECT COALESCE(MAX(sort_order)+1, 0) FROM sessions WHERE group_name = ? AND parent_id = ?))`,
 		sess.ID, sess.Name, sess.Tool, sess.Cwd, sess.Group, sess.Status,
 		boolToInt(sess.Archived), encodeTime(sess.CreatedAt), encodeTime(sess.LastStatusAt), sess.AgentSessionID,
 		sess.WorktreeRepo, sess.WorktreeBranch, pendingInputs, sess.ParentID, sess.LaunchPrompt, sess.TmuxSocket,
-		sess.Choice.Provider, sess.Choice.Model, sess.Choice.Effort, sess.Choice.Profile, boolToInt(sess.OpenedWithoutSession), sess.Environment, sess.SpawnedBy,
+		sess.Choice.Provider, sess.Choice.Model, sess.Choice.Effort, sess.Choice.Profile, boolToInt(sess.OpenedWithoutSession), sess.Environment, sess.SpawnedBy, string(capture),
 		sess.Group, sess.ParentID,
 	)
 	if err != nil {
@@ -181,7 +187,7 @@ func (s *Store) createSession(sess Session, anchorID string, requireActive bool)
 }
 
 func (s *Store) ListSessions(includeArchived bool) ([]Session, error) {
-	query := `SELECT id, name, tool, cwd, group_name, status, archived, acked, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, agent_launched_at, retired_agent_session_id, relaunch_snapshot, pending_inputs, pending_claimed, parent_id, launch_prompt, last_prompt, tmux_socket, model_provider, model, effort, profile, after_turn, after_turn_at, opened_without_session, environment, spawned_by
+	query := `SELECT id, name, tool, cwd, group_name, status, archived, acked, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, agent_launched_at, retired_agent_session_id, relaunch_snapshot, pending_inputs, pending_claimed, parent_id, launch_prompt, last_prompt, tmux_socket, model_provider, model, effort, profile, after_turn, after_turn_at, opened_without_session, environment, spawned_by, capture_context
 	          FROM sessions`
 	if !includeArchived {
 		query += ` WHERE archived = 0`
@@ -198,14 +204,17 @@ func (s *Store) ListSessions(includeArchived bool) ([]Session, error) {
 		var sess Session
 		var archived, acked, pendingClaimed, openedWithoutSession int
 		var created, lastStatus, agentLaunched, afterTurnAt int64
-		var pendingInputs, relaunchSnapshot string
+		var pendingInputs, relaunchSnapshot, capture string
 		if err := rows.Scan(&sess.ID, &sess.Name, &sess.Tool, &sess.Cwd,
 			&sess.Group, &sess.Status, &archived, &acked, &created, &lastStatus,
 			&sess.AgentSessionID, &sess.WorktreeRepo, &sess.WorktreeBranch,
 			&agentLaunched, &sess.RetiredAgentSessionID, &relaunchSnapshot, &pendingInputs, &pendingClaimed,
 			&sess.ParentID, &sess.LaunchPrompt, &sess.LastPrompt, &sess.TmuxSocket,
-			&sess.Choice.Provider, &sess.Choice.Model, &sess.Choice.Effort, &sess.Choice.Profile, &sess.AfterTurn, &afterTurnAt, &openedWithoutSession, &sess.Environment, &sess.SpawnedBy); err != nil {
+			&sess.Choice.Provider, &sess.Choice.Model, &sess.Choice.Effort, &sess.Choice.Profile, &sess.AfterTurn, &afterTurnAt, &openedWithoutSession, &sess.Environment, &sess.SpawnedBy, &capture); err != nil {
 			return nil, err
+		}
+		if err := json.Unmarshal([]byte(capture), &sess.CaptureContext); err != nil {
+			return nil, fmt.Errorf("decode capture context for session %s: %w", sess.ID, err)
 		}
 		if err := decodeRelaunchSnapshot(relaunchSnapshot, &sess); err != nil {
 			return nil, err
@@ -230,17 +239,20 @@ func (s *Store) Get(id string) (Session, error) {
 	var sess Session
 	var archived, acked, pendingClaimed, openedWithoutSession int
 	var created, lastStatus, agentLaunched, afterTurnAt int64
-	var pendingInputs, relaunchSnapshot string
+	var pendingInputs, relaunchSnapshot, capture string
 	err := s.db.QueryRow(
-		`SELECT id, name, tool, cwd, group_name, status, archived, acked, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, agent_launched_at, retired_agent_session_id, relaunch_snapshot, pending_inputs, pending_claimed, parent_id, launch_prompt, last_prompt, tmux_socket, model_provider, model, effort, profile, after_turn, after_turn_at, opened_without_session, environment, spawned_by
+		`SELECT id, name, tool, cwd, group_name, status, archived, acked, created_at, last_status_at, agent_session_id, worktree_repo, worktree_branch, agent_launched_at, retired_agent_session_id, relaunch_snapshot, pending_inputs, pending_claimed, parent_id, launch_prompt, last_prompt, tmux_socket, model_provider, model, effort, profile, after_turn, after_turn_at, opened_without_session, environment, spawned_by, capture_context
 		 FROM sessions WHERE id = ?`, id,
 	).Scan(&sess.ID, &sess.Name, &sess.Tool, &sess.Cwd, &sess.Group,
 		&sess.Status, &archived, &acked, &created, &lastStatus, &sess.AgentSessionID,
 		&sess.WorktreeRepo, &sess.WorktreeBranch, &agentLaunched, &sess.RetiredAgentSessionID, &relaunchSnapshot, &pendingInputs, &pendingClaimed,
 		&sess.ParentID, &sess.LaunchPrompt, &sess.LastPrompt, &sess.TmuxSocket,
-		&sess.Choice.Provider, &sess.Choice.Model, &sess.Choice.Effort, &sess.Choice.Profile, &sess.AfterTurn, &afterTurnAt, &openedWithoutSession, &sess.Environment, &sess.SpawnedBy)
+		&sess.Choice.Provider, &sess.Choice.Model, &sess.Choice.Effort, &sess.Choice.Profile, &sess.AfterTurn, &afterTurnAt, &openedWithoutSession, &sess.Environment, &sess.SpawnedBy, &capture)
 	if err != nil {
 		return Session{}, err
+	}
+	if err := json.Unmarshal([]byte(capture), &sess.CaptureContext); err != nil {
+		return Session{}, fmt.Errorf("decode capture context for session %s: %w", sess.ID, err)
 	}
 	if err := decodeRelaunchSnapshot(relaunchSnapshot, &sess); err != nil {
 		return Session{}, err
@@ -435,15 +447,19 @@ func (s *Store) SetAgentSessionID(id, agentSessionID string) error {
 // Capture reads a tool's store from a snapshot and can take minutes, long
 // enough for a restart to clear the id and move the launch on underneath it,
 // and that stale answer names the conversation the restart just dropped.
-func (s *Store) BindAgentSessionID(id, agentSessionID string, launchedAt time.Time) (bool, error) {
+func (s *Store) BindAgentSessionID(id, agentSessionID string, launchedAt time.Time, capture *CaptureContext) (bool, error) {
+	contextJSON, err := json.Marshal(capture)
+	if err != nil {
+		return false, err
+	}
 	// The snapshot clears in the same statement as the bind, so a relaunch
 	// landing between the two can never have its fresh snapshot wiped by a
 	// bind that answered the previous launch.
 	res, err := s.db.Exec(
 		`UPDATE sessions SET agent_session_id = ?, relaunch_snapshot = ''
-		 WHERE id = ? AND agent_session_id = '' AND agent_launched_at = ?
+		 WHERE id = ? AND agent_session_id = '' AND agent_launched_at = ? AND capture_context = ?
 		 AND NOT EXISTS (SELECT 1 FROM sessions held WHERE held.tool = sessions.tool AND held.agent_session_id = ?)`,
-		agentSessionID, id, encodeTime(launchedAt), agentSessionID)
+		agentSessionID, id, encodeTime(launchedAt), string(contextJSON), agentSessionID)
 	if err != nil {
 		return false, err
 	}
