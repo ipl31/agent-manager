@@ -620,7 +620,7 @@ func TestBindAgentSessionIDOnlyBindsTheLaunchItAnswers(t *testing.T) {
 
 	// A session that never restarted stores a zero launch time, and the
 	// capture that read it carries that same zero.
-	bound, err := st.BindAgentSessionID("a", "first", created.AgentLaunchedAt, nil)
+	bound, err := st.BindAgentSessionID("a", "claude", "first", created.AgentLaunchedAt, nil)
 	testenv.Must(t, err)
 	if !bound {
 		t.Fatal("a capture for the current launch should bind")
@@ -632,7 +632,7 @@ func TestBindAgentSessionIDOnlyBindsTheLaunchItAnswers(t *testing.T) {
 	}
 
 	// A second answer for the same launch arrives after the row is bound.
-	bound, err = st.BindAgentSessionID("a", "second", created.AgentLaunchedAt, nil)
+	bound, err = st.BindAgentSessionID("a", "claude", "second", created.AgentLaunchedAt, nil)
 	testenv.Must(t, err)
 	if bound {
 		t.Fatal("a bound row must not take another capture")
@@ -642,12 +642,12 @@ func TestBindAgentSessionIDOnlyBindsTheLaunchItAnswers(t *testing.T) {
 	// launch before it names the conversation the restart dropped.
 	restarted := created.CreatedAt.Add(time.Minute)
 	testenv.Must(t, st.RestartAgent("a", "", restarted))
-	bound, err = st.BindAgentSessionID("a", "stale", created.AgentLaunchedAt, nil)
+	bound, err = st.BindAgentSessionID("a", "claude", "stale", created.AgentLaunchedAt, nil)
 	testenv.Must(t, err)
 	if bound {
 		t.Fatal("a capture from the launch before the restart must not bind")
 	}
-	bound, err = st.BindAgentSessionID("a", "fresh", restarted, nil)
+	bound, err = st.BindAgentSessionID("a", "claude", "fresh", restarted, nil)
 	testenv.Must(t, err)
 	if !bound {
 		t.Fatal("a capture for the launch now running should bind")
@@ -1136,7 +1136,7 @@ func TestBindAgentSessionIDClearsTheSnapshot(t *testing.T) {
 	launch := time.Now()
 	testenv.Must(t, st.SetAgentLaunchedAt("sess", launch))
 	testenv.Must(t, st.SetRelaunchSnapshot("sess", map[string]int64{"conv-1": 123}))
-	bound, err := st.BindAgentSessionID("sess", "conv-1", launch, nil)
+	bound, err := st.BindAgentSessionID("sess", "claude", "conv-1", launch, nil)
 	testenv.Must(t, err)
 	if !bound {
 		t.Fatal("bind refused")
@@ -1316,7 +1316,7 @@ func TestReportAgentSessionIDOutranksCaptureAndEndsRecapture(t *testing.T) {
 	if got := reportedConversation(t, st, "a"); got.AgentSessionID != "picked" || got.RelaunchSnapshot != nil {
 		t.Fatalf("after the report: %+v, want picked and no snapshot", got)
 	}
-	bound, err := st.BindAgentSessionID("a", "guessed", launch, nil)
+	bound, err := st.BindAgentSessionID("a", "claude", "guessed", launch, nil)
 	testenv.Must(t, err)
 	if bound || reportedConversation(t, st, "a").AgentSessionID != "picked" {
 		t.Fatalf("a capture overwrote the reported conversation")
@@ -1326,7 +1326,7 @@ func TestReportAgentSessionIDOutranksCaptureAndEndsRecapture(t *testing.T) {
 func TestReportAgentSessionIDReplacesACapturedGuess(t *testing.T) {
 	st := newTestStore(t)
 	testenv.Must(t, st.CreateSession(sample("a", "g")))
-	if bound, err := st.BindAgentSessionID("a", "guessed", time.Time{}, nil); err != nil || !bound {
+	if bound, err := st.BindAgentSessionID("a", "claude", "guessed", time.Time{}, nil); err != nil || !bound {
 		t.Fatalf("capture: %v %v", bound, err)
 	}
 	if result, err := st.ReportAgentSessionID("a", "claude", "reported", 0); err != nil || result != ReportAdopted {
@@ -1348,10 +1348,10 @@ func TestAConversationMovesToTheRowWhoseAgentReportsIt(t *testing.T) {
 	for _, id := range []string{"holder", "switcher", "capturer"} {
 		testenv.Must(t, st.CreateSession(sample(id, "g")))
 	}
-	if bound, err := st.BindAgentSessionID("holder", "shared", time.Time{}, nil); err != nil || !bound {
+	if bound, err := st.BindAgentSessionID("holder", "claude", "shared", time.Time{}, nil); err != nil || !bound {
 		t.Fatalf("holder capture: %v %v", bound, err)
 	}
-	if bound, err := st.BindAgentSessionID("capturer", "shared", time.Time{}, nil); err != nil || bound {
+	if bound, err := st.BindAgentSessionID("capturer", "claude", "shared", time.Time{}, nil); err != nil || bound {
 		t.Fatalf("a capture must not bind a conversation another row holds: %v %v", bound, err)
 	}
 	if result, err := st.ReportAgentSessionID("switcher", "claude", "shared", 0); err != nil || result != ReportAdopted {
@@ -1375,7 +1375,7 @@ func TestAConversationMovesToTheRowWhoseAgentReportsIt(t *testing.T) {
 	if result, err := st.ReportAgentSessionID("holder", "claude", "shared", 0); err != nil || result != ReportAdopted {
 		t.Fatalf("the holder's launch on a conversation nobody holds now = %v %v, want adopted", result, err)
 	}
-	if bound, err := st.BindAgentSessionID("capturer", "elsewhere", time.Time{}, nil); err != nil || bound {
+	if bound, err := st.BindAgentSessionID("capturer", "claude", "elsewhere", time.Time{}, nil); err != nil || bound {
 		t.Fatalf("capturer bound a held conversation: %v %v", bound, err)
 	}
 	if result, err := st.ReportAgentSessionID("switcher", "claude", "shared", 0); err != nil || result != ReportAdopted {

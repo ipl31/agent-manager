@@ -2,6 +2,11 @@ package tmux
 
 import (
 	"os"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/shirou/gopsutil/v4/process"
 	"sort"
 )
 
@@ -69,4 +74,32 @@ func sortedKeys(env map[string]string) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// RelaunchBaseEnv applies the same cleanup as the pane's launch script to
+// the environment the shell inherited from its previous launch.
+func (d *Driver) RelaunchBaseEnv(id string) ([]string, error) {
+	pid, err := d.PanePID(id)
+	if err != nil {
+		return nil, err
+	}
+	env, err := (&process.Process{Pid: int32(pid)}).Environ()
+	if err != nil {
+		return nil, err
+	}
+	match := func(a, b string) bool {
+		return a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b)
+	}
+	var previousKeys []string
+	for _, setting := range env {
+		key, value, _ := strings.Cut(setting, "=")
+		if match(key, envKeysVar) {
+			previousKeys = strings.Fields(value)
+			break
+		}
+	}
+	return slices.DeleteFunc(env, func(setting string) bool {
+		key, _, _ := strings.Cut(setting, "=")
+		return slices.ContainsFunc(previousKeys, func(old string) bool { return match(key, old) })
+	}), nil
 }

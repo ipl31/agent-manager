@@ -14,11 +14,11 @@ func TestBindAgentSessionIDRejectsAReplacedCaptureContext(t *testing.T) {
 	now := time.Now()
 	next := &CaptureContext{Store: "cursor", Path: "next", LaunchStamp: LaunchStamp(now)}
 	testenv.Must(t, st.SetRelaunchCapture("sess", next, map[string]int64{"picked": 1}, true))
-	if bound, err := st.BindAgentSessionID("sess", "stale", time.Time{}, first); err != nil || bound {
+	if bound, err := st.BindAgentSessionID("sess", "cursor", "stale", time.Time{}, first); err != nil || bound {
 		t.Fatalf("old context bind = %t, %v", bound, err)
 	}
 	testenv.Must(t, st.SetAgentLaunchedAt("sess", now))
-	if bound, err := st.BindAgentSessionID("sess", "picked", now, next); err != nil || !bound {
+	if bound, err := st.BindAgentSessionID("sess", "cursor", "picked", now, next); err != nil || !bound {
 		t.Fatalf("new context bind = %t, %v", bound, err)
 	}
 }

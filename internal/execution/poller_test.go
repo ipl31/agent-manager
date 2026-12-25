@@ -1279,7 +1279,7 @@ func TestCaptureAgentSessionIDsKeepsAConversationRetiredDuringThePass(t *testing
 	testenv.Must(t, err)
 	sessB, err := st.Get("sess-B")
 	testenv.Must(t, err)
-	if _, err := st.BindAgentSessionID("sess-A", "A-id", time.Time{}, nil); err != nil {
+	if _, err := st.BindAgentSessionID("sess-A", "codex", "A-id", time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	testenv.Must(t, st.RestartAgent("sess-A", "", time.Now()))

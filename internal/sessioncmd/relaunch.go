@@ -22,13 +22,12 @@ func captureContext(sess store.Session, tool config.Tool, env map[string]string)
 	session := agentsession.Launch{Cwd: sess.Cwd, Env: env, Profile: sess.Choice.Profile}
 	capture := session.CaptureContext(tool.SessionStore)
 	if capture != nil {
-		agentsession.IdentifyCLIStore(capture)
+		agentsession.IdentifyCLIStore(capture, session.Env)
 	}
 	return capture
 }
 
-func snapshotRelaunch(st *store.Store, sess store.Session, tool config.Tool, agentSessionID string, env map[string]string, launchedAt time.Time) (*store.CaptureContext, error) {
-	capture := captureContext(sess, tool, env)
+func snapshotRelaunch(st *store.Store, sess store.Session, agentSessionID string, capture *store.CaptureContext, launchedAt time.Time) (*store.CaptureContext, error) {
 	if capture == nil {
 		if sess.CaptureContext != nil {
 			return nil, st.SetRelaunchCapture(sess.ID, nil, nil, true)
@@ -39,7 +38,7 @@ func snapshotRelaunch(st *store.Store, sess store.Session, tool config.Tool, age
 	takeSnapshot := agentSessionID == ""
 	var snapshot map[string]int64
 	if takeSnapshot {
-		session := agentsession.Launch{Cwd: sess.Cwd, Capture: capture}
+		session := agentsession.Launch{Cwd: capture.Cwd, Capture: capture}
 		snapshot, _ = agentsession.Snapshot(capture.Store, session)
 	}
 	return capture, st.SetRelaunchCapture(sess.ID, capture, snapshot, takeSnapshot)
@@ -149,14 +148,21 @@ func RelaunchInPane(driver *tmux.Driver, st *store.Store, hookManager *hooks.Man
 	if err != nil {
 		return store.Session{}, "", err
 	}
-	launchSession := sess
+	var capture *store.CaptureContext
 	if tool.SessionStore != "" {
+		launchSession := sess
 		launchSession.Cwd, err = driver.PaneCurrentPath(sess.ID)
 		if err != nil {
 			return store.Session{}, "", err
 		}
+		baseEnv, envErr := driver.RelaunchBaseEnv(sess.ID)
+		if envErr == nil {
+			capture = captureContext(launchSession, tool, agentsession.ProcessEnv(baseEnv).Overlay(env))
+		} else {
+			capture = &store.CaptureContext{Store: tool.SessionStore, Cwd: launchSession.Cwd, Unavailable: true}
+		}
 	}
-	sess.CaptureContext, err = snapshotRelaunch(st, launchSession, tool, conversation, env, launchedAt)
+	sess.CaptureContext, err = snapshotRelaunch(st, sess, conversation, capture, launchedAt)
 	if err != nil {
 		return store.Session{}, "", err
 	}

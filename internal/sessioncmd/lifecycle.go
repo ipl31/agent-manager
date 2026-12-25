@@ -477,7 +477,7 @@ func (l *Lifecycle) launchExisting(sess store.Session, tool config.Tool, baseCom
 	if err != nil {
 		return RelaunchResult{}, err
 	}
-	sess.CaptureContext, err = snapshotRelaunch(l.runtime.Store, sess, tool, conversation, env, launchedAt)
+	sess.CaptureContext, err = snapshotRelaunch(l.runtime.Store, sess, conversation, captureContext(sess, tool, env), launchedAt)
 	if err != nil {
 		return RelaunchResult{}, err
 	}

@@ -63,9 +63,9 @@ func resolvePath(p string) string {
 // returns ok=false when no confident match exists yet; the caller retries on
 // the next poll.
 func Capture(sessionStore string, session Launch, launchedAt time.Time, claimed map[string]bool, terminal string) (string, bool) {
-	capture := session.Capture
+	capture := session.captureContextFor(sessionStore)
 	if capture == nil {
-		capture = session.CaptureContext(sessionStore)
+		return "", false
 	}
 	switch sessionStore {
 	case "codex":
@@ -101,9 +101,9 @@ func Capture(sessionStore string, session Launch, launchedAt time.Time, claimed 
 // relaunch proceeds without a snapshot and recapture refuses to guess.
 func Snapshot(sessionStore string, session Launch) (map[string]int64, bool) {
 	cwd := session.Cwd
-	capture := session.Capture
+	capture := session.captureContextFor(sessionStore)
 	if capture == nil {
-		capture = session.CaptureContext(sessionStore)
+		return nil, false
 	}
 	switch sessionStore {
 	case "codex":
@@ -142,9 +142,9 @@ func Recapture(sessionStore string, session Launch, snapshot map[string]int64, c
 		return "", false
 	}
 	var cands []candidate
-	capture := session.Capture
+	capture := session.captureContextFor(sessionStore)
 	if capture == nil {
-		capture = session.CaptureContext(sessionStore)
+		return "", false
 	}
 	switch sessionStore {
 	case "codex":

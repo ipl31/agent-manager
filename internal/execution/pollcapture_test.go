@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/agentsession"
+	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/testenv"
 	"github.com/YoanWai/agent-manager/internal/tmux"
@@ -54,7 +55,7 @@ func TestCaptureAgentSessionIDsUsesProfileStore(t *testing.T) {
 			opened, err := store.Open(dbPath)
 			testenv.Must(t, err)
 			t.Cleanup(func() { opened.Close() })
-			runner := New(Dependencies{Store: opened}, Options{})
+			runner := New(Dependencies{Store: opened}, Options{SessionTools: map[string]config.Tool{"codex": {SessionStore: "codex"}}})
 			sess, err = opened.Get(sess.ID)
 			testenv.Must(t, err)
 			panes := map[string]tmux.Pane{sess.ID: {PID: 123}}
@@ -113,7 +114,7 @@ func TestPickerRecaptureScopesCursorByStore(t *testing.T) {
 				panes[tc.id] = tmux.Pane{PID: 123}
 				writeCursorCaptureMeta(t, tc.root, cwd, tc.chat, now)
 			}
-			runner := New(Dependencies{Store: st}, Options{})
+			runner := New(Dependencies{Store: st}, Options{SessionTools: map[string]config.Tool{"cursor": {SessionStore: "cursor"}}})
 			n, err := runner.captureAgentSessionIDs(sessions, panes, runner.holdGeneration())
 			testenv.Must(t, err)
 			if n != 0 {
@@ -130,6 +131,60 @@ func TestPickerRecaptureScopesCursorByStore(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCaptureSkipsAnObsoleteToolAfterUpdateTool(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+	testenv.Must(t, err)
+	t.Cleanup(func() { st.Close() })
+	cwd, root := t.TempDir(), t.TempDir()
+	now := time.Now()
+	writeCursorCaptureMeta(t, root, cwd, "11111111-1111-4111-8111-111111111111", now)
+	old := store.Session{ID: "swapped", Name: "swapped", Tool: "cursor", Cwd: cwd, CreatedAt: now,
+		CaptureContext: &store.CaptureContext{Store: "cursor", Cwd: cwd, Path: root}}
+	testenv.Must(t, st.CreateSession(old))
+	testenv.Must(t, st.UpdateTool(old.ID, "codex"))
+	current, err := st.Get(old.ID)
+	testenv.Must(t, err)
+	if current.CaptureContext != nil {
+		t.Fatalf("tool swap retained old context: %+v", current.CaptureContext)
+	}
+	runner := New(Dependencies{Store: st}, Options{SessionTools: map[string]config.Tool{
+		"cursor": {SessionStore: "cursor"}, "codex": {SessionStore: "codex"},
+	}})
+	panes := map[string]tmux.Pane{old.ID: {PID: 1}}
+	n, err := runner.captureAgentSessionIDs([]store.Session{old}, panes, runner.holdGeneration())
+	if err != nil || n != 0 {
+		t.Fatalf("stale pass captured %d, err %v", n, err)
+	}
+}
+
+func TestCaptureWaitsForHeldPeerThatMovedIntoItsStore(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+	testenv.Must(t, err)
+	t.Cleanup(func() { st.Close() })
+	cwd, rootA, rootB := t.TempDir(), t.TempDir(), t.TempDir()
+	now := time.Now()
+	makeSession := func(id, path string) store.Session {
+		return store.Session{ID: id, Name: id, Tool: "cursor", Cwd: cwd, CreatedAt: now,
+			CaptureContext: &store.CaptureContext{Store: "cursor", Cwd: cwd, Path: path}}
+	}
+	a, b := makeSession("a", rootA), makeSession("b", rootB)
+	testenv.Must(t, st.CreateSession(a))
+	testenv.Must(t, st.CreateSession(b))
+	runner := New(Dependencies{Store: st}, Options{SessionTools: map[string]config.Tool{"cursor": {SessionStore: "cursor"}}})
+	panes := map[string]tmux.Pane{"a": {PID: 1}, "b": {PID: 2}}
+	since := runner.holdGeneration()
+	testenv.Must(t, runner.HoldSessions([]string{"a"}, func() {
+		moved := *a.CaptureContext
+		moved.Path = rootB
+		testenv.Must(t, st.SetRelaunchCapture("a", &moved, map[string]int64{}, true))
+		writeCursorCaptureMeta(t, rootB, cwd, "11111111-1111-4111-8111-111111111111", now)
+		n, err := runner.captureAgentSessionIDs([]store.Session{a, b}, panes, since)
+		if err != nil || n != 0 {
+			t.Fatalf("capture during move = %d, %v", n, err)
+		}
+	}))
 }
 
 func writeCursorCaptureMeta(t *testing.T, root, cwd, chat string, now time.Time) {

@@ -19,7 +19,7 @@ import (
 // tool that mints its own conversation id.
 func (p *Runner) idMinting(sess store.Session, panes map[string]tmux.Pane) bool {
 	return !sess.Archived && panes[sess.ID].PID != 0 && sess.AgentSessionID == "" &&
-		(sess.CaptureContext != nil || p.sessionTools[sess.Tool].SessionStore != "")
+		p.sessionTools[sess.Tool].SessionStore != ""
 }
 
 func (p *Runner) isHeld(id string) bool {
@@ -34,16 +34,16 @@ func (p *Runner) holdGeneration() uint64 {
 	return p.holdSeq
 }
 
-// bindUnlessHeld binds under the hold lock, so a hold on any of waitOn that
-// is active, or started or ended after since (read before the session list),
-// keeps the bind off until a later pass.
-func (p *Runner) bindUnlessHeld(sess store.Session, agentID string, waitOn []string, since uint64) (bound, held bool, err error) {
+// Bind under the hold lock. A hold can move a session to a different
+// store, so any change after the scope read invalidates the peer list.
+// Earlier holds still block if they touched a peer during this pass.
+func (p *Runner) bindUnlessHeld(sess store.Session, agentID string, waitOn []string, since, scopedAt uint64) (bound, held bool, err error) {
 	p.holdMu.Lock()
 	defer p.holdMu.Unlock()
-	if slices.ContainsFunc(waitOn, func(id string) bool { return p.held[id] || p.holdChangedAt[id] > since }) {
+	if p.holdSeq > scopedAt || slices.ContainsFunc(waitOn, func(id string) bool { return p.held[id] || p.holdChangedAt[id] > since }) {
 		return false, true, nil
 	}
-	bound, err = p.store.BindAgentSessionID(sess.ID, agentID, sess.AgentLaunchedAt, sess.CaptureContext)
+	bound, err = p.store.BindAgentSessionID(sess.ID, sess.Tool, agentID, sess.AgentLaunchedAt, sess.CaptureContext)
 	return bound, false, err
 }
 
@@ -112,21 +112,20 @@ func (p *Runner) captureAgentSessionIDs(sessions []store.Session, panes map[stri
 	})
 	type scope struct{ store, cwd, path string }
 	overlaps := func(a, b scope) bool {
-		return a.store == b.store && a.cwd == b.cwd && (a.path == "" || b.path == "" || a.path == b.path)
+		return a.store == b.store && a.cwd == b.cwd && (a.path == "" || b.path == "" || a.path == b.path || agentsession.SameStore(a.path, b.path))
 	}
 	type captureTarget struct {
 		scope
 		context *store.CaptureContext
 	}
-	targets := make(map[string]captureTarget, len(sessions))
 	targetFor := func(sess store.Session) captureTarget {
-		if target, ok := targets[sess.ID]; ok {
+		target := captureTarget{scope: scope{store: p.sessionTools[sess.Tool].SessionStore, cwd: sess.Cwd}, context: sess.CaptureContext}
+		if target.context != nil && target.context.Store != target.store {
+			target.context = nil
+			target.cwd = agentsession.StoreIdentity(target.cwd)
 			return target
 		}
-		target := captureTarget{scope: scope{store: p.sessionTools[sess.Tool].SessionStore, cwd: sess.Cwd}, context: sess.CaptureContext}
 		if target.context == nil && sess.Environment == "" {
-			// Rows created before capture context was persisted used the
-			// default store. The old values of a named profile are unknown.
 			session := agentsession.Launch{Cwd: sess.Cwd, Profile: sess.Choice.Profile}
 			target.context = session.CaptureContext(target.store)
 		}
@@ -134,31 +133,28 @@ func (p *Runner) captureAgentSessionIDs(sessions []store.Session, panes map[stri
 			target.scope = scope{store: target.context.Store, cwd: target.context.Cwd, path: agentsession.StoreIdentity(target.context.Path)}
 		}
 		target.cwd = agentsession.StoreIdentity(target.cwd)
-		targets[sess.ID] = target
 		return target
 	}
-	relaunchScopes := map[scope]int{}
-	var heldScopes []scope
-	for _, i := range pending {
-		sess := sessions[i]
-		target := targetFor(sess)
-		// The snapshot also marks a relaunch during the stamping window.
-		if !sess.AgentLaunchedAt.IsZero() || sess.RelaunchSnapshot != nil {
-			relaunchScopes[target.scope]++
-		}
-		if p.isHeld(sess.ID) {
-			heldScopes = append(heldScopes, target.scope)
-		}
-	}
 	// Archived rows count too: a restore holds its session while still archived.
+	scopedAt := p.holdGeneration()
 	everySession, err := p.store.ListSessions(true)
 	if err != nil {
 		return 0, err
 	}
+	relaunchScopes := map[scope]int{}
+	var heldScopes []scope
 	scopePeers := map[scope][]string{}
 	for _, sess := range everySession {
 		target := targetFor(sess)
 		scopePeers[target.scope] = append(scopePeers[target.scope], sess.ID)
+		if p.idMinting(sess, panes) && (!sess.AgentLaunchedAt.IsZero() || sess.RelaunchSnapshot != nil) {
+			relaunchScopes[target.scope]++
+		}
+		if p.isHeld(sess.ID) {
+			// A held launch can still move to a different store during the
+			// action. Protect its workspace until the action settles.
+			heldScopes = append(heldScopes, scope{store: target.store, cwd: target.cwd})
+		}
 	}
 	captured := 0
 cands:
@@ -171,7 +167,14 @@ cands:
 			heldScopes = append(heldScopes, target.scope)
 			continue
 		}
-		if target.context == nil || target.context.LaunchStamp != store.LaunchStamp(sess.AgentLaunchedAt) && sess.CaptureContext != nil {
+		if target.context == nil && sess.CaptureContext == nil && sess.Environment != "" {
+			target.context = p.recoverCaptureContext(sess, target.store, panes[sess.ID].TTY)
+		}
+		if target.context == nil || target.context.Unavailable || target.context.LaunchStamp != store.LaunchStamp(sess.AgentLaunchedAt) && sess.CaptureContext != nil {
+			p.clearRecaptureSeen(sess.ID)
+			continue
+		}
+		if slices.ContainsFunc(heldScopes, func(held scope) bool { return overlaps(target.scope, held) }) {
 			p.clearRecaptureSeen(sess.ID)
 			continue
 		}
@@ -179,9 +182,6 @@ cands:
 		var agentID string
 		var ok bool
 		if sess.AgentLaunchedAt.IsZero() && sess.RelaunchSnapshot == nil {
-			if slices.ContainsFunc(heldScopes, func(held scope) bool { return overlaps(target.scope, held) }) {
-				continue
-			}
 			agentID, ok = agentsession.Capture(target.store, session, sess.LaunchTime(), claimed, panes[sess.ID].TTY)
 		} else {
 			count := 0
@@ -220,7 +220,7 @@ cands:
 				peers = append(peers, ids...)
 			}
 		}
-		bound, held, err := p.bindUnlessHeld(sess, agentID, peers, since)
+		bound, held, err := p.bindUnlessHeld(sess, agentID, peers, since, scopedAt)
 		if held {
 			heldScopes = append(heldScopes, target.scope)
 			continue

@@ -51,7 +51,7 @@ func (env Env) homeDir() (string, error) {
 	if home := env.get(variable); home != "" {
 		return home, nil
 	}
-	return os.UserHomeDir()
+	return "", fmt.Errorf("%s is unset", variable)
 }
 
 func (env Env) environ() []string {

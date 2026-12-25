@@ -22,7 +22,7 @@ func TestSnapshotRelaunchClearsUnavailableAndSkipsKnownIDs(t *testing.T) {
 	tool := config.Tool{SessionStore: "codex"}
 	testenv.Must(t, h.store.SetRelaunchSnapshot(h.caller.ID, map[string]int64{"stale": 1}))
 	t.Setenv("CODEX_HOME", t.TempDir())
-	_, err := snapshotRelaunch(h.store, h.caller, tool, "", nil, time.Time{})
+	_, err := snapshotRelaunch(h.store, h.caller, "", captureContext(h.caller, tool, nil), time.Time{})
 	testenv.Must(t, err)
 	got, err := h.store.Get(h.caller.ID)
 	testenv.Must(t, err)
@@ -31,7 +31,7 @@ func TestSnapshotRelaunchClearsUnavailableAndSkipsKnownIDs(t *testing.T) {
 	}
 
 	testenv.Must(t, h.store.SetRelaunchSnapshot(h.caller.ID, map[string]int64{"keep": 2}))
-	_, err = snapshotRelaunch(h.store, h.caller, tool, "known-id", nil, time.Time{})
+	_, err = snapshotRelaunch(h.store, h.caller, "known-id", captureContext(h.caller, tool, nil), time.Time{})
 	testenv.Must(t, err)
 	got, err = h.store.Get(h.caller.ID)
 	testenv.Must(t, err)
@@ -66,6 +66,42 @@ func TestReviveSnapshotsTheProfileStore(t *testing.T) {
 	}
 	if len(got.RelaunchSnapshot) != 1 || got.RelaunchSnapshot["profile-id"] == 0 {
 		t.Fatalf("relaunch snapshot = %v, want profile-id only", got.RelaunchSnapshot)
+	}
+}
+
+func TestRelaunchInPaneCapturesTheStoreAfterDroppingAnOldProfileKey(t *testing.T) {
+	testenv.SkipPOSIXShell(t)
+	h := newSessionHarness(t)
+	bin, data := t.TempDir(), t.TempDir()
+	managerDB, oldDB := filepath.Join(t.TempDir(), "manager.db"), filepath.Join(t.TempDir(), "old.db")
+	t.Setenv("OPENCODE_DB", managerDB)
+	script := `#!/bin/sh
+case "$1" in
+	debug) printf '%s\n' "${OPENCODE_DB:-$XDG_DATA_HOME/default.db}" ;;
+	session) printf '[]\n' ;;
+esac
+`
+	testenv.Must(t, os.WriteFile(filepath.Join(bin, "opencode"), []byte(script), 0o700))
+	sess := store.Session{ID: "profiled", Name: "profiled", Tool: "echoer", Cwd: h.caller.Cwd, Environment: "work"}
+	testenv.Must(t, h.store.CreateSession(sess))
+	_, err := h.store.SetEnvVars("work", map[string]string{
+		"PATH": bin + string(os.PathListSeparator) + os.Getenv("PATH"), "XDG_DATA_HOME": data,
+	})
+	testenv.Must(t, err)
+	testenv.Must(t, h.driver.Create(sess.ID, sess.Cwd, "", map[string]string{"OPENCODE_DB": oldDB}, 80, 24))
+	t.Cleanup(func() { _ = h.driver.Kill(sess.ID) })
+	// Wait for the launch script to finish and leave the shell it exported into.
+	testenv.Must(t, h.driver.SendKeys(sess.ID, "echo pane-ready", "Enter"))
+	waitForPaneText(t, h.driver, sess.ID, "pane-ready")
+	runtime := harnessRuntime(t, h)
+	tool := runtime.Config.Tools[sess.Tool]
+	tool.SessionStore = "opencode"
+	_, _, err = RelaunchInPane(h.driver, h.store, runtime.Hooks, runtime.Events, sess.ID, tool, "", resumeOverride{})
+	testenv.Must(t, err)
+	got, err := h.store.Get(sess.ID)
+	testenv.Must(t, err)
+	if got.CaptureContext == nil || got.CaptureContext.Path != filepath.Join(data, "default.db") {
+		t.Fatalf("relaunch context = %+v, want the pane's default store", got.CaptureContext)
 	}
 }
 

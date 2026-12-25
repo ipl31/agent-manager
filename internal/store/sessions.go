@@ -447,7 +447,7 @@ func (s *Store) SetAgentSessionID(id, agentSessionID string) error {
 // Capture reads a tool's store from a snapshot and can take minutes, long
 // enough for a restart to clear the id and move the launch on underneath it,
 // and that stale answer names the conversation the restart just dropped.
-func (s *Store) BindAgentSessionID(id, agentSessionID string, launchedAt time.Time, capture *CaptureContext) (bool, error) {
+func (s *Store) BindAgentSessionID(id, tool, agentSessionID string, launchedAt time.Time, capture *CaptureContext) (bool, error) {
 	contextJSON, err := json.Marshal(capture)
 	if err != nil {
 		return false, err
@@ -457,9 +457,9 @@ func (s *Store) BindAgentSessionID(id, agentSessionID string, launchedAt time.Ti
 	// bind that answered the previous launch.
 	res, err := s.db.Exec(
 		`UPDATE sessions SET agent_session_id = ?, relaunch_snapshot = ''
-		 WHERE id = ? AND agent_session_id = '' AND agent_launched_at = ? AND capture_context = ?
+		 WHERE id = ? AND tool = ? AND agent_session_id = '' AND agent_launched_at = ? AND capture_context = ?
 		 AND NOT EXISTS (SELECT 1 FROM sessions held WHERE held.tool = sessions.tool AND held.agent_session_id = ?)`,
-		agentSessionID, id, encodeTime(launchedAt), string(contextJSON), agentSessionID)
+		agentSessionID, id, tool, encodeTime(launchedAt), string(contextJSON), agentSessionID)
 	if err != nil {
 		return false, err
 	}
@@ -962,7 +962,8 @@ func (s *Store) UpdateTool(id, tool string) error {
 		return fmt.Errorf("session tool cannot be empty")
 	}
 	res, err := s.db.Exec(
-		`UPDATE sessions SET tool = ?, agent_session_id = '' WHERE id = ? AND tool != ?`,
+		`UPDATE sessions SET tool = ?, agent_session_id = '', retired_agent_session_id = '',
+		 capture_context = 'null', relaunch_snapshot = '' WHERE id = ? AND tool != ?`,
 		tool, id, tool)
 	if err != nil {
 		return err

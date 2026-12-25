@@ -11,6 +11,7 @@ type CaptureContext struct {
 	Cwd         string
 	Path        string
 	Env         map[string]string
+	Unavailable bool `json:",omitempty"`
 }
 
 // SetRelaunchCapture stores the context and its snapshot together before the

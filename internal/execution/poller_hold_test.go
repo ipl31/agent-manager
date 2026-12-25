@@ -117,7 +117,7 @@ func TestBindWaitsOutAHoldThatBeganMidCapture(t *testing.T) {
 	sess, err := st.Get("sess-A")
 	testenv.Must(t, err)
 	p := &Runner{store: st, held: map[string]bool{"sess-A": true}}
-	if bound, held, err := p.bindUnlessHeld(sess, "A-id", []string{"sess-A"}, 0); bound || !held || err != nil {
+	if bound, held, err := p.bindUnlessHeld(sess, "A-id", []string{"sess-A"}, 0, p.holdGeneration()); bound || !held || err != nil {
 		t.Fatalf("held: bound %t held %t err %v", bound, held, err)
 	}
 	got, err := st.Get("sess-A")
@@ -126,7 +126,7 @@ func TestBindWaitsOutAHoldThatBeganMidCapture(t *testing.T) {
 		t.Fatalf("held session got conversation %q", got.AgentSessionID)
 	}
 	delete(p.held, "sess-A")
-	if bound, held, err := p.bindUnlessHeld(sess, "A-id", []string{"sess-A"}, 0); !bound || held || err != nil {
+	if bound, held, err := p.bindUnlessHeld(sess, "A-id", []string{"sess-A"}, 0, p.holdGeneration()); !bound || held || err != nil {
 		t.Fatalf("released: bound %t held %t err %v", bound, held, err)
 	}
 }
@@ -140,7 +140,7 @@ func TestFirstLaunchBindWaitsOutAPeersHold(t *testing.T) {
 	sess, err := st.Get("sess-A")
 	testenv.Must(t, err)
 	p := &Runner{store: st, held: map[string]bool{"sess-B": true}}
-	if bound, held, err := p.bindUnlessHeld(sess, "B-id", []string{"sess-A", "sess-B"}, 0); bound || !held || err != nil {
+	if bound, held, err := p.bindUnlessHeld(sess, "B-id", []string{"sess-A", "sess-B"}, 0, p.holdGeneration()); bound || !held || err != nil {
 		t.Fatalf("peer held: bound %t held %t err %v", bound, held, err)
 	}
 	if got, err := st.Get("sess-A"); err != nil || got.AgentSessionID != "" {
@@ -161,10 +161,10 @@ func TestFirstLaunchBindWaitsOutAPeersHoldThatAlreadyEnded(t *testing.T) {
 	since := p.holdGeneration()
 	testenv.Must(t, p.HoldSessions([]string{"sess-B"}, func() {}))
 	peers := []string{"sess-A", "sess-B"}
-	if bound, held, err := p.bindUnlessHeld(sess, "B-id", peers, since); bound || !held || err != nil {
+	if bound, held, err := p.bindUnlessHeld(sess, "B-id", peers, since, p.holdGeneration()); bound || !held || err != nil {
 		t.Fatalf("ended hold: bound %t held %t err %v", bound, held, err)
 	}
-	if bound, held, err := p.bindUnlessHeld(sess, "A-id", peers, p.holdGeneration()); !bound || held || err != nil {
+	if bound, held, err := p.bindUnlessHeld(sess, "A-id", peers, p.holdGeneration(), p.holdGeneration()); !bound || held || err != nil {
 		t.Fatalf("later pass: bound %t held %t err %v", bound, held, err)
 	}
 }
@@ -325,10 +325,10 @@ func TestBindWaitsOutAPeersHoldThatEndedAfterTheSnapshot(t *testing.T) {
 	var since uint64
 	testenv.Must(t, p.HoldSessions([]string{"sess-A"}, func() { since = p.holdGeneration() }))
 	peers := []string{"sess-A", "sess-B"}
-	if bound, held, err := p.bindUnlessHeld(sess, "A-new", peers, since); bound || !held || err != nil {
+	if bound, held, err := p.bindUnlessHeld(sess, "A-new", peers, since, p.holdGeneration()); bound || !held || err != nil {
 		t.Fatalf("hold ended mid-pass: bound %t held %t err %v", bound, held, err)
 	}
-	if bound, held, err := p.bindUnlessHeld(sess, "B-id", peers, p.holdGeneration()); !bound || held || err != nil {
+	if bound, held, err := p.bindUnlessHeld(sess, "B-id", peers, p.holdGeneration(), p.holdGeneration()); !bound || held || err != nil {
 		t.Fatalf("later pass: bound %t held %t err %v", bound, held, err)
 	}
 }

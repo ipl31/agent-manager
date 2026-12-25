@@ -4,10 +4,37 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"time"
 )
 
 const kiroCLITimeout = 15 * time.Second
+
+// Kiro V3 ignores relative paths, roots and the user's home or its
+// ancestors for KIRO_HOME. Those launches see the default global store.
+func kiroStoreHome(env Env) string {
+	home, _ := env.homeDir()
+	path := filepath.Clean(env.get("KIRO_HOME"))
+	if filepath.IsAbs(path) && filepath.Dir(path) != path {
+		valid := true
+		for dir := home; dir != ""; dir = filepath.Dir(dir) {
+			if SameStore(dir, path) {
+				valid = false
+				break
+			}
+			if filepath.Dir(dir) == dir {
+				break
+			}
+		}
+		if valid {
+			return path
+		}
+	}
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".kiro")
+}
 
 // kiroWorkspace is one envelope of `kiro-cli chat --list-sessions -f json`:
 // the sessions Kiro keeps for one working directory.
