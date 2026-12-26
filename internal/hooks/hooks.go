@@ -44,6 +44,9 @@ const Submitted = "submitted"
 // ClosingQuestion is a completed reply awaiting an answer at the composer.
 const ClosingQuestion = "closing-question"
 
+// RestoredQuestion is a question recovered at session start without a new turn.
+const RestoredQuestion = "restored-question"
+
 type Manager struct {
 	dir string
 }
@@ -157,7 +160,7 @@ func (m *Manager) Read(id string) (Report, bool) {
 	// a background agent's waiting carries its id after the state
 	state, _, _ := strings.Cut(strings.TrimSpace(string(raw)), " ")
 	switch state {
-	case Submitted, ClosingQuestion, status.Working, status.Waiting, status.Finished, status.Idle, status.Errored:
+	case Submitted, ClosingQuestion, RestoredQuestion, status.Working, status.Waiting, status.Finished, status.Idle, status.Errored:
 		return Report{State: state, At: info.ModTime()}, true
 	}
 	return Report{}, false

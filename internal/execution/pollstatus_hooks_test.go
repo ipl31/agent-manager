@@ -461,6 +461,7 @@ func TestHookClosingQuestionSurvivesAPluginBand(t *testing.T) {
 	for _, tc := range []struct{ report, want string }{
 		{status.Finished, status.Finished},
 		{hooks.ClosingQuestion, status.Waiting},
+		{hooks.RestoredQuestion, status.Waiting},
 		{status.Waiting, status.Idle},
 	} {
 		writeHookStatus(t, m, sess.ID, tc.report)

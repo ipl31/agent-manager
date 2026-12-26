@@ -71,7 +71,7 @@ func TestReadWhitelist(t *testing.T) {
 		}
 	}
 
-	for _, valid := range []string{Submitted, ClosingQuestion, status.Working, status.Waiting, status.Finished, status.Idle, status.Errored} {
+	for _, valid := range []string{Submitted, ClosingQuestion, RestoredQuestion, status.Working, status.Waiting, status.Finished, status.Idle, status.Errored} {
 		writeStatus(valid)
 		got, ok := manager.Read("x")
 		if !ok || got.State != valid {
@@ -120,13 +120,14 @@ func TestReadReportsWhenTheHookWrote(t *testing.T) {
 // submit can still be turned away, and a session start runs no turn.
 func TestReportTurnStartedOnlyOnTurnEvents(t *testing.T) {
 	for state, want := range map[string]bool{
-		Submitted:       false,
-		ClosingQuestion: true,
-		status.Idle:     false,
-		status.Working:  true,
-		status.Waiting:  true,
-		status.Finished: true,
-		status.Errored:  true,
+		Submitted:        false,
+		ClosingQuestion:  true,
+		RestoredQuestion: false,
+		status.Idle:      false,
+		status.Working:   true,
+		status.Waiting:   true,
+		status.Finished:  true,
+		status.Errored:   true,
 	} {
 		if got := (Report{State: state}).TurnStarted(); got != want {
 			t.Fatalf("TurnStarted for %s = %v, want %v", state, got, want)

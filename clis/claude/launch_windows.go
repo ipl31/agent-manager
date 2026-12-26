@@ -27,22 +27,23 @@ const readAgent = "$a=([Console]::In.ReadToEnd()|ConvertFrom-Json).agent_id; "
 // readStatus sets $s to what the status file holds, empty without one.
 const readStatus = "$s=''; try{$s=[IO.File]::ReadAllText($env:" + hooks.EnvStatusFile + ")}catch{}; "
 
-// askCommand writes waiting, naming the background agent that asks.
+const pendingQuestion = "($s -eq '" + hooks.ClosingQuestion + "' -or $s -eq '" + hooks.RestoredQuestion + "')"
+
+// The pane shows background dialogs while a closing question remains pending.
 func askCommand() string {
-	return hookPrefix + pwsh.EncodedCommand(readAgent+"[IO.File]::WriteAllText($env:"+hooks.EnvStatusFile+", ('"+status.Waiting+" '+$a).Trim())")
+	return hookPrefix + pwsh.EncodedCommand(readAgent+readStatus+
+		"if(-not $a -or -not "+pendingQuestion+"){[IO.File]::WriteAllText($env:"+hooks.EnvStatusFile+", ('"+status.Waiting+" '+$a).Trim())}")
 }
 
-// noticeCommand writes waiting unless the file already holds one, whose
-// agent the notice does not name.
+// The notification arrives without the agent identity of the permission hook.
 func noticeCommand() string {
-	return hookPrefix + pwsh.EncodedCommand(readStatus+"if($s -notlike '"+status.Waiting+"*'){[IO.File]::WriteAllText($env:"+hooks.EnvStatusFile+", '"+status.Waiting+"')}")
+	return hookPrefix + pwsh.EncodedCommand(readStatus+
+		"if($s -notlike '"+status.Waiting+"*' -and -not "+pendingQuestion+"){[IO.File]::WriteAllText($env:"+hooks.EnvStatusFile+", '"+status.Waiting+"')}")
 }
 
-// toolCommand writes working, unless a background agent would overwrite a
-// waiting that it did not raise or a completed reply’s question.
 func toolCommand() string {
 	return hookPrefix + pwsh.EncodedCommand(readAgent+readStatus+
-		"if(-not $a -or ($s -notlike '"+status.Waiting+"*' -and $s -ne '"+hooks.ClosingQuestion+"') -or $s -eq \""+status.Waiting+" $a\"){[IO.File]::WriteAllText($env:"+hooks.EnvStatusFile+", '"+status.Working+"')}")
+		"if(-not $a -or ($s -notlike '"+status.Waiting+"*' -and -not "+pendingQuestion+") -or $s -eq \""+status.Waiting+" $a\"){[IO.File]::WriteAllText($env:"+hooks.EnvStatusFile+", '"+status.Working+"')}")
 }
 
 func sessionEndCommand() string {

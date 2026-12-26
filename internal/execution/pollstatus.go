@@ -218,7 +218,7 @@ func (p *Runner) applyHookStatus(sess store.Session, text, hookStatus string) st
 		if matched && (paneStatus == status.Waiting || paneStatus == status.Working) {
 			return paneStatus
 		}
-	case hooks.ClosingQuestion:
+	case hooks.ClosingQuestion, hooks.RestoredQuestion:
 		if matched && (paneStatus == status.Working || paneStatus == status.Errored) {
 			return paneStatus
 		}

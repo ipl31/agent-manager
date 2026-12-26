@@ -117,7 +117,7 @@ func handleStatusHook(action string, input io.Reader, path string) error {
 	case "start":
 		state = status.Idle
 		if valid && event.Source == "resume" && hooks.HasQuestion(path, event.Session) {
-			state = hooks.ClosingQuestion
+			state = hooks.RestoredQuestion
 		}
 	case "stop":
 		if valid {

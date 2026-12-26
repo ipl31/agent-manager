@@ -18,22 +18,23 @@ func statusCommand(state string) string {
 // whose own fields may share the name.
 const readAgent = `a=$(sed -n 's/"tool_input".*//; s/.*"agent_id" *: *"\([^"]*\)".*/\1/p'); `
 
-// askCommand writes waiting, naming the background agent that asks.
+const readStatus = `s=$(cat "$` + hooks.EnvStatusFile + `" 2>/dev/null); `
+const pendingQuestion = `[ "$s" = ` + hooks.ClosingQuestion + ` ] || [ "$s" = ` + hooks.RestoredQuestion + ` ]`
+
+// The pane shows background dialogs while a closing question remains pending.
 func askCommand() string {
-	return readAgent + `printf '` + status.Waiting + `%s' "${a:+ $a}" > "$` + hooks.EnvStatusFile + `"`
+	return readAgent + readStatus +
+		`if [ -z "$a" ] || ! { ` + pendingQuestion + `; }; then printf '` + status.Waiting + `%s' "${a:+ $a}" > "$` + hooks.EnvStatusFile + `"; fi`
 }
 
-// noticeCommand writes waiting unless the file already holds one, whose
-// agent the notice does not name.
+// The notification arrives without the agent identity of the permission hook.
 func noticeCommand() string {
-	return `case $(cat "$` + hooks.EnvStatusFile + `" 2>/dev/null) in ` + status.Waiting + `*) ;; *) ` + statusCommand(status.Waiting) + `;; esac`
+	return readStatus + `if ! { ` + pendingQuestion + `; }; then case "$s" in ` + status.Waiting + `*) ;; *) ` + statusCommand(status.Waiting) + `;; esac; fi`
 }
 
-// toolCommand writes working, unless a background agent would overwrite a
-// waiting that it did not raise or a completed reply’s question.
 func toolCommand() string {
-	return readAgent + `s=$(cat "$` + hooks.EnvStatusFile + `" 2>/dev/null); ` +
-		`if [ -z "$a" ] || { [ "${s%% *}" != ` + status.Waiting + ` ] && [ "$s" != ` + hooks.ClosingQuestion + ` ]; } || [ "$s" = "` + status.Waiting + ` $a" ]; then ` + statusCommand(status.Working) + `; fi`
+	return readAgent + readStatus +
+		`if [ -z "$a" ] || { [ "${s%% *}" != ` + status.Waiting + ` ] && ! { ` + pendingQuestion + `; }; } || [ "$s" = "` + status.Waiting + ` $a" ]; then ` + statusCommand(status.Working) + `; fi`
 }
 
 func sessionEndCommand() string {

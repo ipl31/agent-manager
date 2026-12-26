@@ -185,6 +185,8 @@ func TestASubmittedMessageSettlesOnATurnEventOrARestWithoutOne(t *testing.T) {
 		{"a tool call", status.Working, status.Working, true, "delivered"},
 		{"a prompt for permission", status.Waiting, status.Waiting, true, "delivered"},
 		{"the end of the turn", status.Finished, status.Finished, true, "delivered"},
+		{"a new closing question", hooks.ClosingQuestion, status.Waiting, true, "delivered"},
+		{"a resumed closing question", hooks.RestoredQuestion, status.Waiting, true, "unsubmitted"},
 		{"a failed request", status.Errored, status.Errored, true, "delivered"},
 		{"a check still running", hooks.Submitted, status.Working, true, "submitted"},
 		{"a rest with no turn", hooks.Submitted, status.Finished, true, "unsubmitted"},
@@ -212,6 +214,15 @@ func TestASubmittedMessageSettlesOnATurnEventOrARestWithoutOne(t *testing.T) {
 			}
 			if state := messageStatus(t, m, sender, id); state.State != tc.want {
 				t.Fatalf("the message reads %q, want %s", sessioncmd.FormatMessageState(state), tc.want)
+			}
+			row, err := m.store.Get(sess.ID)
+			testenv.Must(t, err)
+			wantPrompt := ""
+			if tc.want == "delivered" {
+				wantPrompt = "rebase on main"
+			}
+			if row.LastPrompt != wantPrompt {
+				t.Fatalf("last prompt = %q, want %q", row.LastPrompt, wantPrompt)
 			}
 			if behind, err := m.store.Message(next, sender); err != nil || !behind.ClaimedAt.IsZero() {
 				t.Fatalf("the message behind it was typed in the same pass: %+v, %v", behind, err)

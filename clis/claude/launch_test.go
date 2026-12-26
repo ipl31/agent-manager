@@ -323,6 +323,19 @@ func TestBackgroundAgentToolUsePreservesWaiting(t *testing.T) {
 	expect("a background agent's tool starting", hooks.ClosingQuestion)
 	fire("PostToolUse", "a1")
 	expect("a background agent's tool ending", hooks.ClosingQuestion)
+	for _, state := range []string{hooks.ClosingQuestion, hooks.RestoredQuestion} {
+		if state == hooks.RestoredQuestion {
+			path := manager.StatusFile("agent123")
+			testenv.Must(t, handleStatusHook("start", strings.NewReader(`{"session_id":"s","source":"resume"}`), path))
+		}
+		fire("PermissionRequest", "a1")
+		expect("a background permission dialog opening", state)
+		fire("Notification", "")
+		expect("a permission notification", state)
+		fire("PostToolUse", "a1")
+		expect("a background permission dialog closing", state)
+	}
+
 }
 
 func TestStopReportsQuestionsFromTheLastNonblankLine(t *testing.T) {
@@ -365,12 +378,12 @@ func TestClosingQuestionLifecycle(t *testing.T) {
 	fire("stop", questionA, hooks.ClosingQuestion)
 	testenv.Must(t, manager.Remove("reply"))
 	fire("start", resumeB, status.Idle)
-	fire("start", resumeA, hooks.ClosingQuestion)
+	fire("start", resumeA, hooks.RestoredQuestion)
 	fire("stop", questionB, hooks.ClosingQuestion)
-	fire("start", resumeA, hooks.ClosingQuestion)
+	fire("start", resumeA, hooks.RestoredQuestion)
 	fire("submit", `{"session_id":"a"}`, hooks.Submitted)
 	fire("start", resumeA, status.Idle)
-	fire("start", resumeB, hooks.ClosingQuestion)
+	fire("start", resumeB, hooks.RestoredQuestion)
 	testenv.Must(t, handleStatusHook("clear", strings.NewReader(`{"session_id":"b","reason":"clear"}`), path))
 	fire("start", `{"session_id":"new","source":"clear"}`, status.Idle)
 	fire("start", resumeB, status.Idle)
