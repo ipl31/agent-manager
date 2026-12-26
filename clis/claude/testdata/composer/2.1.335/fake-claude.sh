@@ -18,7 +18,9 @@ done
 hook() {
 	command=$(awk -v event="\"$1\":" '$1 == event { found = 1 } found && /"command":/ { sub(/^[^:]*: "/, ""); sub(/"$/, ""); print; exit }' "$settings" |
 		sed -e 's/\\u003e/>/g' -e 's/\\"/"/g')
-	sh -c "$command" </dev/null
+	# The test binary runs the Go hook under -race. Keep the fixture's
+	# submit timing independent of the race runtime's exit delay.
+	GORACE="${GORACE:+$GORACE }atexit_sleep_ms=0" sh -c "$command" </dev/null
 }
 row=$(grep -n '❯' "$frames/empty.txt" | tail -n 1 | cut -d: -f1)
 # A frame reaches the pane in one write, painted over the last, as a TUI

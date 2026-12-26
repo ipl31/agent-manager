@@ -4,7 +4,9 @@ package claude
 
 import (
 	"github.com/YoanWai/agent-manager/internal/hooks"
+	"github.com/YoanWai/agent-manager/internal/sessionreport"
 	"github.com/YoanWai/agent-manager/internal/status"
+	"github.com/YoanWai/agent-manager/internal/tmux"
 )
 
 func statusCommand(state string) string {
@@ -36,4 +38,8 @@ func toolCommand() string {
 
 func sessionEndCommand() string {
 	return `rm -f "$` + hooks.EnvStatusFile + `"`
+}
+
+func lifecycleCommand(target sessionreport.Target, action string) string {
+	return tmux.ShellInvoke(target.Exe) + " status-hook " + target.CLI + " " + action
 }

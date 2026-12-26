@@ -1,6 +1,7 @@
 package config
 
 import (
+	"io"
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/agentsession"
@@ -34,6 +35,9 @@ type Adapter struct {
 	// the session's status file, which outranks what the rules read. Hooks that
 	// name the conversation report it as well, and such a CLI has no Report.
 	StatusHooks func(target sessionreport.Target, command string) (string, error)
+
+	// HandleStatusHook receives native lifecycle hook JSON and the status file path.
+	HandleStatusHook func(action string, input io.Reader, statusFile string) error
 
 	// Conversations finds the conversation a launch started, for a CLI that
 	// mints its own id.

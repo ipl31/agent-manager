@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/YoanWai/agent-manager/internal/hooks"
 	"github.com/YoanWai/agent-manager/internal/sessionreport"
@@ -34,27 +36,27 @@ type settingsFile struct {
 // block, so the matcher names the two that do.
 const blockingNotifications = "permission_prompt|elicitation_dialog"
 
-func settingsContent(sessionID, launch, statusFile, trackCommand string) ([]byte, error) {
+func settingsContent(target sessionreport.Target, trackCommand string) ([]byte, error) {
 	hook := func(matcher, command string) []hookMatcher {
 		return []hookMatcher{{Matcher: matcher, Hooks: []hookCommand{{Type: "command", Command: command}}}}
 	}
 	report := func(matcher, state string) []hookMatcher { return hook(matcher, statusCommand(state)) }
 	content := settingsFile{
 		// /background and the agent view rerun the conversation in Claude Code's daemon, under another session's environment.
-		Env: map[string]string{hooks.EnvSessionID: sessionID, hooks.EnvLaunch: launch, hooks.EnvStatusFile: statusFile},
+		Env: map[string]string{hooks.EnvSessionID: target.SessionID, hooks.EnvLaunch: target.Launch, hooks.EnvStatusFile: target.StatusFile},
 		Hooks: map[string][]hookMatcher{
-			"UserPromptSubmit": report("", hooks.Submitted),
+			"UserPromptSubmit": hook("", lifecycleCommand(target, "submit")),
 			// a background agent's tool use runs behind a dialog it did not open
 			"PreToolUse":  hook("*", toolCommand()),
 			"PostToolUse": hook("*", toolCommand()),
 			// fires as a question, permission or plan prompt opens; Notification only seconds later, and without the agent
 			"PermissionRequest": hook("*", askCommand()),
 			"Notification":      hook(blockingNotifications, noticeCommand()),
-			"Stop":              report("", status.Finished),
+			"Stop":              hook("", lifecycleCommand(target, "stop")),
 			// every error type ends the turn without Stop: a usage limit, a signed-out or unpaid account, a failed request
 			"StopFailure": report("", status.Errored),
 			// compact fires SessionStart in the middle of an active turn
-			"SessionStart": report("startup|resume|clear", status.Idle),
+			"SessionStart": hook("startup|resume|clear", lifecycleCommand(target, "start")),
 			"SessionEnd":   {{Hooks: []hookCommand{{Type: "command", Command: sessionEndCommand()}}}},
 		},
 	}
@@ -73,7 +75,7 @@ func writeSettings(target sessionreport.Target, trackCommand string) error {
 	if err := os.MkdirAll(target.HooksDir, 0o755); err != nil {
 		return err
 	}
-	wanted, err := settingsContent(target.SessionID, target.Launch, target.StatusFile, trackCommand)
+	wanted, err := settingsContent(target, trackCommand)
 	if err != nil {
 		return err
 	}
@@ -98,4 +100,39 @@ func addHooks(target sessionreport.Target, command string) (string, error) {
 		return "", err
 	}
 	return command + " --settings " + tmux.ShellQuote(target.SettingsFile), nil
+}
+
+func handleStatusHook(action string, input io.Reader, path string) error {
+	var event struct {
+		Session string `json:"session_id"`
+		Source  string `json:"source"`
+		Reply   string `json:"last_assistant_message"`
+	}
+	state := status.Finished
+	conversation := ""
+	switch action {
+	case "submit":
+		state = hooks.Submitted
+	case "start", "stop":
+		data, err := io.ReadAll(input)
+		valid := err == nil && json.Unmarshal(data, &event) == nil
+		if action == "start" {
+			state = status.Idle
+			if valid && event.Source == "resume" && hooks.HasQuestion(path, event.Session) {
+				return hooks.WriteWhole(path, hooks.ClosingQuestion)
+			}
+		} else if valid {
+			reply := strings.TrimSpace(event.Reply)
+			if strings.Contains(reply[strings.LastIndexByte(reply, '\n')+1:], "?") {
+				state = hooks.ClosingQuestion
+				conversation = event.Session
+			}
+		}
+	default:
+		return errors.New("unknown status hook action")
+	}
+	if err := hooks.SaveQuestion(path, conversation); err != nil {
+		return err
+	}
+	return hooks.WriteWhole(path, state)
 }

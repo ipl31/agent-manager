@@ -229,6 +229,14 @@ func (p *Runner) applyHookStatus(sess store.Session, text, hookStatus string) st
 		if matched && (paneStatus == status.Waiting || paneStatus == status.Working) {
 			return paneStatus
 		}
+	case hooks.ClosingQuestion:
+		if matched && (paneStatus == status.Working || paneStatus == status.Errored) {
+			return paneStatus
+		}
+		if sess.Status == status.Starting && launchPromptOutstanding(sess) && p.atRest(sess.Tool, text, paneStatus, matched) {
+			return status.Idle
+		}
+		return status.Waiting
 	case status.Waiting:
 		if p.atRest(sess.Tool, text, paneStatus, matched) {
 			return status.Idle

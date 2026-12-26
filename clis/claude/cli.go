@@ -13,11 +13,12 @@ var definition string
 
 func CLI() (config.CLI, error) {
 	return config.ReadCLI(definition, config.Adapter{
-		Screen:      screen,
-		Saved:       saved,
-		Transcript:  &agentsession.Transcript{Path: ownTranscriptPath, Tail: transcriptTail},
-		Models:      readModels,
-		MCP:         addMCP,
-		StatusHooks: addHooks,
+		Screen:           screen,
+		Saved:            saved,
+		Transcript:       &agentsession.Transcript{Path: ownTranscriptPath, Tail: transcriptTail},
+		Models:           readModels,
+		MCP:              addMCP,
+		StatusHooks:      addHooks,
+		HandleStatusHook: handleStatusHook,
 	})
 }

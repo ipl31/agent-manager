@@ -53,7 +53,7 @@ func stateWrite(state string) string {
 func launchOf(manager *hooks.Manager, id, launch string) sessionreport.Target {
 	return sessionreport.Target{
 		HooksDir: manager.Dir(), SettingsFile: manager.SettingsFile(id), StatusFile: manager.StatusFile(id),
-		SessionID: id, Launch: launch,
+		SessionID: id, Launch: launch, CLI: "claude", Exe: "/bin/am",
 	}
 }
 
@@ -100,7 +100,11 @@ func TestWriteSettingsWritesValidHookJSON(t *testing.T) {
 				if hook.Type != "command" {
 					t.Fatalf("event %s hook type = %q, want command", event, hook.Type)
 				}
-				if !strings.Contains(hookScript(t, hook.Command), target) {
+				if action, ok := map[string]string{"SessionStart": "start", "Stop": "stop", "UserPromptSubmit": "submit"}[event]; ok {
+					if !strings.Contains(hookScript(t, hook.Command), " status-hook claude "+action) {
+						t.Fatalf("event %s does not dispatch its action: %q", event, hook.Command)
+					}
+				} else if !strings.Contains(hookScript(t, hook.Command), target) {
 					t.Fatalf("event %s command does not write the status file: %q", event, hook.Command)
 				}
 			}
@@ -135,11 +139,6 @@ func TestWriteSettingsWritesValidHookJSON(t *testing.T) {
 	if command := hookScript(t, stopFailure.Hooks[0].Command); !strings.Contains(command, stateWrite(status.Errored)) {
 		t.Fatalf("StopFailure command = %q, want a plain %s write", command, status.Errored)
 	}
-	// A prompt a hook of the user's blocks fires nothing after this one, so
-	// it must not claim the turn is running.
-	if command := hookScript(t, parsed.Hooks["UserPromptSubmit"][0].Hooks[0].Command); !strings.Contains(command, stateWrite(hooks.Submitted)) {
-		t.Fatalf("UserPromptSubmit command = %q, want a plain %s write", command, hooks.Submitted)
-	}
 }
 
 // /background reruns a conversation under Claude Code's daemon, whose environment is another session's.
@@ -167,7 +166,7 @@ func TestWriteSettingsReportsEveryConversationStart(t *testing.T) {
 	if len(starts) != 2 {
 		t.Fatalf("SessionStart entries = %+v, want the status write and the report", starts)
 	}
-	if starts[0].Matcher != "startup|resume|clear" || starts[0].Hooks[0].Command != statusCommand(status.Idle) {
+	if starts[0].Matcher != "startup|resume|clear" || !strings.Contains(hookScript(t, starts[0].Hooks[0].Command), " status-hook claude start") {
 		t.Fatalf("status entry = %+v", starts[0])
 	}
 	report := starts[1]
@@ -313,4 +312,52 @@ func TestBackgroundAgentToolUseLeavesAnotherDialogWaiting(t *testing.T) {
 	expect("a notice with no hook before it", status.Waiting)
 	fire("PostToolUse", "")
 	expect("the main agent's tool use after that notice", status.Working)
+}
+
+func TestStopReportsQuestionsFromTheLastNonblankLine(t *testing.T) {
+	manager := hooks.NewManager(t.TempDir())
+	path := manager.StatusFile("reply")
+	testenv.Must(t, os.MkdirAll(manager.Dir(), 0o755))
+	for _, tc := range []struct{ name, payload, want string }{
+		{"question", `{"session_id":"s","last_assistant_message":"Ready.\r\nGo on? I can.\n \t\n"}`, hooks.ClosingQuestion},
+		{"earlier question", `{"session_id":"s","last_assistant_message":"Go on?\nReady."}`, status.Finished},
+		{"blank", `{"last_assistant_message":" \n "}`, status.Finished},
+		{"missing", `{}`, status.Finished},
+		{"empty input", "", status.Finished},
+		{"trailing garbage", `{"last_assistant_message":"Go on?"}!`, status.Finished},
+		{"wrong type", `{"last_assistant_message":["Go on?"]}`, status.Finished},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testenv.Must(t, handleStatusHook("stop", strings.NewReader(tc.payload), path))
+			if got, ok := manager.Read("reply"); !ok || got.State != tc.want {
+				t.Fatalf("report = %v, %v, want %s", got, ok, tc.want)
+			}
+		})
+	}
+}
+
+func TestClosingQuestionLifecycle(t *testing.T) {
+	manager := hooks.NewManager(t.TempDir())
+	path := manager.StatusFile("reply")
+	testenv.Must(t, os.MkdirAll(manager.Dir(), 0o755))
+	fire := func(action, payload, want string) {
+		t.Helper()
+		testenv.Must(t, handleStatusHook(action, strings.NewReader(payload), path))
+		if got, ok := manager.Read("reply"); !ok || got.State != want {
+			t.Fatalf("%s %s: report = %v, %v, want %s", action, payload, got, ok, want)
+		}
+	}
+	const question = `{"session_id":"s","last_assistant_message":"Shall I go on?"}`
+	const resume = `{"session_id":"s","source":"resume"}`
+	fire("stop", question, hooks.ClosingQuestion)
+	testenv.Must(t, manager.Remove("reply"))
+	fire("start", resume, hooks.ClosingQuestion)
+	fire("submit", "", hooks.Submitted)
+	fire("start", resume, status.Idle)
+	fire("stop", question, hooks.ClosingQuestion)
+	fire("start", `{"session_id":"s","source":"clear"}`, status.Idle)
+	fire("start", resume, status.Idle)
+	fire("stop", question, hooks.ClosingQuestion)
+	fire("start", `{"session_id":"other","source":"resume"}`, status.Idle)
+	fire("start", resume, status.Idle)
 }

@@ -5,7 +5,9 @@ package claude
 import (
 	"github.com/YoanWai/agent-manager/internal/hooks"
 	"github.com/YoanWai/agent-manager/internal/pwsh"
+	"github.com/YoanWai/agent-manager/internal/sessionreport"
 	"github.com/YoanWai/agent-manager/internal/status"
+	"github.com/YoanWai/agent-manager/internal/tmux"
 )
 
 // hookPrefix runs an encoded script. Claude Code runs a hook under Git
@@ -45,4 +47,8 @@ func toolCommand() string {
 
 func sessionEndCommand() string {
 	return hookPrefix + pwsh.EncodedCommand("Remove-Item -LiteralPath $env:"+hooks.EnvStatusFile+" -ErrorAction SilentlyContinue")
+}
+
+func lifecycleCommand(target sessionreport.Target, action string) string {
+	return hookPrefix + pwsh.EncodedCommand("$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new($false); [Console]::In.ReadToEnd() | "+tmux.ShellInvoke(target.Exe)+" status-hook "+target.CLI+" "+action)
 }

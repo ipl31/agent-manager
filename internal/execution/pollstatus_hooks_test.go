@@ -449,3 +449,23 @@ func TestCompactionWithADraftStaysWorking(t *testing.T) {
 		t.Errorf("compacted = %q, want finished", got)
 	}
 }
+
+func TestHookClosingQuestionSurvivesAPluginBand(t *testing.T) {
+	m := buildModel(t)
+	defaultEngine(t, m)
+	reportThroughHooks(t, m, "claude")
+	sess := store.Session{ID: "hooked-question", Tool: "claude", Status: status.Working}
+	pane := "❯ Plan it.\n⏺ The plan is ready. Shall I go on?\n\n✻ Baked for 9s · done 22:19\n" +
+		"● full  $0.09  last $0.01  4s                                Review  Audit  Board  Details [-]\n" +
+		"────\n❯ \n────"
+	for _, tc := range []struct{ report, want string }{
+		{status.Finished, status.Finished},
+		{hooks.ClosingQuestion, status.Waiting},
+		{status.Waiting, status.Idle},
+	} {
+		writeHookStatus(t, m, sess.ID, tc.report)
+		if got := deriveStatus(t, m, sess, pane, true); got != tc.want {
+			t.Errorf("%s over plugin band = %q, want %q", tc.report, got, tc.want)
+		}
+	}
+}

@@ -40,6 +40,9 @@ const EnvAgentPID = "AGENT_MANAGER_AGENT_PID"
 // so only a later event shows a turn running on it.
 const Submitted = "submitted"
 
+// ClosingQuestion is a completed reply awaiting an answer at the composer.
+const ClosingQuestion = "closing-question"
+
 type Manager struct {
 	dir string
 }
@@ -59,7 +62,7 @@ func (m *Manager) SettingsFile(id string) string {
 }
 
 func (m *Manager) RemoveSettings(id string) error {
-	return removeIfExists(m.SettingsFile(id))
+	return errors.Join(removeIfExists(m.SettingsFile(id)), SaveQuestion(m.StatusFile(id), ""))
 }
 
 func (m *Manager) StatusFile(id string) string {
@@ -130,7 +133,7 @@ type Report struct {
 // TurnStarted reports a state only an event inside a turn writes.
 func (r Report) TurnStarted() bool {
 	switch r.State {
-	case status.Working, status.Waiting, status.Finished, status.Errored:
+	case status.Working, status.Waiting, status.Finished, status.Errored, ClosingQuestion:
 		return true
 	}
 	return false
@@ -153,10 +156,27 @@ func (m *Manager) Read(id string) (Report, bool) {
 	// a background agent's waiting carries its id after the state
 	state, _, _ := strings.Cut(strings.TrimSpace(string(raw)), " ")
 	switch state {
-	case Submitted, status.Working, status.Waiting, status.Finished, status.Idle, status.Errored:
+	case Submitted, ClosingQuestion, status.Working, status.Waiting, status.Finished, status.Idle, status.Errored:
 		return Report{State: state, At: info.ModTime()}, true
 	}
 	return Report{}, false
+}
+
+// SaveQuestion keeps the conversation that ended in a question across agent exits.
+func SaveQuestion(statusFile, conversation string) error {
+	path := statusFile + ".question"
+	if conversation == "" {
+		return removeIfExists(path)
+	}
+	return WriteWhole(path, conversation)
+}
+
+func HasQuestion(statusFile, conversation string) bool {
+	if conversation == "" {
+		return false
+	}
+	saved, err := os.ReadFile(statusFile + ".question")
+	return err == nil && string(saved) == conversation
 }
 
 func (m *Manager) Remove(id string) error {

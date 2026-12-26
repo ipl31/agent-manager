@@ -71,7 +71,7 @@ func TestReadWhitelist(t *testing.T) {
 		}
 	}
 
-	for _, valid := range []string{Submitted, status.Working, status.Waiting, status.Finished, status.Idle, status.Errored} {
+	for _, valid := range []string{Submitted, ClosingQuestion, status.Working, status.Waiting, status.Finished, status.Idle, status.Errored} {
 		writeStatus(valid)
 		got, ok := manager.Read("x")
 		if !ok || got.State != valid {
@@ -121,6 +121,7 @@ func TestReadReportsWhenTheHookWrote(t *testing.T) {
 func TestReportTurnStartedOnlyOnTurnEvents(t *testing.T) {
 	for state, want := range map[string]bool{
 		Submitted:       false,
+		ClosingQuestion: true,
 		status.Idle:     false,
 		status.Working:  true,
 		status.Waiting:  true,
@@ -555,5 +556,22 @@ func TestClaimedRequestReportsWhatWasClaimed(t *testing.T) {
 				t.Fatalf("ReleaseName: %v", err)
 			}
 		})
+	}
+}
+
+func TestDeletingSettingsDiscardsClosingQuestion(t *testing.T) {
+	manager := NewManager(t.TempDir())
+	path := manager.StatusFile("reply")
+	if err := os.MkdirAll(manager.Dir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveQuestion(path, "conversation"); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.RemoveSettings("reply"); err != nil {
+		t.Fatal(err)
+	}
+	if HasQuestion(path, "conversation") {
+		t.Fatal("deleting settings left a closing question")
 	}
 }

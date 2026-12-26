@@ -158,6 +158,21 @@ func subcommands() map[string]func(args []string) error {
 			}
 			return runServe(os.Stdout, os.Stderr, args, dir, app.StartDetached)
 		},
+		"status-hook": func(args []string) error {
+			path := os.Getenv(hooks.EnvStatusFile)
+			if len(args) != 2 || path == "" {
+				return errors.New("status-hook requires a tool, an action and a status file")
+			}
+			cfg, err := clis.Default()
+			if err != nil {
+				return err
+			}
+			handle := cfg.CLIs[args[0]].HandleStatusHook
+			if handle == nil {
+				return fmt.Errorf("no status hook for %q", args[0])
+			}
+			return handle(args[1], os.Stdin, path)
+		},
 		"track-conversation": withConfigDir(func(args []string, _ func() string, configDir string) error {
 			return sessioncmd.TrackConversation(configDir, args, os.Stdin)
 		}),

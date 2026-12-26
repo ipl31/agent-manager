@@ -41,6 +41,18 @@ func tmuxCmd(args ...string) *exec.Cmd {
 }
 
 func TestMain(m *testing.M) {
+	// The Claude stand-in runs generated hooks using this executable.
+	if len(os.Args) == 4 && os.Args[1] == "status-hook" {
+		cfg, err := clis.Default()
+		if err == nil {
+			err = cfg.CLIs["claude"].HandleStatusHook(os.Args[3], os.Stdin, os.Getenv(hooks.EnvStatusFile))
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	// A copy of this binary a pane launched as a test tool's stand-in runs
 	// that fixture, not the suite.
 	if code, ok := testfixture.Run(os.Args); ok {
