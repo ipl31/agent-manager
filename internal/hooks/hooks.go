@@ -7,6 +7,7 @@ package hooks
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -62,7 +63,7 @@ func (m *Manager) SettingsFile(id string) string {
 }
 
 func (m *Manager) RemoveSettings(id string) error {
-	return errors.Join(removeIfExists(m.SettingsFile(id)), SaveQuestion(m.StatusFile(id), ""))
+	return errors.Join(removeIfExists(m.SettingsFile(id)), os.RemoveAll(questionDir(m.StatusFile(id))))
 }
 
 func (m *Manager) StatusFile(id string) string {
@@ -162,21 +163,34 @@ func (m *Manager) Read(id string) (Report, bool) {
 	return Report{}, false
 }
 
-// SaveQuestion keeps the conversation that ended in a question across agent exits.
-func SaveQuestion(statusFile, conversation string) error {
-	path := statusFile + ".question"
+func questionDir(statusFile string) string { return statusFile + ".questions" }
+
+func questionFile(statusFile, conversation string) string {
+	key := sha256.Sum256([]byte(conversation))
+	return filepath.Join(questionDir(statusFile), hex.EncodeToString(key[:]))
+}
+
+// SetQuestion records whether a particular conversation ended on a question.
+func SetQuestion(statusFile, conversation string, waiting bool) error {
 	if conversation == "" {
+		return nil
+	}
+	path := questionFile(statusFile, conversation)
+	if !waiting {
 		return removeIfExists(path)
 	}
-	return WriteWhole(path, conversation)
+	if err := os.MkdirAll(questionDir(statusFile), 0o755); err != nil {
+		return err
+	}
+	return WriteWhole(path, ClosingQuestion)
 }
 
 func HasQuestion(statusFile, conversation string) bool {
 	if conversation == "" {
 		return false
 	}
-	saved, err := os.ReadFile(statusFile + ".question")
-	return err == nil && string(saved) == conversation
+	saved, err := readMailbox(questionFile(statusFile, conversation))
+	return err == nil && string(saved) == ClosingQuestion
 }
 
 func (m *Manager) Remove(id string) error {

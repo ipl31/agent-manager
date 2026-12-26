@@ -57,7 +57,7 @@ func settingsContent(target sessionreport.Target, trackCommand string) ([]byte, 
 			"StopFailure": report("", status.Errored),
 			// compact fires SessionStart in the middle of an active turn
 			"SessionStart": hook("startup|resume|clear", lifecycleCommand(target, "start")),
-			"SessionEnd":   {{Hooks: []hookCommand{{Type: "command", Command: sessionEndCommand()}}}},
+			"SessionEnd":   append(hook("", sessionEndCommand()), hook("clear", lifecycleCommand(target, "clear"))...),
 		},
 	}
 	if trackCommand != "" {
@@ -108,31 +108,37 @@ func handleStatusHook(action string, input io.Reader, path string) error {
 		Source  string `json:"source"`
 		Reply   string `json:"last_assistant_message"`
 	}
+	data, err := io.ReadAll(input)
+	valid := err == nil && json.Unmarshal(data, &event) == nil
 	state := status.Finished
-	conversation := ""
 	switch action {
 	case "submit":
 		state = hooks.Submitted
-	case "start", "stop":
-		data, err := io.ReadAll(input)
-		valid := err == nil && json.Unmarshal(data, &event) == nil
-		if action == "start" {
-			state = status.Idle
-			if valid && event.Source == "resume" && hooks.HasQuestion(path, event.Session) {
-				return hooks.WriteWhole(path, hooks.ClosingQuestion)
-			}
-		} else if valid {
+	case "start":
+		state = status.Idle
+		if valid && event.Source == "resume" && hooks.HasQuestion(path, event.Session) {
+			state = hooks.ClosingQuestion
+		}
+	case "stop":
+		if valid {
 			reply := strings.TrimSpace(event.Reply)
 			if strings.Contains(reply[strings.LastIndexByte(reply, '\n')+1:], "?") {
 				state = hooks.ClosingQuestion
-				conversation = event.Session
 			}
 		}
+	case "clear":
+		// SessionEnd carries the outgoing ID. SessionStart can name a new one.
+		if valid {
+			return hooks.SetQuestion(path, event.Session, false)
+		}
+		return nil
 	default:
 		return errors.New("unknown status hook action")
 	}
-	if err := hooks.SaveQuestion(path, conversation); err != nil {
-		return err
+	if valid && (action == "submit" || action == "stop") {
+		if err := hooks.SetQuestion(path, event.Session, state == hooks.ClosingQuestion); err != nil {
+			return err
+		}
 	}
 	return hooks.WriteWhole(path, state)
 }

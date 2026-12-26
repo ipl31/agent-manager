@@ -565,7 +565,7 @@ func TestDeletingSettingsDiscardsClosingQuestion(t *testing.T) {
 	if err := os.MkdirAll(manager.Dir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveQuestion(path, "conversation"); err != nil {
+	if err := SetQuestion(path, "conversation", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := manager.RemoveSettings("reply"); err != nil {

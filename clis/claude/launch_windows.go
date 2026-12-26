@@ -39,10 +39,10 @@ func noticeCommand() string {
 }
 
 // toolCommand writes working, unless a background agent would overwrite a
-// waiting that it did not raise.
+// waiting that it did not raise or a completed reply’s question.
 func toolCommand() string {
 	return hookPrefix + pwsh.EncodedCommand(readAgent+readStatus+
-		"if(-not $a -or $s -notlike '"+status.Waiting+"*' -or $s -eq \""+status.Waiting+" $a\"){[IO.File]::WriteAllText($env:"+hooks.EnvStatusFile+", '"+status.Working+"')}")
+		"if(-not $a -or ($s -notlike '"+status.Waiting+"*' -and $s -ne '"+hooks.ClosingQuestion+"') -or $s -eq \""+status.Waiting+" $a\"){[IO.File]::WriteAllText($env:"+hooks.EnvStatusFile+", '"+status.Working+"')}")
 }
 
 func sessionEndCommand() string {

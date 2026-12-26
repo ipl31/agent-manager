@@ -97,10 +97,14 @@ func TestWriteSettingsWritesValidHookJSON(t *testing.T) {
 		}
 		for _, matcher := range matchers {
 			for _, hook := range matcher.Hooks {
+				action := map[string]string{"SessionStart": "start", "Stop": "stop", "UserPromptSubmit": "submit"}[event]
+				if event == "SessionEnd" && matcher.Matcher == "clear" {
+					action = "clear"
+				}
 				if hook.Type != "command" {
 					t.Fatalf("event %s hook type = %q, want command", event, hook.Type)
 				}
-				if action, ok := map[string]string{"SessionStart": "start", "Stop": "stop", "UserPromptSubmit": "submit"}[event]; ok {
+				if action != "" {
 					if !strings.Contains(hookScript(t, hook.Command), " status-hook claude "+action) {
 						t.Fatalf("event %s does not dispatch its action: %q", event, hook.Command)
 					}
@@ -264,7 +268,7 @@ func TestStopFailureWritesErroredForEveryErrorType(t *testing.T) {
 // A background agent keeps using tools while a dialog waits on the user, and
 // the Notification that follows its own prompt does not name it. Its tool
 // hooks leave a waiting alone unless that agent's own prompt raised it.
-func TestBackgroundAgentToolUseLeavesAnotherDialogWaiting(t *testing.T) {
+func TestBackgroundAgentToolUsePreservesWaiting(t *testing.T) {
 	manager := hooks.NewManager(t.TempDir())
 	var parsed settingsFile
 	decodeWrittenSettings(t, launchOf(manager, "agent123", "0"), "", &parsed)
@@ -312,6 +316,13 @@ func TestBackgroundAgentToolUseLeavesAnotherDialogWaiting(t *testing.T) {
 	expect("a notice with no hook before it", status.Waiting)
 	fire("PostToolUse", "")
 	expect("the main agent's tool use after that notice", status.Working)
+
+	testenv.Must(t, handleStatusHook("stop", strings.NewReader(`{"session_id":"s","last_assistant_message":"Shall I continue?"}`), manager.StatusFile("agent123")))
+	expect("the main agent's closing question", hooks.ClosingQuestion)
+	fire("PreToolUse", "a1")
+	expect("a background agent's tool starting", hooks.ClosingQuestion)
+	fire("PostToolUse", "a1")
+	expect("a background agent's tool ending", hooks.ClosingQuestion)
 }
 
 func TestStopReportsQuestionsFromTheLastNonblankLine(t *testing.T) {
@@ -347,17 +358,20 @@ func TestClosingQuestionLifecycle(t *testing.T) {
 			t.Fatalf("%s %s: report = %v, %v, want %s", action, payload, got, ok, want)
 		}
 	}
-	const question = `{"session_id":"s","last_assistant_message":"Shall I go on?"}`
-	const resume = `{"session_id":"s","source":"resume"}`
-	fire("stop", question, hooks.ClosingQuestion)
+	const questionA = `{"session_id":"a","last_assistant_message":"Shall I go on?"}`
+	const questionB = `{"session_id":"b","last_assistant_message":"Would you like details?"}`
+	const resumeA = `{"session_id":"a","source":"resume"}`
+	const resumeB = `{"session_id":"b","source":"resume"}`
+	fire("stop", questionA, hooks.ClosingQuestion)
 	testenv.Must(t, manager.Remove("reply"))
-	fire("start", resume, hooks.ClosingQuestion)
-	fire("submit", "", hooks.Submitted)
-	fire("start", resume, status.Idle)
-	fire("stop", question, hooks.ClosingQuestion)
-	fire("start", `{"session_id":"s","source":"clear"}`, status.Idle)
-	fire("start", resume, status.Idle)
-	fire("stop", question, hooks.ClosingQuestion)
-	fire("start", `{"session_id":"other","source":"resume"}`, status.Idle)
-	fire("start", resume, status.Idle)
+	fire("start", resumeB, status.Idle)
+	fire("start", resumeA, hooks.ClosingQuestion)
+	fire("stop", questionB, hooks.ClosingQuestion)
+	fire("start", resumeA, hooks.ClosingQuestion)
+	fire("submit", `{"session_id":"a"}`, hooks.Submitted)
+	fire("start", resumeA, status.Idle)
+	fire("start", resumeB, hooks.ClosingQuestion)
+	testenv.Must(t, handleStatusHook("clear", strings.NewReader(`{"session_id":"b","reason":"clear"}`), path))
+	fire("start", `{"session_id":"new","source":"clear"}`, status.Idle)
+	fire("start", resumeB, status.Idle)
 }

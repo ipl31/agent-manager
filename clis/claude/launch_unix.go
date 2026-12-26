@@ -30,10 +30,10 @@ func noticeCommand() string {
 }
 
 // toolCommand writes working, unless a background agent would overwrite a
-// waiting that it did not raise.
+// waiting that it did not raise or a completed reply’s question.
 func toolCommand() string {
 	return readAgent + `s=$(cat "$` + hooks.EnvStatusFile + `" 2>/dev/null); ` +
-		`if [ -z "$a" ] || [ "${s%% *}" != ` + status.Waiting + ` ] || [ "$s" = "` + status.Waiting + ` $a" ]; then ` + statusCommand(status.Working) + `; fi`
+		`if [ -z "$a" ] || { [ "${s%% *}" != ` + status.Waiting + ` ] && [ "$s" != ` + hooks.ClosingQuestion + ` ]; } || [ "$s" = "` + status.Waiting + ` $a" ]; then ` + statusCommand(status.Working) + `; fi`
 }
 
 func sessionEndCommand() string {

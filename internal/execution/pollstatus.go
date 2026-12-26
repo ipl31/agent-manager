@@ -172,31 +172,20 @@ func turnInFlight(current string) bool {
 	return current == status.Working || current == status.Finished || current == status.Waiting
 }
 
-// applyHookStatus trusts the hook-reported status over pane heuristics
-// for the states hooks can see. They cannot see a plain-text question,
-// an interrupt banner, an error line, or work that outlives the turn that
-// started it, so a matched pane verdict upgrades finished to waiting,
-// errored or working (Stop fires when the main agent stops responding,
-// which leaves background agents reported as finished while they run),
-// and working to waiting (a dialog opens before its Notification fires). A
-// working hook also reconciles to
-// the pane verdict when the pane shows the turn already ended: background
-// subagents write working via PreToolUse/PostToolUse but fire no Stop
-// when they finish, so the file would otherwise stay pinned at working
-// forever. The pane only reports finished/waiting/errored once the newest
-// turn is quiet, so this never fires while the agent is still streaming.
-// An errored hook yields only to waiting or working: a failed turn draws
-// a summary under its error, so a finished pane would erase the failure,
-// and the next prompt's UserPromptSubmit or Stop replaces it anyway.
-// Esc fires no hook at all, so a turn the user cut short leaves the file at
-// working, or at waiting when a dialog's Notification already fired. The
-// user who pressed it has nothing left to answer, so once the pane is at
-// rest that session reads idle: a waiting hook as soon as the input box is
-// back, a working one when the newest turn shows the interrupt.
-// An idle hook comes from SessionStart, which fires on a resume without
-// knowing what the conversation ended on, so a waiting pane wins over it. A
-// resting pane stays idle when the newest turn was interrupted, or while a
-// launch prompt that will answer the old question is still on its way.
+// applyHookStatus combines the hook report with the current pane. Stop can
+// report a closing question from the reply text, and SessionStart restores
+// it for the resumed conversation. A pane can still show active work or an
+// error while a question is pending. Without a saved question, the screen
+// rules can recognize one in the reply or detect a dialog before its hook.
+//
+// A working hook can outlast background work because subagents do not fire
+// Stop. Once the pane settles, its verdict takes over. A failed turn may
+// draw a summary, so an errored hook yields only to waiting or working.
+//
+// The pane also detects Esc interruptions: a pending dialog reads idle
+// when the composer returns, and a working hook reads idle when the newest
+// turn shows the interrupt. A launch prompt about to answer an old question
+// keeps a resting pane idle.
 func (p *Runner) applyHookStatus(sess store.Session, text, hookStatus string) string {
 	paneStatus, matched := p.engine.Match(sess.Tool, text)
 	switch hookStatus {
