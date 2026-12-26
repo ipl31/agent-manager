@@ -36,7 +36,7 @@ func (s *Sessions) choose(runtime *runtime, toolName string, tool config.CLI, en
 		return config.Choice{}, nil
 	}
 	words := runtime.words
-	if tool.Catalog == "" {
+	if tool.Models == nil {
 		return config.Choice{}, fmt.Errorf("%s does not report its models, so it starts on its own; leave out %s, %s and %s", toolName, words.SpawnModel, words.SpawnEffort, words.SpawnProfile)
 	}
 	if effort != "" && tool.EffortArgs == "" {

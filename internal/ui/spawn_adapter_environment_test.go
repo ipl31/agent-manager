@@ -40,7 +40,7 @@ func environments(t *testing.T, m *Model) *Model {
 	m.layout.width, m.layout.height = 160, 50
 	m.services.configDir = t.TempDir()
 	tool := m.services.cfg.CLIs["claude"]
-	tool.Catalog, tool.CatalogCommand = "opencode", "sh"
+	tool.Models, tool.CatalogCommand = shippedCLI(t, "opencode").Models, "sh"
 	tool.ModelArgs, tool.EffortArgs, tool.ProfileArgs = "--model {model}", "--effort {effort}", "--profile {profile}"
 	m.services.cfg.CLIs["claude"] = tool
 	m.settings.Cache.ApplyValues([]uisettings.Value{{Key: uisettings.DefaultToolSetting, Value: "claude"}})

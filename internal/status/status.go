@@ -61,12 +61,12 @@ type toolRules struct {
 	inputBox       *regexp.Regexp
 	dialogAsks     *regexp.Regexp
 	busyFooter     *regexp.Regexp
-	scrollbar      *regexp.Regexp
 	// composerPlaceholder is the literal text a tool paints inside its
 	// empty composer; a draft replaces it. Searched in a stripped row.
 	composerPlaceholder string
-	blinkingMarker      string
-	rules               []rule
+	// screen is the CLI's own reading of its captured pane, nil for a plain one.
+	screen func(pane string) string
+	rules  []rule
 }
 
 func NewEngine(cfg config.Config) (*Engine, error) {
@@ -89,7 +89,7 @@ func NewEngine(cfg config.Config) (*Engine, error) {
 		if def == "" {
 			def = Idle
 		}
-		tr := toolRules{defaultStatus: def, composerPlaceholder: tool.ComposerPlaceholder, blinkingMarker: tool.BlinkingMarker, rules: compiled}
+		tr := toolRules{defaultStatus: def, composerPlaceholder: tool.ComposerPlaceholder, screen: tool.Screen, rules: compiled}
 		optional := []struct {
 			pattern string
 			target  **regexp.Regexp
@@ -113,7 +113,6 @@ func NewEngine(cfg config.Config) (*Engine, error) {
 			{tool.InputBox, &tr.inputBox},
 			{tool.DialogQuestion, &tr.dialogAsks},
 			{tool.BusyFooter, &tr.busyFooter},
-			{tool.Scrollbar, &tr.scrollbar},
 		}
 		for _, opt := range optional {
 			if opt.pattern == "" {

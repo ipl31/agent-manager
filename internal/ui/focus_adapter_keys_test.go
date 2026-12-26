@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/YoanWai/agent-manager/clis"
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/testenv"
@@ -607,7 +608,7 @@ func TestFocusPageKeysScrollHistory(t *testing.T) {
 }
 
 func TestFocusPagingAndFooterFollowTheSamePolicy(t *testing.T) {
-	shipped, err := config.Default()
+	shipped, err := clis.Default()
 	if err != nil {
 		t.Fatalf("default config: %v", err)
 	}
@@ -1024,7 +1025,7 @@ func TestCaretAtInputStartMeasuresMarkerInCells(t *testing.T) {
 }
 
 func TestCaretOnGrokComposer(t *testing.T) {
-	cfg, err := config.Default()
+	cfg, err := clis.Default()
 	if err != nil {
 		t.Fatalf("built-in config: %v", err)
 	}
@@ -1119,7 +1120,7 @@ func TestCaretOnPisBareComposerRow(t *testing.T) {
 // still lets Left leave, and a draft typed mid-turn still keeps it. The
 // shipped defaults decide this, since that is the config that regressed.
 func TestCaretOnPisComposerRowWhileWorking(t *testing.T) {
-	cfg, err := config.Default()
+	cfg, err := clis.Default()
 	testenv.Must(t, err)
 	engine, err := status.NewEngine(cfg)
 	if err != nil {
@@ -1159,7 +1160,7 @@ func TestCaretOnPisComposerRowWhileWorking(t *testing.T) {
 // let Left leave from the middle of a multi-line opencode draft. Decided on
 // the shipped defaults, where that overlap lives.
 func TestCaretOnOpencodesMultiLineDraftWithShippedDefaults(t *testing.T) {
-	cfg, err := config.Default()
+	cfg, err := clis.Default()
 	testenv.Must(t, err)
 	engine, err := status.NewEngine(cfg)
 	if err != nil {

@@ -7,7 +7,6 @@ package catalog
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -40,28 +39,16 @@ func Match(models []Model, key string) []Model { return value.Match(models, key)
 // Default is the model the CLI starts on when none is given, if it says.
 func Default(models []Model) (Model, bool) { return value.Default(models) }
 
-// opencode reading its provider catalogs, the slowest, took about 20s.
+// The slowest CLI, reading its providers' own catalogs, took about 20s.
 const fetchTimeout = 45 * time.Second
 
-var readers = map[string]func(ctx context.Context, command, dir string, vars map[string]string) (Catalog, error){
-	"antigravity": readAntigravity,
-	"claude":      readClaude,
-	"codex":       readCodex,
-	"acp":         readACP,
-	"pi":          readPiRPC,
-	"omp":         readPiRPC,
-	"muse":        readMuse,
-	"opencode":    readOpencode,
-	"hermes":      readHermes,
-}
+// Reader asks a CLI what it offers. It starts command in dir, with an
+// environment profile's vars over the manager's own.
+type Reader = value.Reader
 
 // Fetch starts command in dir, with an environment profile's vars over the
-// process's own, and asks it over the interface named kind.
-func Fetch(ctx context.Context, kind, command, dir string, vars map[string]string) (Catalog, error) {
-	read, ok := readers[kind]
-	if !ok {
-		return Catalog{}, fmt.Errorf("no catalog reader named %q", kind)
-	}
+// process's own, and asks it with read.
+func Fetch(ctx context.Context, read Reader, command, dir string, vars map[string]string) (Catalog, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	cat, err := read(ctx, command, dir, vars)
@@ -71,14 +58,14 @@ func Fetch(ctx context.Context, kind, command, dir string, vars map[string]strin
 	return cat, hideValues(err, vars)
 }
 
-// printedRows runs command to its end and returns the lines row matches. The
+// PrintedRows runs command to its end and returns the lines row matches. The
 // other lines are what it said, which name the failure when it exits nonzero.
-func printedRows(ctx context.Context, command, dir string, vars map[string]string, row *regexp.Regexp) ([]string, error) {
-	proc, err := start(command, dir, true, vars)
+func PrintedRows(ctx context.Context, command, dir string, vars map[string]string, row *regexp.Regexp) ([]string, error) {
+	proc, err := Start(command, dir, true, vars)
 	if err != nil {
 		return nil, err
 	}
-	defer proc.stop()
+	defer proc.Stop()
 	var rows, said []string
 	for {
 		select {
@@ -107,7 +94,7 @@ const hiddenLength = 8
 
 // hideValues puts a profile variable's name where err holds its value, as a
 // CLI may print a token it was refused with. It also looks for the value
-// quoted, line by line, and with its lines joined the way printedRows joins
+// quoted, line by line, and with its lines joined the way PrintedRows joins
 // what was said.
 func hideValues(err error, vars map[string]string) error {
 	if err == nil {
@@ -143,9 +130,9 @@ func hideValues(err error, vars map[string]string) error {
 	return err
 }
 
-// process runs in a group of its own, so the servers and MCP children it
-// starts leave with it.
-type process struct {
+// Process is a CLI asked for its catalog. It runs in a group of its own, so
+// the servers and MCP children it starts leave with it.
+type Process struct {
 	cmd      *exec.Cmd
 	tree     tree
 	stdin    io.WriteCloser
@@ -159,34 +146,34 @@ type process struct {
 // running lets a caller exiting mid-answer stop CLIs its signals never reach.
 var running = struct {
 	sync.Mutex
-	procs map[*process]struct{}
-}{procs: map[*process]struct{}{}}
+	procs map[*Process]struct{}
+}{procs: map[*Process]struct{}{}}
 
 // StopAll ends every CLI still answering.
 func StopAll() {
 	running.Lock()
-	procs := make([]*process, 0, len(running.procs))
+	procs := make([]*Process, 0, len(running.procs))
 	for proc := range running.procs {
 		procs = append(procs, proc)
 	}
 	running.Unlock()
 	for _, proc := range procs {
-		proc.stop()
+		proc.Stop()
 	}
 }
 
-// start reads a server's stderr too, since it may announce its address there.
-func start(command, dir string, server bool, vars map[string]string, probe ...string) (*process, error) {
+// Start reads a server's stderr too, since it may announce its address there.
+func Start(command, dir string, server bool, vars map[string]string, probe ...string) (*Process, error) {
 	fields := strings.Fields(command)
 	if len(fields) == 0 {
 		return nil, errors.New("empty catalog command")
 	}
-	return startArgs(fields[0], fields[1:], dir, server, vars, probe...)
+	return StartArgs(fields[0], fields[1:], dir, server, vars, probe...)
 }
 
-// startArgs is start for a program path that may itself hold a space. probe
+// StartArgs is Start for a program path that may itself hold a space. probe
 // goes last, so a profile cannot replace what the reader itself sets.
-func startArgs(name string, args []string, dir string, server bool, vars map[string]string, probe ...string) (*process, error) {
+func StartArgs(name string, args []string, dir string, server bool, vars map[string]string, probe ...string) (*Process, error) {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	cmd.Env = os.Environ()
@@ -215,7 +202,7 @@ func startArgs(name string, args []string, dir string, server bool, vars map[str
 		_ = cmd.Wait()
 		return nil, err
 	}
-	proc := &process{cmd: cmd, tree: tree, stdin: stdin, lines: make(chan []byte, 64), quit: make(chan struct{}), exited: make(chan struct{})}
+	proc := &Process{cmd: cmd, tree: tree, stdin: stdin, lines: make(chan []byte, 64), quit: make(chan struct{}), exited: make(chan struct{})}
 	running.Lock()
 	running.procs[proc] = struct{}{}
 	running.Unlock()
@@ -223,7 +210,7 @@ func startArgs(name string, args []string, dir string, server bool, vars map[str
 	return proc, nil
 }
 
-func (p *process) readLines(out *bufio.Reader) {
+func (p *Process) readLines(out *bufio.Reader) {
 	for {
 		line, err := out.ReadBytes('\n')
 		if len(line) > 0 {
@@ -241,7 +228,7 @@ func (p *process) readLines(out *bufio.Reader) {
 	}
 }
 
-func (p *process) next(ctx context.Context) ([]byte, error) {
+func (p *Process) Next(ctx context.Context) ([]byte, error) {
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -256,12 +243,12 @@ func (p *process) next(ctx context.Context) ([]byte, error) {
 	}
 }
 
-func (p *process) send(line []byte) error {
+func (p *Process) Send(line []byte) error {
 	_, err := p.stdin.Write(append(line, '\n'))
 	return err
 }
 
-func (p *process) stop() {
+func (p *Process) Stop() {
 	p.stopOnce.Do(func() {
 		close(p.quit)
 		_ = p.stdin.Close()
@@ -279,14 +266,9 @@ func (p *process) stop() {
 }
 
 // awaitExit is bounded, since a child that left the tree can hold stdout open.
-func (p *process) awaitExit() {
+func (p *Process) awaitExit() {
 	select {
 	case <-p.exited:
 	case <-time.After(2 * time.Second):
 	}
-}
-
-// secret keeps other local processes off a server this package starts.
-func secret() string {
-	return rand.Text()
 }

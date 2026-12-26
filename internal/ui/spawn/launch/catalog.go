@@ -62,7 +62,7 @@ type CatalogMsg struct {
 // since an answer takes up to seconds. An environment's variables are read
 // first, since a shell can have edited them since the last look.
 func (s *State) EnsureCatalog(cfg config.Config, configDir string, st *store.Store, key CatalogKey, now time.Time) tea.Cmd {
-	if cfg.CLIs[key.Tool].Catalog == "" {
+	if cfg.CLIs[key.Tool].Models == nil {
 		return nil
 	}
 	if s.Catalogs == nil {

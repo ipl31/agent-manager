@@ -46,7 +46,7 @@ func TestQuietCodexHooksReviewStaysWaiting(t *testing.T) {
 func TestHookErroredHoldsOverTheFailedTurnSummary(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	sess := store.Session{ID: "hooked-failed", Tool: "claude", Status: status.Working}
 	writeHookStatus(t, m, sess.ID, status.Errored)
 
@@ -88,7 +88,7 @@ func TestHookErroredHoldsOverTheFailedTurnSummary(t *testing.T) {
 func TestHookFinishedHoldsOnceBackgroundAgentsEnd(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	sess := store.Session{ID: "hooked-drained", Tool: "claude", Status: status.Working}
 	writeHookStatus(t, m, sess.ID, status.Finished)
 
@@ -121,7 +121,7 @@ func TestHookFinishedHoldsOnceBackgroundAgentsEnd(t *testing.T) {
 func TestHookWaitingYieldsOnceTheDialogIsDismissed(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	sess := store.Session{ID: "hooked-dismissed", Tool: "claude", Status: status.Waiting}
 	writeHookStatus(t, m, sess.ID, status.Waiting)
 
@@ -152,7 +152,7 @@ func TestHookWaitingYieldsOnceTheDialogIsDismissed(t *testing.T) {
 func TestHookWaitingHoldsOverAnMCPElicitation(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	sess := store.Session{ID: "hooked-elicit", Tool: "claude", Status: status.Waiting}
 	writeHookStatus(t, m, sess.ID, status.Waiting)
 
@@ -193,7 +193,7 @@ func TestHookWaitingHoldsOverAnMCPElicitation(t *testing.T) {
 func TestHookWaitingHoldsOverRedrawnClaudeDialogs(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	sess := store.Session{ID: "hooked-redrawn", Tool: "claude", Status: status.Waiting}
 	writeHookStatus(t, m, sess.ID, status.Waiting)
 
@@ -230,7 +230,7 @@ func TestHookWaitingHoldsOverRedrawnClaudeDialogs(t *testing.T) {
 func TestHookWaitingHoldsWhileTheInputBoxIsGone(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	sess := store.Session{ID: "hooked-unknown", Tool: "claude", Status: status.Waiting}
 	writeHookStatus(t, m, sess.ID, status.Waiting)
 
@@ -269,7 +269,7 @@ func TestHookWaitingHoldsWhileTheInputBoxIsGone(t *testing.T) {
 func TestQuotedDialogIsNoDialog(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	sess := store.Session{ID: "hooked-quote", Tool: "claude", Status: status.Finished}
 	writeHookStatus(t, m, sess.ID, status.Finished)
 
@@ -298,7 +298,7 @@ func TestQuotedDialogIsNoDialog(t *testing.T) {
 func TestHookWorkingYieldsWhenEscCutsTheTurnShort(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	sess := store.Session{ID: "hooked-cut", Tool: "claude", Status: status.Working}
 	writeHookStatus(t, m, sess.ID, status.Working)
 
@@ -335,7 +335,7 @@ func TestHookWorkingYieldsWhenEscCutsTheTurnShort(t *testing.T) {
 func TestHookIdleYieldsToAnOpenQuestion(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	resumed := store.Session{ID: "hooked-resumed", Tool: "claude", Status: status.Starting, LastPrompt: "Plan it.", AgentLaunchedAt: time.Now()}
 	prompted := store.Session{ID: "hooked-prompted", Tool: "claude", Status: status.Starting, LaunchPrompt: "Go on."}
 	writeHookStatus(t, m, resumed.ID, status.Idle)
@@ -370,7 +370,7 @@ func TestHookIdleYieldsToAnOpenQuestion(t *testing.T) {
 func TestHookFinishedHoldsOverQuotedSignedOutText(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	sess := store.Session{ID: "hooked-quoted", Tool: "claude", Status: status.Working}
 	writeHookStatus(t, m, sess.ID, status.Finished)
 
@@ -394,7 +394,7 @@ func TestHookSubmittedLeavesTheVerdictToThePane(t *testing.T) {
 	disableQuietEndGrace(t)
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	sess := store.Session{ID: "hooked-blocked", Tool: "claude", Status: status.Working}
 	writeHookStatus(t, m, sess.ID, hooks.Submitted)
 
@@ -417,7 +417,7 @@ func TestHookSubmittedLeavesTheVerdictToThePane(t *testing.T) {
 
 func claudeFrame(t *testing.T, name string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "claude", "2.1.335", name+".txt"))
+	raw, err := os.ReadFile(filepath.Join(composerDir("claude", "2.1.335"), name+".txt"))
 	testenv.Must(t, err)
 	return string(raw)
 }
@@ -428,7 +428,7 @@ func claudeFrame(t *testing.T, name string) string {
 func TestCompactionWithADraftStaysWorking(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	sess := store.Session{ID: "hooked-compacting", Tool: "claude", Status: status.Finished}
 	writeHookStatus(t, m, sess.ID, status.Finished)
 

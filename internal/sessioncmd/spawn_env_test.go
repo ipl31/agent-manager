@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/YoanWai/agent-manager/clis"
 	"github.com/YoanWai/agent-manager/internal/catalog"
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/store"
@@ -178,7 +179,9 @@ func TestSessionsCreateAsksAgainBeforeRefusingAModelOnAKeptList(t *testing.T) {
 	cfg, err := h.sessions.loadConfig()
 	testenv.Must(t, err)
 	tool := cfg.CLIs["echoer"]
-	tool.Catalog, tool.CatalogCommand = "opencode", "listing-cli"
+	shipped, err := clis.Default()
+	testenv.Must(t, err)
+	tool.Models, tool.CatalogCommand = shipped.CLIs["opencode"].Models, "listing-cli"
 	cfg.CLIs["echoer"] = tool
 	h.sessions.loadCatalog = loadCatalog
 	spawn := func(step, model, refusal string, wantAsks int) {

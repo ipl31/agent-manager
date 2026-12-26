@@ -369,6 +369,7 @@ func TestFormPromptComposesWithSettings(t *testing.T) {
 	m := buildModel(t)
 	tool := m.services.cfg.CLIs["claude-hooked"]
 	tool.Command = "cat"
+	tool.MCP = shippedCLI(t, "claude").MCP
 
 	command, _, _, err := launch.Environment(m.services.hooks, "claude", tool, launch.WithPrompt(tool, tool.Command, "fix the bug"), "prompt01", t.TempDir(), time.Time{}, nil)
 	if err != nil {
@@ -810,7 +811,7 @@ func TestSendModePromptSurvivesPollerRestart(t *testing.T) {
 	}
 	old := m.poller
 	m.poller = newPoller(m.services.store, m.services.tmux, m.services.engine, m.services.hooks, m.services.gitDrv,
-		old.options.StatusSources, old.options.SessionStores, old.options.MCPStyles, old.options.ReportStyles, old.options.ShellTools, old.options.Binaries, old.options.Interval)
+		old.options.CLIs, old.options.ShellTools, old.options.Binaries, old.options.Interval)
 	m.applyCmd(t, m.refreshCmd())
 	if !testenv.WaitFor(5*time.Second, func() bool {
 		if len(sessionPendingInputs(t, m, sess.ID)) == 0 {
@@ -842,7 +843,7 @@ func TestSendModeReconcilesAmbiguousDeliveryWithoutResending(t *testing.T) {
 	}
 	old := m.poller
 	m.poller = newPoller(m.services.store, m.services.tmux, m.services.engine, m.services.hooks, m.services.gitDrv,
-		old.options.StatusSources, old.options.SessionStores, old.options.MCPStyles, old.options.ReportStyles, old.options.ShellTools, old.options.Binaries, old.options.Interval)
+		old.options.CLIs, old.options.ShellTools, old.options.Binaries, old.options.Interval)
 	msg := m.poller.refreshOnce()
 	gotRefresh, ok := msg.(refreshMsg)
 	if !ok || gotRefresh.deliveryErr == nil || !strings.Contains(gotRefresh.deliveryErr.Error(), "ambiguous pending input") {

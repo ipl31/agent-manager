@@ -67,7 +67,7 @@ func Cached(configDir, toolName string, tool config.CLI, env store.EnvProfile) (
 // Refresh asks from the manager's own directory, so a session an interface
 // opens to answer never lands where a real session works.
 func Refresh(ctx context.Context, configDir, toolName string, tool config.CLI, env store.EnvProfile) (Catalog, error) {
-	if err := config.CheckInstalled(tool.CatalogCommand); err != nil {
+	if err := tool.CheckInstalled(tool.CatalogCommand); err != nil {
 		return Catalog{}, err
 	}
 	if err := config.CheckVersion(tool); err != nil {
@@ -77,7 +77,7 @@ func Refresh(ctx context.Context, configDir, toolName string, tool config.CLI, e
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return Catalog{}, err
 	}
-	cat, err := Fetch(ctx, tool.Catalog, tool.CatalogCommand, work, env.Vars)
+	cat, err := Fetch(ctx, tool.Models, tool.CatalogCommand, work, env.Vars)
 	if err != nil {
 		return Catalog{}, err
 	}

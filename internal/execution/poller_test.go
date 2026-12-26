@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/YoanWai/agent-manager/internal/agentsession"
+	"github.com/YoanWai/agent-manager/clis"
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/hooks"
 	"github.com/YoanWai/agent-manager/internal/launch"
@@ -516,7 +516,7 @@ func TestHookWorkingReconcilesToFinishedOnEndedTurn(t *testing.T) {
 func TestHookWorkingReconcilesPastClaudeUpdateBanner(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
-	m.poller.statusSources["claude"] = hooks.StatusSourceClaude
+	reportThroughHooks(t, m, "claude")
 	sess := store.Session{ID: "hooked-update", Tool: "claude", Status: status.Working}
 
 	for _, notice := range []string{
@@ -656,7 +656,7 @@ func disableStuckEndGrace(t *testing.T) {
 
 func defaultEngine(t *testing.T, m *harness) {
 	t.Helper()
-	cfg, err := config.Default()
+	cfg, err := clis.Default()
 	if err != nil {
 		t.Fatalf("default config: %v", err)
 	}
@@ -853,7 +853,7 @@ func TestCopilotQuestionUnderScrollbarEndsWaiting(t *testing.T) {
 	m := buildModel(t)
 	defaultEngine(t, m)
 	disableQuietEndGrace(t)
-	data, err := os.ReadFile(filepath.Join("..", "status", "testdata", "copilot", "1.0.114", "question.txt"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "clis", "copilot", "testdata", "panes", "1.0.114", "question.txt"))
 	testenv.Must(t, err)
 	pane := string(data)
 	sess := store.Session{ID: "copilot1", Tool: "copilot", Status: status.Working}
@@ -916,7 +916,7 @@ func declaresWorking(tool config.CLI) bool {
 
 func TestStuckGraceAcrossBuiltinTools(t *testing.T) {
 	setStuckEndGrace(t, time.Minute)
-	cfg, err := config.Default()
+	cfg, err := clis.Default()
 	if err != nil {
 		t.Fatalf("default config: %v", err)
 	}
@@ -1178,7 +1178,7 @@ func TestCaptureAgentSessionIDsAssignsInLaunchOrder(t *testing.T) {
 	testenv.Must(t, err)
 
 	sessions := []store.Session{sessB, sessA} // store order, not launch order
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}}
+	p := &Runner{store: st, clis: builtinCLIs(t)}
 	panes := map[string]tmux.Pane{"sess-A": {PID: 123}, "sess-B": {PID: 456}}
 	captured, err := p.captureAgentSessionIDs(sessions, panes, p.holdGeneration())
 	testenv.Must(t, err)
@@ -1226,7 +1226,7 @@ func TestCaptureAgentSessionIDsKeepsABoundConversationFromAStaleSnapshot(t *test
 	testenv.Must(t, err)
 
 	stale := []store.Session{sessA, sessB}
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}}
+	p := &Runner{store: st, clis: builtinCLIs(t)}
 	panes := map[string]tmux.Pane{"sess-A": {PID: 123}, "sess-B": {PID: 456}}
 	if _, err := p.captureAgentSessionIDs(stale, panes, p.holdGeneration()); err != nil {
 		t.Fatal(err)
@@ -1263,7 +1263,7 @@ func TestCaptureAgentSessionIDsSkipsASessionDeletedDuringThePass(t *testing.T) {
 	testenv.Must(t, err)
 	testenv.Must(t, st.Delete("sess-A"))
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}}
+	p := &Runner{store: st, clis: builtinCLIs(t)}
 	captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess-A": {PID: 123}}, p.holdGeneration())
 	if err != nil || captured != 0 {
 		t.Fatalf("captured %d, err %v; want 0 and no error", captured, err)
@@ -1302,7 +1302,7 @@ func TestCaptureAgentSessionIDsKeepsAConversationRetiredDuringThePass(t *testing
 	testenv.Must(t, st.RestartAgent("sess-A", "", time.Now()))
 
 	stale := []store.Session{sessA, sessB}
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}}
+	p := &Runner{store: st, clis: builtinCLIs(t)}
 	panes := map[string]tmux.Pane{"sess-A": {PID: 123}, "sess-B": {PID: 456}}
 	if _, err := p.captureAgentSessionIDs(stale, panes, p.holdGeneration()); err != nil {
 		t.Fatal(err)
@@ -1344,7 +1344,7 @@ func TestCaptureAgentSessionIDsSkipsARetiredConversation(t *testing.T) {
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}, recaptureSeen: map[string]recaptureSighting{}}
+	p := &Runner{store: st, clis: builtinCLIs(t), recaptureSeen: map[string]recaptureSighting{}}
 	// First sighting stores the candidate without binding.
 	if captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration()); err != nil || captured != 0 {
 		t.Fatalf("first pass captured %d err=%v, want 0 without a bind", captured, err)
@@ -1385,7 +1385,7 @@ func TestCaptureAgentSessionIDsDropsAnAnswerARestartOutran(t *testing.T) {
 	testenv.Must(t, err)
 	testenv.Must(t, st.RestartAgent("sess", "", time.Now()))
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}}
+	p := &Runner{store: st, clis: builtinCLIs(t)}
 	captured, err := p.captureAgentSessionIDs([]store.Session{snapshot}, map[string]tmux.Pane{"sess": {PID: 7}}, p.holdGeneration())
 	testenv.Must(t, err)
 	if captured != 0 {
@@ -1424,7 +1424,7 @@ func TestCaptureAgentSessionIDsRefusesAnAmbiguousResume(t *testing.T) {
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}, recaptureSeen: map[string]recaptureSighting{}}
+	p := &Runner{store: st, clis: builtinCLIs(t), recaptureSeen: map[string]recaptureSighting{}}
 	captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration())
 	testenv.Must(t, err)
 	if captured != 0 {
@@ -1463,7 +1463,7 @@ func TestCaptureAgentSessionIDsBindsTheSingleResumedConversation(t *testing.T) {
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}, recaptureSeen: map[string]recaptureSighting{}}
+	p := &Runner{store: st, clis: builtinCLIs(t), recaptureSeen: map[string]recaptureSighting{}}
 	if captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration()); err != nil || captured != 0 {
 		t.Fatalf("first pass captured %d err=%v, want 0 without a bind", captured, err)
 	}
@@ -1481,7 +1481,7 @@ func TestCaptureAgentSessionIDsBindsTheSingleResumedConversation(t *testing.T) {
 // activity. A choice made in the second pane must not bind to the first row.
 func TestCaptureAgentSessionIDsRefusesSharedRelaunchScope(t *testing.T) {
 	p, first := newTestPollerWithSession(t)
-	p.sessionStores = map[string]string{"codex": "codex"}
+	p.clis = builtinCLIs(t)
 	p.recaptureSeen = map[string]recaptureSighting{}
 	codexHome := t.TempDir()
 	t.Setenv("CODEX_HOME", codexHome)
@@ -1540,7 +1540,7 @@ func TestCaptureAgentSessionIDsRefusesCaptureInTheStampingWindow(t *testing.T) {
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}, recaptureSeen: map[string]recaptureSighting{}}
+	p := &Runner{store: st, clis: builtinCLIs(t), recaptureSeen: map[string]recaptureSighting{}}
 	if captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration()); err != nil || captured != 0 {
 		t.Fatalf("captured %d err=%v, want the stamping window refused", captured, err)
 	}
@@ -1586,7 +1586,7 @@ func TestCaptureAgentSessionIDsClearsTheSightingWhenAmbiguityFollows(t *testing.
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}, recaptureSeen: map[string]recaptureSighting{}}
+	p := &Runner{store: st, clis: builtinCLIs(t), recaptureSeen: map[string]recaptureSighting{}}
 	writeCodexRollout(t, filepath.Join(codexHome, "sessions", "rollout-1.jsonl"), "id-1", cwd, relaunched.Add(time.Second))
 	if captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration()); err != nil || captured != 0 {
 		t.Fatalf("first pass captured %d err=%v, want 0 without a bind", captured, err)
@@ -1630,7 +1630,7 @@ func TestCaptureAgentSessionIDsRefusesARelaunchWithoutASnapshot(t *testing.T) {
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}, recaptureSeen: map[string]recaptureSighting{}}
+	p := &Runner{store: st, clis: builtinCLIs(t), recaptureSeen: map[string]recaptureSighting{}}
 	if captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration()); err != nil || captured != 0 {
 		t.Fatalf("captured %d err=%v, want 0 without a snapshot", captured, err)
 	}
@@ -1664,7 +1664,7 @@ func TestCaptureAgentSessionIDsKeepsTheEarliestWriteForASpawn(t *testing.T) {
 	sess, err := st.Get("sess")
 	testenv.Must(t, err)
 
-	p := &Runner{store: st, sessionStores: map[string]string{"codex": "codex"}}
+	p := &Runner{store: st, clis: builtinCLIs(t)}
 	captured, err := p.captureAgentSessionIDs([]store.Session{sess}, map[string]tmux.Pane{"sess": {PID: 42}}, p.holdGeneration())
 	testenv.Must(t, err)
 	if captured != 1 {
@@ -2238,11 +2238,12 @@ func TestAFrameRedrawIsNotWork(t *testing.T) {
 
 func TestClaudeTailFollowsTheLiveTranscript(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	builtin := builtinCLIs(t)
 	launchDir, liveDir := t.TempDir(), t.TempDir()
 	stamp := time.Now().Add(-time.Hour)
 	write := func(cwd, reply string) string {
 		t.Helper()
-		path, err := agentsession.ClaudeTranscriptPath(cwd, "abc")
+		path, err := builtin["claude"].Transcript.Path(cwd, "abc")
 		testenv.Must(t, err)
 		testenv.Must(t, os.MkdirAll(filepath.Dir(path), 0o755))
 		line := `{"type":"assistant","message":{"content":[{"type":"text","text":"` + reply + `"}]}}` + "\n"
@@ -2251,7 +2252,7 @@ func TestClaudeTailFollowsTheLiveTranscript(t *testing.T) {
 		return path
 	}
 	sess := store.Session{ID: "s", Tool: "claude", Cwd: launchDir, AgentSessionID: "abc"}
-	p := &Runner{transcripts: map[string]transcriptTailCache{}, reportStyles: map[string]string{"claude": "claude"}}
+	p := &Runner{transcripts: map[string]transcriptTailCache{}, clis: builtin}
 
 	write(launchDir, "launch reply")
 	if _, reply := p.transcriptTail(sess, liveDir); reply != "launch reply" {
@@ -2298,7 +2299,7 @@ func TestTranscriptTailReadsPiAndOmpSessionFiles(t *testing.T) {
 {"type":"message","message":{"role":"user","content":[{"type":"text","text":"typed \u001b[31mstraight\u001b[0m into\u0007 the\u009b pane"}]}}
 {"type":"message","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":"the second\u001b]0;x\u0007\nreply"}]}}
 `
-	p := &Runner{transcripts: map[string]transcriptTailCache{}, reportStyles: map[string]string{"pi": "pi", "omp": "omp"}}
+	p := &Runner{transcripts: map[string]transcriptTailCache{}, clis: builtinCLIs(t)}
 	for _, tc := range []struct{ tool, root string }{
 		{"pi", piRoot},
 		{"omp", filepath.Join(ompAgentDir, "sessions")},
