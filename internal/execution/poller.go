@@ -533,10 +533,11 @@ func (p *Runner) step(ctx context.Context) Result {
 				delete(histories, sess.ID)
 			}
 			if readable {
-				hasInput := len(sess.PendingInputs) > 0 || awaiting[sess.ID] > 0
 				paneLastLines[sess.ID], panePrompts[sess.ID] = p.rowLines(ctx, sess, pane, panes[sess.ID].Path, histories)
-				agentAlive, canCheckDelivery := p.paneLiveness(sess, pid, agentAlive, hasInput)
-				derived, err := p.derivePaneStatus(sess, pane, agentAlive, paneHashes)
+				probe := sync.OnceValue(func() sysstat.ProcStat { return sysstat.Trees([]int{pid})[pid] })
+				hooksAlive := p.paneHookAlive(sess, agentAlive, probe)
+				checkDelivery := func() bool { return p.canDeliverToPane(sess, probe()) }
+				derived, err := p.derivePaneStatus(sess, pane, hooksAlive, paneHashes)
 				if err != nil {
 					return Result{Err: err}
 				}
@@ -550,8 +551,8 @@ func (p *Runner) step(ctx context.Context) Result {
 				}
 				deliveryFailed := false
 				var sent bool
-				if canCheckDelivery {
-					sent, err = p.maybeSendPendingInputWhenReady(sess, pane, newStatus, agentAlive)
+				if len(sess.PendingInputs) > 0 {
+					sent, err = p.maybeSendPendingInputWhenReady(sess, pane, newStatus, checkDelivery)
 				}
 				if err != nil {
 					deliveryErrs = append(deliveryErrs, err)
@@ -582,8 +583,8 @@ func (p *Runner) step(ctx context.Context) Result {
 				// describing the moment before it was typed, so the message
 				// waits for the next capture rather than landing on a pane
 				// that is already starting a turn.
-				if canCheckDelivery && awaiting[sess.ID] > 0 && !sent && len(sessions[i].PendingInputs) == 0 {
-					delivered, err = p.maybeDeliverInbox(sess, pane, derived, agentAlive)
+				if awaiting[sess.ID] > 0 && !sent && len(sessions[i].PendingInputs) == 0 {
+					delivered, err = p.maybeDeliverInbox(sess, pane, derived, deliveryGate{alive: hooksAlive, check: checkDelivery})
 					if err != nil {
 						deliveryErrs = append(deliveryErrs, err)
 						observed = false

@@ -28,7 +28,7 @@ func TestInboxHoldsTheQueueBehindADraftWithTheCaretAtItsStart(t *testing.T) {
 			sender := senderSession(t, m)
 			id := sendFrom(t, m, sender, sess.ID, "then open the pull request")
 			pane := settledPane(t, m, sess.ID, capturedDraft)
-			if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); delivered || err != nil {
+			if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); delivered || err != nil {
 				t.Fatalf("a pass over a draft with the caret at its start delivered %v, %v", delivered, err)
 			}
 			if state := messageStatus(t, m, sender, id); state.State != "queued" {
@@ -40,7 +40,7 @@ func TestInboxHoldsTheQueueBehindADraftWithTheCaretAtItsStart(t *testing.T) {
 
 			testenv.Must(t, m.tmux.SendKeys(sess.ID, "C-u"))
 			pane = paneWithout(t, m, sess.ID, capturedDraft)
-			if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); err != nil {
+			if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); err != nil {
 				t.Fatalf("maybeDeliverInbox: %v", err)
 			}
 			if state := messageStatus(t, m, sender, id); state.State != "delivered" {
@@ -61,7 +61,7 @@ func TestInboxDeliversIntoAnEmptyComposerShowingItsHint(t *testing.T) {
 			sender := senderSession(t, m)
 			pane := settledPane(t, m, sess.ID)
 			id := sendFrom(t, m, sender, sess.ID, "then open the pull request")
-			if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); err != nil {
+			if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); err != nil {
 				t.Fatalf("maybeDeliverInbox: %v", err)
 			}
 			if state := messageStatus(t, m, sender, id); state.State != "delivered" {
@@ -86,7 +86,7 @@ func TestInboxReadsAComposerDrawnWithoutColor(t *testing.T) {
 			t.Fatalf("fixture no longer reproduces NO_COLOR: the pane carries a pen:\n%q", pane)
 		}
 		id := sendFrom(t, m, sender, sess.ID, "then open the pull request")
-		if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); err != nil {
+		if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); err != nil {
 			t.Fatalf("maybeDeliverInbox: %v", err)
 		}
 		if state := messageStatus(t, m, sender, id); state.State != "delivered" {
@@ -99,7 +99,7 @@ func TestInboxReadsAComposerDrawnWithoutColor(t *testing.T) {
 		sender := senderSession(t, m)
 		pane := settledPane(t, m, sess.ID, capturedDraft)
 		id := sendFrom(t, m, sender, sess.ID, "then open the pull request")
-		if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); delivered || err != nil {
+		if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); delivered || err != nil {
 			t.Fatalf("a pass over a draft drawn without color delivered %v, %v", delivered, err)
 		}
 		if state := messageStatus(t, m, sender, id); state.State != "queued" {
@@ -118,14 +118,14 @@ func TestInboxHoldsTheQueueBehindAPasteLeftUnsentBeforeARestart(t *testing.T) {
 	sender := senderSession(t, m)
 	sendFrom(t, m, sender, sess.ID, "rebase on main\nthen run the suite")
 	pane := settledPane(t, m, sess.ID, "Try ")
-	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); !errors.Is(err, tmux.ErrUnsubmitted) {
+	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); !errors.Is(err, tmux.ErrUnsubmitted) {
 		t.Fatalf("a paste no Enter submitted reported %v", err)
 	}
 
 	restartManager(t, m)
 	next := sendFrom(t, m, sender, sess.ID, "then open the pull request")
 	pane = settledPane(t, m, sess.ID, "[Pasted text")
-	if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); delivered || err != nil {
+	if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); delivered || err != nil {
 		t.Fatalf("a pass after a restart over an unsent paste delivered %v, %v", delivered, err)
 	}
 	if state := messageStatus(t, m, sender, next); state.State != "queued" {

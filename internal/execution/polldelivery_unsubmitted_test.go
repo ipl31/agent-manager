@@ -32,7 +32,7 @@ func TestInboxPressesEnterAgainOnAPasteWithTheCaretAtItsStart(t *testing.T) {
 			for _, body := range []string{"rebase on main\nthen run the suite", "then open the pull request"} {
 				id := sendFrom(t, m, sender, sess.ID, body)
 				pane := settledPane(t, m, sess.ID, "Try ")
-				if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); err != nil {
+				if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); err != nil {
 					t.Fatalf("maybeDeliverInbox: %v", err)
 				}
 				if state := messageStatus(t, m, sender, id); state.State != "delivered" {
@@ -57,7 +57,7 @@ func TestInboxRecordsAClaudePasteNoEnterSubmittedAsUnsubmitted(t *testing.T) {
 	id := sendFrom(t, m, sender, sess.ID, "rebase on main\nthen run the suite")
 	pane := settledPane(t, m, sess.ID, "Try ")
 
-	_, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true)
+	_, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true))
 	if !errors.Is(err, tmux.ErrUnsubmitted) || !strings.Contains(err.Error(), "unsent in its prompt") {
 		t.Fatalf("a paste no Enter submitted reported %v", err)
 	}
@@ -68,7 +68,7 @@ func TestInboxRecordsAClaudePasteNoEnterSubmittedAsUnsubmitted(t *testing.T) {
 	if composerHoldsPaste(t, m, sess.ID) == "" {
 		t.Fatal("fixture no longer reproduces the hazard: the paste must stay in the composer")
 	}
-	if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); delivered || err != nil {
+	if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); delivered || err != nil {
 		t.Fatalf("a second pass delivered %v, %v", delivered, err)
 	}
 	if queued, _ := m.store.QueuedCount(sess.ID); queued != 0 {
@@ -86,13 +86,13 @@ func TestInboxHoldsTheQueueBehindAnUnsubmittedPaste(t *testing.T) {
 	sender := senderSession(t, m)
 	sendFrom(t, m, sender, sess.ID, "rebase on main\nthen run the suite")
 	pane := settledPane(t, m, sess.ID, "Try ")
-	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); !errors.Is(err, tmux.ErrUnsubmitted) {
+	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); !errors.Is(err, tmux.ErrUnsubmitted) {
 		t.Fatalf("a paste no Enter submitted reported %v", err)
 	}
 
 	next := sendFrom(t, m, sender, sess.ID, "then open the pull request")
 	pane = settledPane(t, m, sess.ID, "[Pasted text")
-	if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); delivered || err != nil {
+	if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); delivered || err != nil {
 		t.Fatalf("a pass over an unsent paste delivered %v, %v", delivered, err)
 	}
 	if state := messageStatus(t, m, sender, next); state.State != "queued" {
@@ -101,7 +101,7 @@ func TestInboxHoldsTheQueueBehindAnUnsubmittedPaste(t *testing.T) {
 
 	testenv.Must(t, m.tmux.SendKeys(sess.ID, "C-c"))
 	pane = settledPane(t, m, sess.ID, "Try ")
-	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); !errors.Is(err, tmux.ErrUnsubmitted) {
+	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); !errors.Is(err, tmux.ErrUnsubmitted) {
 		t.Fatalf("a paste into the cleared composer reported %v", err)
 	}
 	if state := messageStatus(t, m, sender, next); state.State != "unsubmitted" {
@@ -124,7 +124,7 @@ func TestInboxRecordsAPasteLeftAtTheDeadlineAsUnsubmitted(t *testing.T) {
 	automaticDeliveryTimeout = 2 * time.Second
 	t.Cleanup(func() { automaticDeliveryTimeout = budget })
 
-	_, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true)
+	_, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true))
 	if err == nil || errors.Is(err, tmux.ErrUnsubmitted) {
 		t.Fatalf("fixture no longer reproduces the hazard: the send must run out of time, got %v", err)
 	}
@@ -153,7 +153,7 @@ func TestInboxHoldsTheQueueBehindALaunchInputLeftAtTheDeadline(t *testing.T) {
 	budget := automaticDeliveryTimeout
 	automaticDeliveryTimeout = 2 * time.Second
 	t.Cleanup(func() { automaticDeliveryTimeout = budget })
-	if _, err := m.poller.maybeSendPendingInput(sess, pane, true); err == nil || errors.Is(err, tmux.ErrUnsubmitted) {
+	if _, err := m.poller.maybeSendPendingInput(sess, pane, testDeliveryGate(true).check); err == nil || errors.Is(err, tmux.ErrUnsubmitted) {
 		t.Fatalf("fixture no longer reproduces the hazard: the send must run out of time, got %v", err)
 	}
 	automaticDeliveryTimeout = budget
@@ -161,7 +161,7 @@ func TestInboxHoldsTheQueueBehindALaunchInputLeftAtTheDeadline(t *testing.T) {
 	sender := senderSession(t, m)
 	next := sendFrom(t, m, sender, sess.ID, "then open the pull request")
 	pane = settledPane(t, m, sess.ID, "[Pasted text")
-	if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); delivered || err != nil {
+	if delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); delivered || err != nil {
 		t.Fatalf("a pass over an unsent launch input delivered %v, %v", delivered, err)
 	}
 	if state := messageStatus(t, m, sender, next); state.State != "queued" {

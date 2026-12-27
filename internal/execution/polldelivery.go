@@ -25,18 +25,23 @@ func pendingDeliverable(derived string) bool {
 	return inboxDeliverable(derived) || derived == status.Errored
 }
 
+type deliveryGate struct {
+	alive bool // Status evidence for settling an earlier submission.
+	check func() bool
+}
+
 // Claimed rows bypass the rest gate so crash recovery also runs during a live turn.
-func (p *Runner) maybeSendPendingInputWhenReady(sess store.Session, pane, derived string, agentAlive bool) (bool, error) {
+func (p *Runner) maybeSendPendingInputWhenReady(sess store.Session, pane, derived string, check func() bool) (bool, error) {
 	if !sess.PendingInputClaimed && !pendingDeliverable(derived) {
 		return false, nil
 	}
-	return p.maybeSendPendingInput(sess, pane, agentAlive)
+	return p.maybeSendPendingInput(sess, pane, check)
 }
 
 // A durable claim makes automatic delivery at-most-once: after a process or
 // database failure, an ambiguous input is dropped and surfaced rather than
 // risking the same task or slash command running twice.
-func (p *Runner) maybeSendPendingInput(sess store.Session, pane string, agentAlive bool) (bool, error) {
+func (p *Runner) maybeSendPendingInput(sess store.Session, pane string, check func() bool) (bool, error) {
 	if len(sess.PendingInputs) == 0 {
 		return false, nil
 	}
@@ -51,9 +56,6 @@ func (p *Runner) maybeSendPendingInput(sess store.Session, pane string, agentAli
 		}
 		return false, nil
 	}
-	if !agentAlive {
-		return false, nil
-	}
 	clean := ansi.Strip(pane)
 	if p.engine.TypingHold(sess.Tool, clean) != "" {
 		return false, nil
@@ -63,7 +65,7 @@ func (p *Runner) maybeSendPendingInput(sess store.Session, pane string, agentAli
 		return false, err
 	}
 	region, ready := p.engine.ActivityRegion(sess.Tool, clean)
-	if !ready || !launchPromptTaken(sess, region) {
+	if !ready || !launchPromptTaken(sess, region) || !check() {
 		return false, nil
 	}
 	claimed, err := p.store.ClaimPendingInput(sess.ID, input)
@@ -150,7 +152,7 @@ func inboxDeliverable(derived string) bool {
 // prompt does not, which is the difference TypingHold checks. What the
 // rules cannot see is a person: the paste ends in Enter, so a line someone
 // is part way through writing holds the queue for another poll.
-func (p *Runner) maybeDeliverInbox(sess store.Session, pane, derived string, agentAlive bool) (bool, error) {
+func (p *Runner) maybeDeliverInbox(sess store.Session, pane, derived string, gate deliveryGate) (bool, error) {
 	msg, queued, err := p.store.HeadMessage(sess.ID)
 	if err != nil || !queued {
 		return false, err
@@ -159,9 +161,9 @@ func (p *Runner) maybeDeliverInbox(sess store.Session, pane, derived string, age
 	// doing, and holds the queue until then: the next one typed in behind
 	// it would land on a prompt a hook is still checking.
 	if !msg.SubmittedAt.IsZero() {
-		return false, p.settleSubmit(sess, msg, derived, agentAlive)
+		return false, p.settleSubmit(sess, msg, derived, gate.alive)
 	}
-	if !agentAlive || !pendingDeliverable(derived) {
+	if !pendingDeliverable(derived) {
 		return false, nil
 	}
 	clean := ansi.Strip(pane)
@@ -183,6 +185,9 @@ func (p *Runner) maybeDeliverInbox(sess store.Session, pane, derived string, age
 	typing, err := p.promptCarriesTypedText(sess)
 	if err != nil || typing {
 		return false, err
+	}
+	if !gate.check() {
+		return false, nil
 	}
 	before, reporting, err := p.submitBaseline(sess)
 	if err != nil {

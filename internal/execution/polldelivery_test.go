@@ -17,6 +17,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func testDeliveryGate(alive bool) deliveryGate {
+	return deliveryGate{alive: alive, check: func() bool { return alive }}
+}
+
 func TestSendModeSurfacesSendFailureAndDoesNotRetry(t *testing.T) {
 	m := buildModel(t)
 	if err := m.spawnSession("send-tool", "custom", t.TempDir(), "", "cannot deliver", false, false); err != nil {
@@ -25,7 +29,7 @@ func TestSendModeSurfacesSendFailureAndDoesNotRetry(t *testing.T) {
 	sess, err := m.store.Get(m.sessionRows()[0].ID)
 	testenv.Must(t, err)
 	testenv.Must(t, m.tmux.Kill(sess.ID))
-	sent, err := m.poller.maybeSendPendingInput(sess, "❯ ", true)
+	sent, err := m.poller.maybeSendPendingInput(sess, "❯ ", testDeliveryGate(true).check)
 	if err == nil || !strings.Contains(err.Error(), "send pending input") || sent {
 		t.Fatalf("send result = %v, %v", sent, err)
 	}
@@ -34,7 +38,7 @@ func TestSendModeSurfacesSendFailureAndDoesNotRetry(t *testing.T) {
 	if !claimed.PendingInputClaimed {
 		t.Fatal("failed delivery was not left in an ambiguous durable state")
 	}
-	sent, err = m.poller.maybeSendPendingInput(claimed, "", false)
+	sent, err = m.poller.maybeSendPendingInput(claimed, "", testDeliveryGate(false).check)
 	if err == nil || !strings.Contains(err.Error(), "ambiguous pending input") || !sent {
 		t.Fatalf("reconcile result = %v, %v", sent, err)
 	}
@@ -58,7 +62,7 @@ func TestPendingInputCountsAsSentOnceTheComposerEmpties(t *testing.T) {
 			testenv.Must(t, err)
 			pane := settledPane(t, m, sess.ID, "❯")
 
-			sent, err := m.poller.maybeSendPendingInput(sess, pane, true)
+			sent, err := m.poller.maybeSendPendingInput(sess, pane, testDeliveryGate(true).check)
 			if tool == "stuck-tool" {
 				if sent || !errors.Is(err, tmux.ErrUnsubmitted) {
 					t.Fatalf("an input no Enter submitted reported %v, %v", sent, err)
@@ -93,7 +97,11 @@ func TestInboxHoldsAMessageWhileTheAgentSitsOnADialog(t *testing.T) {
 	if _, ready := m.poller.engine.ActivityRegion(sess.Tool, dialog); !ready {
 		t.Fatal("fixture no longer reproduces the hazard: the region must read ready")
 	}
-	if _, err := m.poller.maybeDeliverInbox(sess, dialog, status.Waiting, true); err != nil {
+	gate := deliveryGate{alive: true, check: func() bool {
+		t.Fatal("probed child processes while the dialog held delivery")
+		return false
+	}}
+	if _, err := m.poller.maybeDeliverInbox(sess, dialog, status.Waiting, gate); err != nil {
 		t.Fatalf("maybeDeliverInbox: %v", err)
 	}
 	queued, err := m.store.QueuedCount(sess.ID)
@@ -113,14 +121,14 @@ func TestInboxHoldsAMessageWhileTheAgentIsWorking(t *testing.T) {
 	sess := spawnedSession(t, m, "claude-hooked")
 	queueMessage(t, m, sess.ID, "rebase on main")
 
-	if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Working, true); err != nil {
+	if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Working, testDeliveryGate(true)); err != nil {
 		t.Fatalf("maybeDeliverInbox: %v", err)
 	}
 	if queued, _ := m.store.QueuedCount(sess.ID); queued != 1 {
 		t.Fatal("a message was delivered mid-turn")
 	}
 	// A dead agent cannot read anything either.
-	if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, false); err != nil {
+	if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, testDeliveryGate(false)); err != nil {
 		t.Fatalf("maybeDeliverInbox dead: %v", err)
 	}
 	if queued, _ := m.store.QueuedCount(sess.ID); queued != 1 {
@@ -133,7 +141,7 @@ func TestInboxDeliversToARestingErroredPane(t *testing.T) {
 	sess := spawnedSession(t, m, "claude-hooked")
 	queueMessage(t, m, sess.ID, "rebase on main")
 
-	if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Errored, true); err != nil {
+	if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Errored, testDeliveryGate(true)); err != nil {
 		t.Fatalf("maybeDeliverInbox: %v", err)
 	}
 	if queued, _ := m.store.QueuedCount(sess.ID); queued != 0 {
@@ -158,7 +166,7 @@ func TestInboxDeliversToAnOpencodeTurnThatDiedOnAProviderError(t *testing.T) {
 	queueMessage(t, m, sess.ID, "rebase on main")
 	pane := "  ┃  Say hi\n  ┃\n     Error: invalid x-api-key\n     Build · Claude Sonnet 4.5 (latest) · 467ms\n  ┃\n  ┃\n  ┃  Build · Claude Sonnet 4.5 (latest) Anthropic\n  ╹▀▀▀▀\n  /home/dev          shift+tab agents  ctrl+p commands"
 
-	delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Errored, true)
+	delivered, err := m.poller.maybeDeliverInbox(sess, pane, status.Errored, testDeliveryGate(true))
 	if err != nil {
 		t.Fatalf("maybeDeliverInbox: %v", err)
 	}
@@ -175,7 +183,7 @@ func TestInboxDeliversToARestingAgentWithItsSenderNamed(t *testing.T) {
 	sess := spawnedSession(t, m, "claude-hooked")
 	id := queueMessage(t, m, sess.ID, "rebase on main")
 
-	if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, true); err != nil {
+	if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, testDeliveryGate(true)); err != nil {
 		t.Fatalf("maybeDeliverInbox: %v", err)
 	}
 	if queued, _ := m.store.QueuedCount(sess.ID); queued != 0 {
@@ -226,7 +234,7 @@ func TestInboxAsksForAReplyOnlyFromAnAgent(t *testing.T) {
 			}
 			queueMessage(t, m, sess.ID, "rebase on main")
 
-			if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, true); err != nil {
+			if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, testDeliveryGate(true)); err != nil {
 				t.Fatalf("maybeDeliverInbox: %v", err)
 			}
 			pane := settledPane(t, m, sess.ID, "rebase on main", "wait for them.", testCase.marker)
@@ -287,7 +295,7 @@ func TestInboxNamesASenderOnAnotherMachineAndAsksForNoReply(t *testing.T) {
 	}, store.DefaultInboxLimits); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
-	if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, true); err != nil {
+	if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, testDeliveryGate(true)); err != nil {
 		t.Fatalf("maybeDeliverInbox: %v", err)
 	}
 	pane := settledPane(t, m, sess.ID, "rebase on main", "another of the user's machines", "so do not try to send one.")
@@ -508,7 +516,7 @@ func TestInboxRetiresAMessageItCannotProveWasDelivered(t *testing.T) {
 		t.Fatalf("claim: %v, claimed=%v", err, claimed)
 	}
 
-	_, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, true)
+	_, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, testDeliveryGate(true))
 	if err == nil || !strings.Contains(err.Error(), "unconfirmed message") {
 		t.Fatalf("reconcile error = %v", err)
 	}
@@ -541,7 +549,7 @@ func TestInboxLeavesAClaimAnotherManagerIsStillPasting(t *testing.T) {
 		t.Fatalf("claim: %v, claimed=%v", err, claimed)
 	}
 
-	if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, true); err != nil {
+	if _, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, testDeliveryGate(true)); err != nil {
 		t.Fatalf("a claim being pasted right now was reported as a problem: %v", err)
 	}
 	state, err := m.store.Message(id, "sender01")
@@ -566,7 +574,7 @@ func TestInboxHoldsAMessageWhileSomeoneIsTypingAtThePrompt(t *testing.T) {
 	}
 	pane := settledPane(t, m, sess.ID, "USERTEXT-in-progress")
 
-	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); err != nil {
+	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); err != nil {
 		t.Fatalf("maybeDeliverInbox: %v", err)
 	}
 	if queued, _ := m.store.QueuedCount(sess.ID); queued != 1 {
@@ -599,7 +607,7 @@ func TestInboxRecordsAMessageItCouldNotTypeAsDropped(t *testing.T) {
 		t.Fatalf("kill pane: %v", err)
 	}
 
-	_, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, true)
+	_, err := m.poller.maybeDeliverInbox(sess, "❯ ", status.Idle, testDeliveryGate(true))
 	if err == nil || !strings.Contains(err.Error(), "dropped a message") {
 		t.Fatalf("a failed send reported %v", err)
 	}
@@ -623,7 +631,7 @@ func TestInboxPressesEnterAgainWhileThePasteSitsInTheComposer(t *testing.T) {
 	id := queueMessage(t, m, sess.ID, "rebase on main\nthen run the suite")
 	pane := settledPane(t, m, sess.ID, "❯")
 
-	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); err != nil {
+	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); err != nil {
 		t.Fatalf("maybeDeliverInbox: %v", err)
 	}
 	state, err := m.store.Message(id, "sender01")
@@ -643,7 +651,7 @@ func TestInboxPressesEnterAgainWhenTheFirstOneBreaksTheLine(t *testing.T) {
 	id := queueMessage(t, m, sess.ID, "rebase on main\n\nthen run the suite")
 	pane := settledPane(t, m, sess.ID, "❯")
 
-	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); err != nil {
+	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); err != nil {
 		t.Fatalf("maybeDeliverInbox: %v", err)
 	}
 	state, err := m.store.Message(id, "sender01")
@@ -680,7 +688,7 @@ func TestInboxWaitsOnAComposerThatClearsAfterRedrawing(t *testing.T) {
 	id := queueMessage(t, m, sess.ID, "rebase on main\nthen run the suite")
 	pane := settledPane(t, m, sess.ID, "❯")
 
-	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); err != nil {
+	if _, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); err != nil {
 		t.Fatalf("maybeDeliverInbox: %v", err)
 	}
 	state, err := m.store.Message(id, "sender01")
@@ -702,7 +710,7 @@ func TestInboxRecordsAPasteNoEnterSubmittedAsUnsubmitted(t *testing.T) {
 	id := queueMessage(t, m, sess.ID, "rebase on main\nthen run the suite")
 	pane := settledPane(t, m, sess.ID, "❯")
 
-	_, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true)
+	_, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true))
 	if !errors.Is(err, tmux.ErrUnsubmitted) {
 		t.Fatalf("an unsubmitted paste reported %v", err)
 	}
@@ -852,7 +860,7 @@ func TestInboxDeliversWhenARuleReportsARestingState(t *testing.T) {
 	if state, matched := m.poller.engine.RuleMatch(sess.Tool, resting); !matched || state == status.Working || state == status.Waiting {
 		t.Fatalf("fixture no longer reproduces the case: rule match = %q, %v", state, matched)
 	}
-	if _, err := m.poller.maybeDeliverInbox(sess, resting, status.Idle, true); err != nil {
+	if _, err := m.poller.maybeDeliverInbox(sess, resting, status.Idle, testDeliveryGate(true)); err != nil {
 		t.Fatalf("maybeDeliverInbox: %v", err)
 	}
 	if queued, _ := m.store.QueuedCount(sess.ID); queued != 0 {

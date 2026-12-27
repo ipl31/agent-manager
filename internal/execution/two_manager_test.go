@@ -260,7 +260,7 @@ func TestInboxRetirementDuringInFlightSendPreservesTerminalState(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		sent, err := p.runnerA.maybeDeliverInbox(sess, pane, status.Idle, true)
+		sent, err := p.runnerA.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true))
 		done <- outcome{sent, err}
 	}()
 	joined := false
@@ -285,7 +285,7 @@ func TestInboxRetirementDuringInFlightSendPreservesTerminalState(t *testing.T) {
 		t.Fatalf("blocked send has no durable claim: %+v, %v", claim, err)
 	}
 	rawSQL(t, p.dbPath, fmt.Sprintf("UPDATE session_inbox SET claimed_at = %d WHERE id = %d", time.Now().Add(-31*time.Second).UnixNano(), id))
-	if sent, err := p.runnerB.maybeDeliverInbox(sess, pane, status.Idle, true); sent || err == nil {
+	if sent, err := p.runnerB.maybeDeliverInbox(sess, pane, status.Idle, testDeliveryGate(true)); sent || err == nil {
 		t.Fatalf("peer retirement = %v, %v", sent, err)
 	}
 	retired, err := peer.Message(id, "sender01")

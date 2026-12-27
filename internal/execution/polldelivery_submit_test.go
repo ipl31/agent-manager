@@ -206,7 +206,7 @@ func TestASubmittedMessageSettlesOnATurnEventOrARestWithoutOne(t *testing.T) {
 			next := sendFrom(t, m, sender, sess.ID, "then run the suite")
 			writeHookStatus(t, m, sess.ID, tc.report)
 
-			delivered, err := m.poller.maybeDeliverInbox(sess, "", tc.derived, tc.alive)
+			delivered, err := m.poller.maybeDeliverInbox(sess, "", tc.derived, testDeliveryGate(tc.alive))
 			if delivered || (err != nil) != (tc.want == "unsubmitted") {
 				t.Fatalf("settling returned %v, %v", delivered, err)
 			}

@@ -1805,7 +1805,11 @@ func TestPendingInputWaitsForTypedText(t *testing.T) {
 	settledPane(t, m, sess.ID, "❯")
 	testenv.Must(t, m.tmux.Paste(sess.ID, "USERTEXT-in-progress"))
 	pane := settledPane(t, m, sess.ID, "USERTEXT-in-progress")
-	if sent, err := m.poller.maybeSendPendingInput(sess, pane, true); err != nil || sent {
+	check := func() bool {
+		t.Fatal("probed child processes while the composer held a draft")
+		return false
+	}
+	if sent, err := m.poller.maybeSendPendingInput(sess, pane, check); err != nil || sent {
 		t.Fatalf("pending input sent onto a draft: sent=%v err=%v", sent, err)
 	}
 	current, err := m.store.Get(sess.ID)

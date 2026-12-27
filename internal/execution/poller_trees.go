@@ -43,17 +43,21 @@ func (s *processTreeSample) refresh(now time.Time, roots map[int]string, scan fu
 	return true
 }
 
-// A shell can lose or gain its agent without changing the pane PID. Probe
-// after capture before delivering input or acting on a possible stale hook.
-func (p *Runner) paneLiveness(sess store.Session, pid int, cachedAlive, hasInput bool) (alive, canCheckDelivery bool) {
-	checkExit := false
-	if !cachedAlive && p.clis[sess.Tool].StatusHooks != nil {
-		_, err := os.Stat(p.hooks.StatusFile(sess.ID))
-		checkExit = !os.IsNotExist(err)
+// A cached shell-only tree cannot prove that a hook report is stale.
+func (p *Runner) paneHookAlive(sess store.Session, cachedAlive bool, probe func() sysstat.ProcStat) bool {
+	if cachedAlive || p.clis[sess.Tool].StatusHooks == nil {
+		return true
 	}
-	if !hasInput && !checkExit {
-		return true, false
+	if _, err := os.Stat(p.hooks.StatusFile(sess.ID)); os.IsNotExist(err) {
+		return true
 	}
-	stat := sysstat.Trees([]int{pid})[pid]
-	return !stat.OK || stat.Procs > 1, hasInput && stat.OK
+	stat := probe()
+	return !stat.OK || stat.Procs > 1
+}
+
+// A shell can gain a different agent without changing the pane PID. A
+// recognized replacement must wait for the poll to adopt its tool and
+// derive readiness with that tool's rules.
+func (p *Runner) canDeliverToPane(sess store.Session, stat sysstat.ProcStat) bool {
+	return stat.OK && stat.Procs > 1 && detectRelaunchedTool(sess.Tool, stat.Children, p.binaries) == ""
 }
