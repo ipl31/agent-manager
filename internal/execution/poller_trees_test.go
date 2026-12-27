@@ -4,7 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/sysstat"
+	"github.com/YoanWai/agent-manager/internal/testenv"
 )
 
 func TestProcessTreeSampleCadence(t *testing.T) {
@@ -52,5 +54,61 @@ func TestProcessTreeSampleCadence(t *testing.T) {
 	sample.refresh(now.Add(2*time.Second), nil, scan)
 	if scans != 3 || len(sample.trees) != 0 || !sample.at.IsZero() {
 		t.Fatalf("empty sample: %d scans, trees %v, time %v", scans, sample.trees, sample.at)
+	}
+}
+
+func TestPollChecksChildExitAndRelaunchUnderSamePanePID(t *testing.T) {
+	m := buildModel(t)
+	sess := spawnedSession(t, m, "claude-hooked")
+	panes, err := m.tmux.Panes()
+	testenv.Must(t, err)
+	pid := panes[sess.ID].PID
+	waitForChild := func(want bool) {
+		t.Helper()
+		if !testenv.WaitFor(5*time.Second, func() bool {
+			stat := sysstat.Trees([]int{pid})[pid]
+			return stat.OK && (stat.Procs > 1) == want
+		}) {
+			t.Fatalf("pane PID %d did not reach child present = %t", pid, want)
+		}
+	}
+	waitForChild(true)
+	m.poller.processTrees.at = time.Time{}
+	testenv.Must(t, m.poller.Step().Err)
+	if stat := m.poller.processTrees.trees[pid]; stat.Procs < 2 {
+		t.Fatalf("expected an agent in the cached tree: %+v", stat)
+	}
+
+	testenv.Must(t, m.tmux.SendKeys(sess.ID, "C-c"))
+	waitForChild(false)
+	// Give the cached live-agent path a resting hook and a queued message.
+	writeHookStatus(t, m, sess.ID, status.Idle)
+	id := queueMessage(t, m, sess.ID, "do not deliver to the shell")
+	m.poller.processTrees.at = time.Now()
+	sample := m.poller.processTrees.at
+	testenv.Must(t, m.poller.Step().Err)
+	msg, queued, err := m.store.HeadMessage(sess.ID)
+	testenv.Must(t, err)
+	if !queued || msg.ID != id || !msg.ClaimedAt.IsZero() {
+		t.Fatalf("message was acted on after the child exited: %+v, queued = %t", msg, queued)
+	}
+	if _, ok := m.hooks.Read(sess.ID); ok || m.poller.processTrees.at != sample {
+		t.Fatal("the hook should be cleared using fresh liveness without resampling the gauges")
+	}
+	testenv.Must(t, m.store.MarkDropped(id, time.Now()))
+
+	m.poller.processTrees.at = time.Time{}
+	testenv.Must(t, m.poller.Step().Err)
+	if stat := m.poller.processTrees.trees[pid]; stat.Procs != 1 {
+		t.Fatalf("expected only the shell in the cached tree: %+v", stat)
+	}
+	testenv.Must(t, m.tmux.RunInPane(sess.ID, nil, m.cfg.CLIs[sess.Tool].Command))
+	waitForChild(true)
+	writeHookStatus(t, m, sess.ID, status.Working)
+	m.poller.processTrees.at = time.Now()
+	sample = m.poller.processTrees.at
+	testenv.Must(t, m.poller.Step().Err)
+	if report, ok := m.hooks.Read(sess.ID); !ok || report.State != status.Working || m.poller.processTrees.at != sample {
+		t.Fatalf("new child lost its hook or resampled the gauges: %+v, found = %t", report, ok)
 	}
 }

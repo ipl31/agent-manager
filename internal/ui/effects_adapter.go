@@ -163,6 +163,9 @@ func (m *Model) handleEffectCompleted(msg uieffects.Completed) (tea.Model, tea.C
 	mirroredSwap := false
 	if request, ok := job.Request.(uirailpersist.Request); ok && msg.Err == nil {
 		switch request.Mutation.Kind {
+		case uirail.SwapConnection:
+			// Workspace listings do not carry connection order.
+			mirroredSwap = true
 		case uirail.SwapSession, uirail.SwapGroup:
 			mirroredSwap = true
 			if msg.FinishedAt.After(m.effects.latestRailSwap) {

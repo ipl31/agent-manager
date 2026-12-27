@@ -1,13 +1,16 @@
 package ui
 
 import (
-	"github.com/YoanWai/agent-manager/internal/remote"
-	uiconnections "github.com/YoanWai/agent-manager/internal/ui/connections"
+	"context"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/YoanWai/agent-manager/internal/execution"
+	"github.com/YoanWai/agent-manager/internal/remote"
 	"github.com/YoanWai/agent-manager/internal/store"
+	uiconnections "github.com/YoanWai/agent-manager/internal/ui/connections"
 	uilink "github.com/YoanWai/agent-manager/internal/ui/connections/link"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
 	tea "github.com/charmbracelet/bubbletea"
@@ -363,5 +366,41 @@ func TestQuitAfterEscDuringASavingConnectionMoveWaitsForTheUndo(t *testing.T) {
 	}
 	if _, ok := m.nextEffectCmd()().(tea.QuitMsg); !ok {
 		t.Fatal("the drained quit did not finish")
+	}
+}
+
+func TestConnectionSwapDoesNotWakeLocalPoller(t *testing.T) {
+	m := connectionsModel(t, &fakeSSH{}, "box", "gpu")
+	m.poller.options.Interval = time.Hour
+	m.poller.runner = execution.New(m.poller.dependencies, m.poller.options)
+	m.rail.Focus(boxRow)
+	m.pressList(t, "J")
+	want := []string{"gpu", "box"}
+	if got := railConnections(m); !slices.Equal(got, want) {
+		t.Fatalf("rail order = %v, want %v", got, want)
+	}
+	if got := storedConnections(t, m); !slices.Equal(got, want) {
+		t.Fatalf("stored order = %v, want %v", got, want)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	results := m.poller.results(ctx)
+	defer func() {
+		cancel()
+		for range results {
+		}
+	}()
+	select {
+	case result := <-results:
+		if result.Err != nil {
+			t.Fatal(result.Err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("initial poll did not complete")
+	}
+	select {
+	case <-results:
+		t.Fatal("connection swap woke the local poller")
+	case <-time.After(time.Second):
 	}
 }

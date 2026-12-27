@@ -426,18 +426,17 @@ func (p *Runner) step(ctx context.Context) Result {
 			liveIDs = append(liveIDs, sess.ID)
 		}
 	}
-	p.processTrees.refresh(time.Now(), livePIDs, sysstat.Trees)
+	treeSampled := p.processTrees.refresh(time.Now(), livePIDs, sysstat.Trees)
 	// Where one tmux call reads every pane, the pass reads them all ahead of
 	// the rows, until a send or a delivery: that can take seconds, and a
 	// capture taken before it describes the pane as it was then.
 	readAhead := tmux.CapturesAsList
 	var captured, histories map[string]string
-	var awaiting map[string]int
+	awaiting, err := p.store.QueuedCounts()
+	if err != nil {
+		return Result{Err: err}
+	}
 	if readAhead {
-		var err error
-		if awaiting, err = p.store.QueuedCounts(); err != nil {
-			return Result{Err: err}
-		}
 		captured = p.tmux.CapturePanes(liveIDs)
 		histories = p.quoteHistories(ctx, sessions, captured)
 	}
@@ -506,13 +505,11 @@ func (p *Runner) step(ctx context.Context) Result {
 				if sess.ID == selectedID {
 					proc = stat
 				}
+			}
+			if treeSampled && stat.OK {
 				if err := p.applyRelaunchedTool(&sessions[i], stat.Children); err != nil {
 					return Result{Err: err}
 				}
-				// The rest of this pass reads its own copy of the row, so a
-				// retyped session derives its status under the new tool's
-				// rules this tick rather than the next one.
-				sess.Tool, sess.AgentSessionID = sessions[i].Tool, sessions[i].AgentSessionID
 			}
 			// The pane pid is the shell; the agent runs as its child. A
 			// tree of one process means the agent is gone. A failed ps
@@ -536,7 +533,9 @@ func (p *Runner) step(ctx context.Context) Result {
 				delete(histories, sess.ID)
 			}
 			if readable {
+				hasInput := len(sess.PendingInputs) > 0 || awaiting[sess.ID] > 0
 				paneLastLines[sess.ID], panePrompts[sess.ID] = p.rowLines(ctx, sess, pane, panes[sess.ID].Path, histories)
+				agentAlive, canCheckDelivery := p.paneLiveness(sess, pid, agentAlive, hasInput)
 				derived, err := p.derivePaneStatus(sess, pane, agentAlive, paneHashes)
 				if err != nil {
 					return Result{Err: err}
@@ -550,7 +549,10 @@ func (p *Runner) step(ctx context.Context) Result {
 					newStatus = status.Starting
 				}
 				deliveryFailed := false
-				sent, err := p.maybeSendPendingInputWhenReady(sess, pane, newStatus, agentAlive)
+				var sent bool
+				if canCheckDelivery {
+					sent, err = p.maybeSendPendingInputWhenReady(sess, pane, newStatus, agentAlive)
+				}
 				if err != nil {
 					deliveryErrs = append(deliveryErrs, err)
 					observed = false
@@ -580,7 +582,7 @@ func (p *Runner) step(ctx context.Context) Result {
 				// describing the moment before it was typed, so the message
 				// waits for the next capture rather than landing on a pane
 				// that is already starting a turn.
-				if fresh && !sent && len(sessions[i].PendingInputs) == 0 {
+				if canCheckDelivery && awaiting[sess.ID] > 0 && !sent && len(sessions[i].PendingInputs) == 0 {
 					delivered, err = p.maybeDeliverInbox(sess, pane, derived, agentAlive)
 					if err != nil {
 						deliveryErrs = append(deliveryErrs, err)

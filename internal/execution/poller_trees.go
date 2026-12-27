@@ -2,9 +2,11 @@ package execution
 
 import (
 	"maps"
+	"os"
 	"slices"
 	"time"
 
+	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/sysstat"
 )
 
@@ -15,13 +17,13 @@ type processTreeSample struct {
 	memTotal uint64
 }
 
-func (s *processTreeSample) refresh(now time.Time, roots map[int]string, scan func([]int) map[int]sysstat.ProcStat) {
+func (s *processTreeSample) refresh(now time.Time, roots map[int]string, scan func([]int) map[int]sysstat.ProcStat) bool {
 	if now.Sub(s.at) < statsSampleEvery && maps.Equal(roots, s.roots) {
-		return
+		return false
 	}
 	if len(roots) == 0 {
 		*s = processTreeSample{}
-		return
+		return false
 	}
 	trees := scan(slices.Collect(maps.Keys(roots)))
 	ncpu := sysstat.LogicalCPUs()
@@ -38,4 +40,20 @@ func (s *processTreeSample) refresh(now time.Time, roots map[int]string, scan fu
 		trees[pid] = stat
 	}
 	*s = processTreeSample{at: now, roots: roots, trees: trees, memTotal: memTotal}
+	return true
+}
+
+// A shell can lose or gain its agent without changing the pane PID. Probe
+// after capture before delivering input or acting on a possible stale hook.
+func (p *Runner) paneLiveness(sess store.Session, pid int, cachedAlive, hasInput bool) (alive, canCheckDelivery bool) {
+	checkExit := false
+	if !cachedAlive && p.clis[sess.Tool].StatusHooks != nil {
+		_, err := os.Stat(p.hooks.StatusFile(sess.ID))
+		checkExit = !os.IsNotExist(err)
+	}
+	if !hasInput && !checkExit {
+		return true, false
+	}
+	stat := sysstat.Trees([]int{pid})[pid]
+	return !stat.OK || stat.Procs > 1, hasInput && stat.OK
 }
