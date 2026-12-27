@@ -194,10 +194,14 @@ func TestReorderSurvivesInFlightPoll(t *testing.T) {
 	loadStoredRows(t, m)
 	pollListed := slices.Clone(m.workspace.sessions)
 	pollAt := time.Now()
+	previousFence := m.effects.latestObservation
 	m.selectSessionRow(t, "alpha")
 	updated, _ := m.handleKey(tea.KeyMsg{Type: tea.KeyShiftDown})
 	m = updated.(*Model)
 	m.drainEffects(t)
+	if !m.listingFenced(pollAt) || m.effects.latestObservation != previousFence {
+		t.Fatal("a saved swap must fence the old listing without asking for an immediate retry")
+	}
 	if got, want := listSessionIDs(t, m.services.store), []string{"b", "a", "c"}; !slices.Equal(got, want) {
 		t.Fatalf("stored order after first shift+down = %v want %v", got, want)
 	}

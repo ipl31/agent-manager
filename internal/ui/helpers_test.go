@@ -297,8 +297,10 @@ func (m *Model) applyCmd(t *testing.T, cmd tea.Cmd) {
 // freshListingAt orders a hand-built listing after every observation it confirms.
 func (m *Model) freshListingAt() time.Time {
 	at := m.workspace.lastListedAt
-	if m.effects.latestObservation.After(at) {
-		at = m.effects.latestObservation
+	for _, fence := range []time.Time{m.effects.latestObservation, m.effects.latestRailSwap} {
+		if fence.After(at) {
+			at = fence
+		}
 	}
 	for _, launched := range m.ledger.lifecycle.Launched {
 		if launched.After(at) {

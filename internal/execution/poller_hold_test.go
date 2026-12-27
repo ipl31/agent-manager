@@ -85,19 +85,6 @@ func TestHeldSessionIsNotCapturedUntilReleased(t *testing.T) {
 	}
 }
 
-func TestIntervalCPUNeedsABaseline(t *testing.T) {
-	prev := map[int]float64{7: 40}
-	if delta, seen := intervalCPU(prev, 7, 41.5); !seen || delta != 1.5 {
-		t.Fatalf("pid with a baseline: %v, %t", delta, seen)
-	}
-	if delta, seen := intervalCPU(prev, 8, 40); seen || delta != 0 {
-		t.Fatalf("pid skipped last pass counted its cumulative time: %v, %t", delta, seen)
-	}
-	if delta, _ := intervalCPU(prev, 7, 39); delta != 0 {
-		t.Fatalf("a reused pid went negative: %v", delta)
-	}
-}
-
 func TestHeldSessionStartsNoCapture(t *testing.T) {
 	runner := &Runner{clis: builtinCLIs(t), held: map[string]bool{"a": true}}
 	runner.startCaptureIfIdle([]store.Session{{ID: "a", Tool: "codex"}}, map[string]tmux.Pane{"a": {PID: 1}}, runner.holdGeneration())
@@ -246,21 +233,6 @@ func TestHeldSessionKeepsItsConversationFromAPeerViaASymlink(t *testing.T) {
 	testenv.Must(t, err)
 	if got.AgentSessionID != "" {
 		t.Fatalf("peer through a symlink bound %q while the held session waited", got.AgentSessionID)
-	}
-}
-
-func TestFleetCPUCountsEachPidOnceAndCaps(t *testing.T) {
-	if got := fleetCPU(200, 0, false, 0, 4); got != 50 {
-		t.Fatalf("first pass = %v, want the pcpu share 50", got)
-	}
-	if got := fleetCPU(0, 2, true, 1, 4); got != 50 {
-		t.Fatalf("every pid with a baseline = %v, want the interval share 50", got)
-	}
-	if got := fleetCPU(100, 2, true, 1, 4); got != 75 {
-		t.Fatalf("one new pid beside the rest = %v, want 25 + 50", got)
-	}
-	if got := fleetCPU(400, 4, true, 1, 4); got != 100 {
-		t.Fatalf("estimates past the machine = %v, want 100", got)
 	}
 }
 

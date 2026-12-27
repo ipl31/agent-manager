@@ -323,7 +323,7 @@ func (m *Model) refreshCmd() tea.Cmd {
 // listingFenced reports a listing no newer than the last committed mutation,
 // whose rows would show the store as it was before that mutation.
 func (m *Model) listingFenced(listedAt time.Time) bool {
-	return !listedAt.IsZero() && !m.effects.latestObservation.IsZero() && !listedAt.After(m.effects.latestObservation)
+	return !listedAt.IsZero() && (!listedAt.After(m.effects.latestObservation) || !listedAt.After(m.effects.latestRailSwap))
 }
 
 func (m *Model) routeRefreshMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
@@ -341,7 +341,7 @@ func (m *Model) routeRefreshMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		if !staleListing && !msg.listedAt.IsZero() {
 			m.workspace.lastListedAt = msg.listedAt
 		}
-		if fenced {
+		if fenced && !msg.listedAt.After(m.effects.latestObservation) {
 			m.requestRefresh()
 		}
 		m.startup.Booting = false

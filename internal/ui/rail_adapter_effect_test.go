@@ -775,12 +775,20 @@ func TestHandleDragReordersAndDrops(t *testing.T) {
 		createSession(t, m, name, t.TempDir(), "")
 	}
 	before := sessionOrder(m)
+	ids := rowIDs(m)
 	m = liftByHandle(t, m, before[0])
 	m = railMouse(t, m, before[2], tea.MouseActionMotion, tea.MouseButtonLeft)
 	if got := sessionOrder(m); got[2] != before[0] {
 		t.Fatalf("dragging onto the last row should move %s there, got %v", before[0], got)
 	}
 	m = railMouse(t, m, before[0], tea.MouseActionRelease, tea.MouseButtonLeft)
+	want := []string{before[1], before[2], before[0]}
+	if got := sessionOrder(m); !slices.Equal(got, want) {
+		t.Fatalf("painted order after drop = %v want %v", got, want)
+	}
+	if got, wantIDs := listSessionIDs(t, m.services.store), []string{ids[1], ids[2], ids[0]}; !slices.Equal(got, wantIDs) {
+		t.Fatalf("stored order after drop = %v want %v", got, wantIDs)
+	}
 	if m.rail.Reordering() || !m.onList() {
 		t.Fatalf("release after a drag should drop the row, reorder = %v screen = %v", m.rail.Reordering(), m.screenID())
 	}

@@ -51,7 +51,6 @@ func (m Model) swapRequest(row treeRow, delta int) (Mutation, bool) {
 			TargetPath:    target.group,
 			GroupSiblings: m.knownGroupSiblings(ParentGroup(row.group)),
 			OffsetDelta:   delta,
-			Refresh:       true,
 		}, true
 	}
 	return Mutation{
@@ -59,7 +58,6 @@ func (m Model) swapRequest(row treeRow, delta int) (Mutation, bool) {
 		SessionID:   row.sess.ID,
 		TargetID:    target.sess.ID,
 		OffsetDelta: delta,
-		Refresh:     true,
 	}, true
 }
 

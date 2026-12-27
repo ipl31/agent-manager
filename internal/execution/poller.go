@@ -112,11 +112,7 @@ type Runner struct {
 	// and parity would sample on nearly every poke, so the panel would
 	// repaint faster than the gauges move.
 	statsSampledAt time.Time
-	// prevTreeCPU / prevTreeAt drive interval agent CPU: cumulative
-	// CPU-seconds per pane root from the last poll, so host share uses
-	// the same "over this window" idea as the computer gauge.
-	prevTreeCPU map[int]float64
-	prevTreeAt  time.Time
+	processTrees   processTreeSample
 	// recaptureSeen holds the last single candidate for each launch, so a
 	// transient store update cannot bind on its first appearance.
 	recaptureSeen map[string]recaptureSighting
@@ -422,20 +418,15 @@ func (p *Runner) step(ctx context.Context) Result {
 			}
 		}
 	}
-	var livePIDs []int
+	livePIDs := make(map[int]string)
 	var liveIDs []string
 	for _, sess := range sessions {
-		if !sess.Archived && !held[sess.ID] && panes[sess.ID].PID > 0 {
-			livePIDs = append(livePIDs, panes[sess.ID].PID)
+		if !sess.Archived && !held[sess.ID] && (sess.TmuxSocket == "" || sess.TmuxSocket == socket) && panes[sess.ID].PID > 0 {
+			livePIDs[panes[sess.ID].PID] = sess.ID
 			liveIDs = append(liveIDs, sess.ID)
 		}
 	}
-	trees := sysstat.Trees(livePIDs)
-	ncpu := sysstat.LogicalCPUs()
-	memTotal, _ := sysstat.MemTotalBytes()
-	now := time.Now()
-	elapsed := now.Sub(p.prevTreeAt).Seconds()
-	haveDelta := !p.prevTreeAt.IsZero() && elapsed > 0.05
+	p.processTrees.refresh(time.Now(), livePIDs, sysstat.Trees)
 	// Where one tmux call reads every pane, the pass reads them all ahead of
 	// the rows, until a send or a delivery: that can take seconds, and a
 	// capture taken before it describes the pane as it was then.
@@ -450,12 +441,9 @@ func (p *Runner) step(ctx context.Context) Result {
 		captured = p.tmux.CapturePanes(liveIDs)
 		histories = p.quoteHistories(ctx, sessions, captured)
 	}
-	nextTreeCPU := make(map[int]float64, len(livePIDs))
-
 	preview := ""
 	var proc sysstat.ProcStat
 	var agents AgentStats
-	var cpuSecDelta float64
 	paneHashes := make(map[string]uint64, len(sessions))
 	turnMarks := make(map[string]turnMark, len(sessions))
 	paneLastLines := make(map[string]string, len(sessions))
@@ -510,21 +498,11 @@ func (p *Runner) step(ctx context.Context) Result {
 			followFailures[sess.ID] = followDuringPoll(p, &sessions[i], false, true)
 		}
 		if pid := panes[sess.ID].PID; pid > 0 {
-			stat := trees[pid]
+			stat := p.processTrees.trees[pid]
 			if stat.OK {
-				nextTreeCPU[pid] = stat.CPUSeconds
 				agents.Count++
 				agents.RSS += stat.RSS
-				var hostCPU float64
-				if delta, seen := intervalCPU(p.prevTreeCPU, pid, stat.CPUSeconds); haveDelta && seen {
-					cpuSecDelta += delta
-					hostCPU = sysstat.HostCPUFromDelta(delta, elapsed, ncpu)
-				} else {
-					hostCPU = sysstat.HostCPUPercent(stat.PCPU, ncpu)
-					agents.CPU += stat.PCPU
-				}
-				stat.CPUPercent = hostCPU
-				stat.RamPercent = sysstat.HostRAMPercent(stat.RSS, memTotal)
+				agents.CPU += stat.CPUPercent
 				if sess.ID == selectedID {
 					proc = stat
 				}
@@ -738,11 +716,9 @@ func (p *Runner) step(ctx context.Context) Result {
 	}
 
 	if agents.Count > 0 {
-		agents.CPU = fleetCPU(agents.CPU, cpuSecDelta, haveDelta, elapsed, ncpu)
-		agents.RAM = sysstat.HostRAMPercent(agents.RSS, memTotal)
+		agents.CPU = min(agents.CPU, 100)
+		agents.RAM = sysstat.HostRAMPercent(agents.RSS, p.processTrees.memTotal)
 	}
-	p.prevTreeCPU = nextTreeCPU
-	p.prevTreeAt = now
 
 	msg := Snapshot{
 		TmuxSocket:     socket,
@@ -852,27 +828,6 @@ func (p *Runner) ReflowSessions(ids []string, reflow func()) error {
 	return nil
 }
 
-// intervalCPU is the CPU time pid spent since the last pass. A pid that
-// pass skipped (held, or new) has no baseline, and its whole cumulative
-// time is no interval.
-// fleetCPU adds the pcpu of pids sampled for the first time to the interval
-// time of the rest. The two are separate estimates, so their sum is capped.
-func fleetCPU(firstSamplePCPU, intervalSeconds float64, haveDelta bool, elapsed float64, ncpu int) float64 {
-	cpu := sysstat.HostCPUPercent(firstSamplePCPU, ncpu)
-	if haveDelta {
-		cpu = min(cpu+sysstat.HostCPUFromDelta(intervalSeconds, elapsed, ncpu), 100)
-	}
-	return cpu
-}
-
-func intervalCPU(prev map[int]float64, pid int, seconds float64) (float64, bool) {
-	before, seen := prev[pid]
-	if !seen {
-		return 0, false
-	}
-	return max(seconds-before, 0), true
-}
-
 // HoldSessions runs a lifecycle action on ids while the poll carries on
 // with every other pane. It waits out a pass in flight, so no status read
 // before the action lands after it, then keeps later passes off the held
@@ -886,6 +841,12 @@ func (p *Runner) HoldSessions(ids []string, work func()) error {
 	for _, id := range ids {
 		delete(p.paneHashes, id)
 		delete(p.quietSince, id)
+	}
+	for pid, id := range p.processTrees.roots {
+		if slices.Contains(ids, id) {
+			delete(p.processTrees.roots, pid)
+			delete(p.processTrees.trees, pid)
+		}
 	}
 	p.holdMu.Lock()
 	if p.held == nil {

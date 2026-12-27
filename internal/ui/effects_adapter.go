@@ -10,6 +10,7 @@ import (
 	focusruntime "github.com/YoanWai/agent-manager/internal/ui/focus/runtime"
 	uiinstall "github.com/YoanWai/agent-manager/internal/ui/launchhint/install"
 	uiquicksend "github.com/YoanWai/agent-manager/internal/ui/quick/send"
+	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
 	uirailpersist "github.com/YoanWai/agent-manager/internal/ui/rail/persist"
 	uireviewsource "github.com/YoanWai/agent-manager/internal/ui/review/source"
 	uilifecycle "github.com/YoanWai/agent-manager/internal/ui/session/lifecycle"
@@ -23,6 +24,7 @@ import (
 type effectState struct {
 	uieffects.Queue
 	latestObservation time.Time
+	latestRailSwap    time.Time
 	// settingsErrs is what Settings saves reported while a quit drained.
 	settingsErrs []string
 }
@@ -156,9 +158,21 @@ func (m *Model) handleEffectCompleted(msg uieffects.Completed) (tea.Model, tea.C
 		m.applyInputEffect(result, msg.Err)
 		return m, m.nextEffectCmd()
 	}
+	// The rail mirrors successful swaps immediately. Fence old listings
+	// until the regular poll sees the new order without waking it per swap.
+	mirroredSwap := false
+	if request, ok := job.Request.(uirailpersist.Request); ok && msg.Err == nil {
+		switch request.Mutation.Kind {
+		case uirail.SwapSession, uirail.SwapGroup:
+			mirroredSwap = true
+			if msg.FinishedAt.After(m.effects.latestRailSwap) {
+				m.effects.latestRailSwap = msg.FinishedAt
+			}
+		}
+	}
 	switch job.Request.(type) {
 	case focusruntime.InputRequest, uiquicksend.SendRequest, uiinstall.StartRequest, uilifecycle.Request, uilifecycle.AfterTurnRequest, uirailpersist.Request, uiapply.ForkEffect, uilaunch.Request, uilaunch.GroupRequest, uiapply.RenameEffect, focusruntime.ProbeRequest, focusruntime.AckRequest, uilifecycle.AttachRequest:
-		if msg.FinishedAt.After(m.effects.latestObservation) {
+		if !mirroredSwap && msg.FinishedAt.After(m.effects.latestObservation) {
 			m.effects.latestObservation = msg.FinishedAt
 		}
 	case uireviewsource.Change:
@@ -169,7 +183,7 @@ func (m *Model) handleEffectCompleted(msg uieffects.Completed) (tea.Model, tea.C
 		}
 	}
 	command := m.applyEffect(job, msg.Result, msg.Err)
-	if m.poller != nil && pollAfterEffect(job.Request) {
+	if !mirroredSwap && m.poller != nil && pollAfterEffect(job.Request) {
 		m.requestRefresh()
 	}
 	return m, tea.Batch(command, m.nextEffectCmd())
