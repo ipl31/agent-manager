@@ -469,6 +469,9 @@ func (tr toolRules) settledBelow(after []string, skipTurnEnd bool) bool {
 			skipTurnEnd = false
 			continue
 		}
+		if !skipTurnEnd && tr.turnFooterLine != nil && tr.turnFooterLine.MatchString(trimmed) {
+			continue
+		}
 		if tr.trailingNote != nil && tr.trailingNote.MatchString(strings.TrimLeft(trimmed, " \t")) {
 			inNote = true
 			continue

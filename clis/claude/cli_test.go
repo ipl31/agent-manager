@@ -553,6 +553,7 @@ func TestComposerTellsADraftFromTheHint(t *testing.T) {
 		{"claude draft whose pen the row above reset", []string{faint + rule + reset, "❯\u00a0fix the login bug"}, 1, true},
 		{"claude opening example with no pens, as under NO_COLOR", []string{rule, "❯\u00a0" + `Try "fix lint errors"`}, 1, false},
 		{"claude draft with no pens", []string{rule, "❯\u00a0fix the login bug"}, 1, true},
+		{"claude draft quoting the auto-compact notice", []string{rule, "❯ Explain this notice:", "  4% until auto-compact", rule}, 2, true},
 		{"claude bare marker", []string{faint + rule + reset, "❯\u00a0"}, 1, false},
 		{"claude shell mode, whose row carries no prompt marker and is not read", []string{rule, "!\u00a0ls", rule}, 1, false},
 		{"caret below the captured rows of an empty composer", []string{rule, "❯\u00a0"}, 5, false},
@@ -1126,12 +1127,14 @@ func TestTurnBelowTrailingNotes(t *testing.T) {
 	for _, tc := range []struct{ name, pane, want string }{
 		{"limit with only notes below", limit + notes, status.Errored},
 		{"limit with its summary and a recap below", limit + "✻ Baked for 9s\n\n" + recap, status.Errored},
+		{"limit with its summary and a countdown below", limit + "✻ Baked for 9s\n  4% until auto-compact\n", status.Errored},
 		{"question after the limit", limit + notes + resumed + "● Moved. Shall I commit?\n\n✻ Churned for 10s\n\n", status.Waiting},
 		{"answer after the limit", limit + notes + resumed + "● Moved.\n\n✻ Churned for 10s\n\n", status.Finished},
 		{"question after a recap", limit + recap + "❯ continue\n\n● Moved. Shall I commit?\n\n✻ Churned for 10s\n\n", status.Waiting},
 		{"turn running after the limit", limit + notes + resumed + "✳ Drizzling… (6s · thinking)\n\n", status.Working},
 		{"turn running with no prompt of its own", limit + notes + "✳ Drizzling… (6s · thinking)\n\n", status.Working},
 		{"prompt after an older question", "● Shall I go on?\n\n✻ Baked for 9s\n\n" + recap + "❯ continue\n\n", status.Idle},
+		{"new output after a countdown", "● Shall I go on?\n\n✻ Baked for 9s\n  4% until auto-compact\n  More output\n", status.Idle},
 	} {
 		if got, _ := engine.Match("claude", tc.pane+composer); got != tc.want {
 			t.Errorf("%s = %q, want %q", tc.name, got, tc.want)

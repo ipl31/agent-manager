@@ -631,6 +631,7 @@ func paneRules(tool config.CLI, command string) config.CLI {
 		ActivityCutoff:   tool.ActivityCutoff,
 		InputPrefix:      tool.InputPrefix,
 		TurnEnd:          tool.TurnEnd,
+		TurnFooterLine:   tool.TurnFooterLine,
 		ChromeLine:       tool.ChromeLine,
 		ChromeBlock:      tool.ChromeBlock,
 		BlockedLine:      tool.BlockedLine,
