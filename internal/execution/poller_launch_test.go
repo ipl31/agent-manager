@@ -1,8 +1,6 @@
 package execution
 
 import (
-	"encoding/json"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -12,9 +10,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/testenv"
 )
 
-func TestLaunchNoteWaitsForPiTranscript(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("PI_CODING_AGENT_SESSION_DIR", root)
+func TestLaunchNoteWaitsForFirstTurn(t *testing.T) {
 	for _, autoNamed := range []bool{false, true} {
 		name := "named"
 		if autoNamed {
@@ -24,8 +20,7 @@ func TestLaunchNoteWaitsForPiTranscript(t *testing.T) {
 			m := buildModel(t)
 			pi := builtinCLIs(t)["pi"]
 			tool := m.poller.clis["ready-tool"]
-			tool.LaunchWithFirstNote = pi.LaunchWithFirstNote
-			tool.Transcript = pi.Transcript
+			tool.FirstTurnHook = pi.FirstTurnHook
 			m.poller.clis["ready-tool"] = tool
 
 			plan := launch.Assemble(pi, "", autoNamed, false)
@@ -48,15 +43,7 @@ func TestLaunchNoteWaitsForPiTranscript(t *testing.T) {
 					current.Status, queued, current.PendingInputs, current.PendingInputClaimed)
 			}
 
-			cwd, err := filepath.EvalSymlinks(sess.Cwd)
-			testenv.Must(t, err)
-			path := filepath.Join(root, piSessionDir(cwd), "2026-10-11T13-29-11-397Z_"+sess.AgentSessionID+".jsonl")
-			note, err := json.Marshal(plan.LaunchPrompt)
-			testenv.Must(t, err)
-			testenv.WriteFile(t, path, `{"type":"message","message":{"role":"user","content":`+string(note)+`}}`+"\n", time.Now())
-			if tail := m.poller.readTranscriptTail(sess, cwd); !tail.launchNoteSeen || tail.prompt != "" {
-				t.Fatalf("transcript pickup = %v, visible prompt = %q", tail.launchNoteSeen, tail.prompt)
-			}
+			testenv.WriteFile(t, m.poller.hooks.FirstTurnFile(sess.ID), "", time.Now())
 
 			m.applyCmd(t, m.refreshCmd())
 			current, err = m.store.Get(sess.ID)

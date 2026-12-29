@@ -88,17 +88,16 @@ func (p *Runner) quoteHistories(ctx context.Context, sessions []store.Session, c
 // it), and a deeper pane capture for everything else, taken from histories
 // when the pass already read it. pi and omp draw a prompt with no marker at
 // all, so theirs is read from their session file every time.
-func (p *Runner) rowLines(ctx context.Context, sess store.Session, pane, dir string, histories map[string]string) (quote, prompt string, launchNoteSeen bool) {
+func (p *Runner) rowLines(ctx context.Context, sess store.Session, pane, dir string, histories map[string]string) (quote, prompt string) {
 	row := p.visibleRow(sess, pane)
 	quote, prompt = row.quote, row.prompt
-	if (row.quoteAdrift || row.promptAdrift || row.promptUnreadable || p.awaitsLaunchNote(sess)) && p.readsTranscript(sess) {
-		tail := p.readTranscriptTail(sess, dir)
-		launchNoteSeen = tail.launchNoteSeen
-		if row.quoteAdrift && tail.reply != "" {
-			quote = tail.reply
+	if (row.quoteAdrift || row.promptAdrift || row.promptUnreadable) && p.readsTranscript(sess) {
+		tailPrompt, tailReply := p.transcriptTail(sess, dir)
+		if row.quoteAdrift && tailReply != "" {
+			quote = tailReply
 		}
-		if (row.promptAdrift || row.promptUnreadable) && tail.prompt != "" {
-			prompt = tail.prompt
+		if (row.promptAdrift || row.promptUnreadable) && tailPrompt != "" {
+			prompt = tailPrompt
 		}
 	} else if p.wantsHistory(sess, row) {
 		deep, read := histories[sess.ID]
@@ -115,32 +114,28 @@ func (p *Runner) rowLines(ctx context.Context, sess store.Session, pane, dir str
 			}
 		}
 	}
-	return capRunes(quote, rowQuoteCap), capRunes(prompt, rowQuoteCap), launchNoteSeen
+	return capRunes(quote, rowQuoteCap), capRunes(prompt, rowQuoteCap)
 }
 
-// readTranscriptTail reads the newest prompt and reply in a session's own
+// transcriptTail is the newest prompt and reply in a session's own
 // transcript, flattened to single lines. Claude moves the transcript with
 // a session that changes directory, so dir, where the agent sits now, is
 // tried before the launch directory.
-func (p *Runner) readTranscriptTail(sess store.Session, dir string) transcriptTailCache {
+func (p *Runner) transcriptTail(sess store.Session, dir string) (prompt, reply string) {
 	transcript := p.clis[sess.Tool].Transcript
 	started, err := launch.Of(p.store, sess, p.clis[sess.Tool])
 	if err != nil {
-		return transcriptTailCache{}
+		return "", ""
 	}
 	source, err := resolveTranscript(transcript, started, dir, sess.AgentSessionID)
 	if err != nil {
-		return transcriptTailCache{}
+		return "", ""
 	}
 	path, info := source.path, source.info
 	if cached, ok := p.transcripts[sess.ID]; ok && cached.path == path && cached.size == info.Size() && cached.modTime.Equal(info.ModTime()) {
-		return cached
+		return cached.prompt, cached.reply
 	}
-	var launchNoteSeen bool
 	cleanUser := func(text string) string {
-		if text == sess.LaunchPrompt && launch.IsStandaloneNote(text) {
-			launchNoteSeen = true
-		}
 		cleaned := launch.DeliveredPrompt(text)
 		if cleaned == "" || isManagerEcho(cleaned) {
 			return ""
@@ -149,14 +144,12 @@ func (p *Runner) readTranscriptTail(sess store.Session, dir string) transcriptTa
 	}
 	tailPrompt, tailReply, ok := transcript.Tail(path, cleanUser)
 	if !ok {
-		return transcriptTailCache{}
+		return "", ""
 	}
-	tail := transcriptTailCache{
-		path: path, size: info.Size(), modTime: info.ModTime(),
-		prompt: transcriptLine(tailPrompt), reply: transcriptLine(tailReply), launchNoteSeen: launchNoteSeen,
-	}
-	p.transcripts[sess.ID] = tail
-	return tail
+	prompt = transcriptLine(tailPrompt)
+	reply = transcriptLine(tailReply)
+	p.transcripts[sess.ID] = transcriptTailCache{path: path, size: info.Size(), modTime: info.ModTime(), prompt: prompt, reply: reply}
+	return prompt, reply
 }
 
 // transcriptLine flattens transcript text to one row. A pane reaches the

@@ -397,6 +397,22 @@ func TestEnvironmentCarriesTheChoicesEnvironment(t *testing.T) {
 
 // The launch the agent is told it belongs to is the one its row is stamped
 // with: 0 for a row's first launch, which leaves agent_launched_at unset.
+func TestEnvironmentWiresPiFirstTurnOnTheOriginalLaunch(t *testing.T) {
+	manager := hooks.NewManager(t.TempDir())
+	tool := config.CLI{Command: "cat", Adapter: shippedAdapter(t, "pi")}
+	const id = "abcd1234"
+	command, env, _, err := Environment(manager, "pi", tool, tool.Command, id, t.TempDir(), time.Time{}, nil)
+	testenv.Must(t, err)
+	if !strings.Contains(command, "agent-manager-pi-first-turn.ts") || env["AGENT_MANAGER_FIRST_TURN_FILE"] != manager.FirstTurnFile(id) {
+		t.Fatalf("initial launch = %q, first-turn file = %q", command, env["AGENT_MANAGER_FIRST_TURN_FILE"])
+	}
+	command, env, _, err = Environment(manager, "pi", tool, tool.Command, id, t.TempDir(), time.Now(), nil)
+	testenv.Must(t, err)
+	if strings.Contains(command, "agent-manager-pi-first-turn.ts") || env["AGENT_MANAGER_FIRST_TURN_FILE"] != "" {
+		t.Fatalf("relaunch = %q, first-turn file = %q", command, env["AGENT_MANAGER_FIRST_TURN_FILE"])
+	}
+}
+
 func TestEnvironmentNamesTheLaunch(t *testing.T) {
 	manager := hooks.NewManager(t.TempDir())
 	plain := config.CLI{Command: "cat"}

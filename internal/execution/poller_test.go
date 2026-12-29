@@ -2256,11 +2256,11 @@ func TestClaudeTailFollowsTheLiveTranscript(t *testing.T) {
 	p := &Runner{transcripts: map[string]transcriptTailCache{}, clis: builtin}
 
 	write(launchDir, "launch reply")
-	if reply := p.readTranscriptTail(sess, liveDir).reply; reply != "launch reply" {
+	if _, reply := p.transcriptTail(sess, liveDir); reply != "launch reply" {
 		t.Fatalf("reply = %q, want the launch transcript while the live one is absent", reply)
 	}
 	livePath := write(liveDir, "moved reply!")
-	if reply := p.readTranscriptTail(sess, liveDir).reply; reply != "moved reply!" {
+	if _, reply := p.transcriptTail(sess, liveDir); reply != "moved reply!" {
 		t.Fatalf("reply = %q, want the live transcript over a cached one of the same size and time", reply)
 	}
 
@@ -2270,7 +2270,7 @@ func TestClaudeTailFollowsTheLiveTranscript(t *testing.T) {
 	liveProject := filepath.Dir(livePath)
 	testenv.Must(t, os.Chmod(liveProject, 0o000))
 	t.Cleanup(func() { os.Chmod(liveProject, 0o755) })
-	if reply := p.readTranscriptTail(sess, liveDir).reply; reply != "" {
+	if _, reply := p.transcriptTail(sess, liveDir); reply != "" {
 		t.Fatalf("reply = %q, want nothing while the live transcript cannot be read", reply)
 	}
 }
@@ -2310,12 +2310,11 @@ func TestTranscriptTailReadsPiAndOmpSessionFiles(t *testing.T) {
 			testenv.Must(t, os.MkdirAll(dir, 0o755))
 			testenv.Must(t, os.WriteFile(filepath.Join(dir, "2026-10-11T13-29-11-397Z_abc.jsonl"), []byte(lines), 0o644))
 			sess := store.Session{ID: tc.tool, Tool: tc.tool, Cwd: cwd, AgentSessionID: "abc"}
-			tail := p.readTranscriptTail(sess, cwd)
-			prompt, reply := tail.prompt, tail.reply
+			prompt, reply := p.transcriptTail(sess, cwd)
 			if prompt != "typed straight into the pane" || reply != "the second reply" {
 				t.Fatalf("tail = %q / %q", prompt, reply)
 			}
-			if prompt := p.readTranscriptTail(store.Session{ID: tc.tool + "-new", Tool: tc.tool, Cwd: cwd, AgentSessionID: "zzz"}, cwd).prompt; prompt != "" {
+			if prompt, _ := p.transcriptTail(store.Session{ID: tc.tool + "-new", Tool: tc.tool, Cwd: cwd, AgentSessionID: "zzz"}, cwd); prompt != "" {
 				t.Fatalf("a session with no file yet read %q", prompt)
 			}
 		})

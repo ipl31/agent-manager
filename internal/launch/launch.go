@@ -135,7 +135,7 @@ func Assemble(tool config.CLI, rawPrompt string, autoNamed, proactive bool) Plan
 	note := coordinationNote(tool, proactive)
 	prompt := Prompt(note, rawPrompt, autoNamed)
 	notes := notesAfter(rawPrompt, note, autoNamed)
-	if tool.LaunchWithFirstNote && tool.PromptMode != "send" && rawPrompt == "" && len(notes) > 0 {
+	if tool.FirstTurnHook != nil && tool.PromptMode != "send" && rawPrompt == "" && len(notes) > 0 {
 		prompt, notes = notes[0], notes[1:]
 	}
 	plan := Plan{Command: WithPrompt(tool, tool.Command, prompt)}
@@ -304,6 +304,14 @@ func Environment(manager *hooks.Manager, toolName string, tool config.CLI, baseC
 		CLI: toolName, Exe: Executable(), HooksDir: manager.Dir(), Cwd: cwd,
 		SettingsFile: manager.SettingsFile(id), StatusFile: manager.StatusFile(id), TelemetryFile: manager.TelemetryFile(id, stamp),
 		SessionID: id, Launch: launch, Tracks: tracksConversations,
+	}
+	if tool.FirstTurnHook != nil && launchedAt.IsZero() {
+		target.FirstTurnFile = manager.FirstTurnFile(id)
+		hooked, err := tool.FirstTurnHook(target, command, env)
+		if err != nil {
+			return "", nil, "", err
+		}
+		command = hooked
 	}
 	if tool.Report != nil && tracksConversations {
 		reporting, err := tool.Report(target, command, env)

@@ -13,6 +13,9 @@ import (
 //go:embed extension.ts
 var extension string
 
+//go:embed first_turn.ts
+var firstTurnExtension string
+
 // Extension reports the conversation on each of events, for pi and the CLIs
 // built on it. The report runs synchronously, so two switches in quick
 // succession land in the order the agent made them. A task subagent loads the
@@ -39,4 +42,9 @@ func AddExtension(hooksDir, name string, source []byte, command string) (string,
 func addExtension(target sessionreport.Target, command string, _ map[string]string) (string, error) {
 	source := Extension(target, []string{sessionreport.SpawnedFlag}, "session_start")
 	return AddExtension(target.HooksDir, "agent-manager-pi.ts", source, command)
+}
+
+func addFirstTurnHook(target sessionreport.Target, command string, env map[string]string) (string, error) {
+	env["AGENT_MANAGER_FIRST_TURN_FILE"] = target.FirstTurnFile
+	return AddExtension(target.HooksDir, "agent-manager-pi-first-turn.ts", []byte(firstTurnExtension), command)
 }

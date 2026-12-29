@@ -167,7 +167,7 @@ func launchPromptOutstanding(sess store.Session) bool {
 }
 
 func (p *Runner) awaitsLaunchNote(sess store.Session) bool {
-	return sess.AgentLaunchedAt.IsZero() && p.clis[sess.Tool].LaunchWithFirstNote &&
+	return sess.AgentLaunchedAt.IsZero() && p.clis[sess.Tool].FirstTurnHook != nil &&
 		launch.IsStandaloneNote(sess.LaunchPrompt)
 }
 
@@ -239,12 +239,11 @@ var managerEchoOpenings = []string{
 // transcriptTailCache keeps one transcript's extraction keyed to its file
 // stats, so an unchanged transcript is not re-read every tick.
 type transcriptTailCache struct {
-	path           string
-	size           int64
-	modTime        time.Time
-	prompt         string
-	reply          string
-	launchNoteSeen bool
+	path    string
+	size    int64
+	modTime time.Time
+	prompt  string
+	reply   string
 }
 
 func (p *Runner) SetInput(includeArchived bool, selectedID string) {
@@ -570,8 +569,7 @@ func (p *Runner) step(ctx context.Context) Result {
 				delete(histories, sess.ID)
 			}
 			if readable {
-				quote, prompt, launchNoteSeen := p.rowLines(ctx, sess, pane, panes[sess.ID].Path, histories)
-				paneLastLines[sess.ID], panePrompts[sess.ID] = quote, prompt
+				paneLastLines[sess.ID], panePrompts[sess.ID] = p.rowLines(ctx, sess, pane, panes[sess.ID].Path, histories)
 				derived, err := p.derivePaneStatus(sess, pane, agentAlive, paneHashes)
 				if err != nil {
 					return Result{Err: err}
@@ -586,7 +584,7 @@ func (p *Runner) step(ctx context.Context) Result {
 				}
 				deliveryFailed := false
 				waitingForNote := p.awaitsLaunchNote(sess)
-				if waitingForNote && launchNoteSeen {
+				if waitingForNote && p.hooks.FirstTurnEnded(sess.ID) {
 					consumed, err := p.store.ConsumeLaunchNote(sess)
 					if err != nil {
 						return Result{Err: err}

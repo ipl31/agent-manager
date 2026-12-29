@@ -66,6 +66,15 @@ func (m *Manager) StatusFile(id string) string {
 	return filepath.Join(m.dir, id+".status")
 }
 
+func (m *Manager) FirstTurnFile(id string) string {
+	return filepath.Join(m.dir, id+".first-turn")
+}
+
+func (m *Manager) FirstTurnEnded(id string) bool {
+	_, err := os.Stat(m.FirstTurnFile(id))
+	return err == nil
+}
+
 // AgentFile is where a launch records the agent it started: its pid, the
 // launch and its terminal.
 func (m *Manager) AgentFile(id string) string {
@@ -80,6 +89,9 @@ func (m *Manager) TelemetryFile(id string, launch int64) string {
 // RemoveAgentFiles drops what a session's launches recorded about its agent.
 func (m *Manager) RemoveAgentFiles(id string) error {
 	if err := removeIfExists(m.AgentFile(id)); err != nil {
+		return err
+	}
+	if err := removeIfExists(m.FirstTurnFile(id)); err != nil {
 		return err
 	}
 	files, err := os.ReadDir(m.dir)

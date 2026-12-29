@@ -13,9 +13,10 @@ var definition string
 
 func CLI() (config.CLI, error) {
 	return config.ReadCLI(definition, config.Adapter{
-		Saved:      saved,
-		Transcript: &agentsession.Transcript{Path: transcriptPath, Tail: transcriptTail},
-		Models:     ReadModels,
-		Report:     addExtension,
+		Saved:         saved,
+		Transcript:    &agentsession.Transcript{Path: transcriptPath, Tail: transcriptTail},
+		Models:        ReadModels,
+		Report:        addExtension,
+		FirstTurnHook: addFirstTurnHook,
 	})
 }

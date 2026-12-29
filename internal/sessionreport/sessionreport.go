@@ -40,6 +40,8 @@ type Target struct {
 	// launch hands the CLI, and where the CLI's hooks write its status.
 	SettingsFile string
 	StatusFile   string
+	// FirstTurnFile is the mailbox that records completion of a turn.
+	FirstTurnFile string
 	// TelemetryFile is where a CLI logs this session's telemetry.
 	TelemetryFile string
 	// SessionID is the session's row, and Launch the stamp of this launch.

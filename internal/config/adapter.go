@@ -34,6 +34,11 @@ type Adapter struct {
 	// the session's status file, which outranks what the rules read. Hooks that
 	// name the conversation report it as well, and such a CLI has no Report.
 	StatusHooks func(target sessionreport.Target, command string) (string, error)
+	// FirstTurnHook lets launch pass a standalone note as the startup prompt.
+	// It wires the CLI to report the end of its first turn before the poller
+	// delivers other input. The report can also come from a later manual
+	// turn if the CLI rejected the startup prompt.
+	FirstTurnHook func(target sessionreport.Target, command string, env map[string]string) (string, error)
 
 	// Conversations finds the conversation a launch started, for a CLI that
 	// mints its own id.

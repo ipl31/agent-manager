@@ -1,6 +1,5 @@
 label = "Pi"
 command = "pi"
-launch_with_first_note = true
 icon = "\uE22C"
 # 0.84.3 is the first pi whose set_model stays in the session. Earlier
 # releases save every model the catalog asks about as the user's default.
