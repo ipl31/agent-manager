@@ -293,7 +293,7 @@ func TestTranscriptIsReadFromTheSessionsEnvironment(t *testing.T) {
 	testenv.WriteFile(t, path, `{"type":"assistant","message":{"content":[{"type":"text","text":"from the second account"}]}}`+"\n", time.Now())
 
 	p := &Runner{store: st, transcripts: map[string]transcriptTailCache{}, clis: builtin}
-	if _, reply := p.transcriptTail(sess, sess.Cwd); reply != "from the second account" {
+	if reply := p.readTranscriptTail(sess, sess.Cwd).reply; reply != "from the second account" {
 		t.Fatalf("reply = %q, want the one in the second account's folder", reply)
 	}
 }

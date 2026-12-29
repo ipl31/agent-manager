@@ -66,7 +66,8 @@ type CLI struct {
 	PromptFlag    string `toml:"prompt_flag"`
 	PromptMode    string `toml:"prompt_mode"`
 	// LaunchWithFirstNote lets the CLI submit the first standalone note
-	// when startup is complete, even if its composer appears earlier.
+	// when startup is complete, even if its composer appears earlier. The
+	// transcript must confirm pickup before automatic input can follow.
 	LaunchWithFirstNote bool `toml:"launch_with_first_note"`
 	// SessionIDFlag makes a new session launch with an id we choose (e.g.
 	// claude/grok/pi "--session-id <uuid>"), so revive can later resume that

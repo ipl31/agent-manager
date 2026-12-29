@@ -166,6 +166,11 @@ func launchPromptOutstanding(sess store.Session) bool {
 	return sess.AgentLaunchedAt.IsZero() && (sess.LaunchPrompt != "" || sess.LastPrompt != "")
 }
 
+func (p *Runner) awaitsLaunchNote(sess store.Session) bool {
+	return sess.AgentLaunchedAt.IsZero() && p.clis[sess.Tool].LaunchWithFirstNote &&
+		launch.IsStandaloneNote(sess.LaunchPrompt)
+}
+
 // holdLaunch is the status of a launch that still owes a turn on its prompt. A
 // composer at rest there means the agent has not taken the prompt yet, or that
 // its turn ended between two polls; working lets the next ones settle that turn
@@ -195,8 +200,14 @@ func (p *Runner) sawLaunchPrompt(sess store.Session, text, newestPrompt string) 
 	prompt := sess.LastPrompt
 	if prompt == "" {
 		prompt = launch.DeliveredPrompt(sess.LaunchPrompt)
+		if prompt == "" {
+			prompt = sess.LaunchPrompt
+		}
 	}
 	opening := tmux.MessageOpening(prompt)
+	if opening == "" {
+		return false
+	}
 	region, _ := p.engine.ActivityRegion(sess.Tool, text)
 	// Pi and Oh My Pi keep their transcript out of the region.
 	if region == "" {
@@ -228,11 +239,12 @@ var managerEchoOpenings = []string{
 // transcriptTailCache keeps one transcript's extraction keyed to its file
 // stats, so an unchanged transcript is not re-read every tick.
 type transcriptTailCache struct {
-	path    string
-	size    int64
-	modTime time.Time
-	prompt  string
-	reply   string
+	path           string
+	size           int64
+	modTime        time.Time
+	prompt         string
+	reply          string
+	launchNoteSeen bool
 }
 
 func (p *Runner) SetInput(includeArchived bool, selectedID string) {
@@ -558,7 +570,8 @@ func (p *Runner) step(ctx context.Context) Result {
 				delete(histories, sess.ID)
 			}
 			if readable {
-				paneLastLines[sess.ID], panePrompts[sess.ID] = p.rowLines(ctx, sess, pane, panes[sess.ID].Path, histories)
+				quote, prompt, launchNoteSeen := p.rowLines(ctx, sess, pane, panes[sess.ID].Path, histories)
+				paneLastLines[sess.ID], panePrompts[sess.ID] = quote, prompt
 				derived, err := p.derivePaneStatus(sess, pane, agentAlive, paneHashes)
 				if err != nil {
 					return Result{Err: err}
@@ -572,7 +585,26 @@ func (p *Runner) step(ctx context.Context) Result {
 					newStatus = status.Starting
 				}
 				deliveryFailed := false
-				sent, err := p.maybeSendPendingInputWhenReady(sess, pane, newStatus, agentAlive)
+				waitingForNote := p.awaitsLaunchNote(sess)
+				if waitingForNote && launchNoteSeen {
+					consumed, err := p.store.ConsumeLaunchNote(sess)
+					if err != nil {
+						return Result{Err: err}
+					}
+					if consumed {
+						waitingForNote = false
+						sess.LaunchPrompt = ""
+						sessions[i].LaunchPrompt = ""
+					}
+				}
+				var sent bool
+				if waitingForNote {
+					if agentAlive && newStatus != status.Waiting && newStatus != status.Errored {
+						newStatus = status.Starting
+					}
+				} else {
+					sent, err = p.maybeSendPendingInputWhenReady(sess, pane, newStatus, agentAlive)
+				}
 				if err != nil {
 					deliveryErrs = append(deliveryErrs, err)
 					observed = false
@@ -602,7 +634,7 @@ func (p *Runner) step(ctx context.Context) Result {
 				// describing the moment before it was typed, so the message
 				// waits for the next capture rather than landing on a pane
 				// that is already starting a turn.
-				if fresh && !sent && len(sessions[i].PendingInputs) == 0 {
+				if fresh && !waitingForNote && !sent && len(sessions[i].PendingInputs) == 0 {
 					delivered, err = p.maybeDeliverInbox(sess, pane, derived, agentAlive)
 					if err != nil {
 						deliveryErrs = append(deliveryErrs, err)

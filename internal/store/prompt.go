@@ -2,6 +2,20 @@ package store
 
 import "fmt"
 
+// ConsumeLaunchNote records pickup without adding the internal note to prompt history.
+func (s *Store) ConsumeLaunchNote(expected Session) (bool, error) {
+	result, err := s.db.Exec(`UPDATE sessions SET launch_prompt = ''
+ WHERE id = ? AND launch_prompt = ? AND agent_launched_at = 0 AND tmux_socket = ?
+ AND (created_at = ? OR (created_at > 0 AND created_at < ? AND created_at = ?))`,
+		expected.ID, expected.LaunchPrompt, expected.TmuxSocket,
+		encodeTime(expected.CreatedAt), secondsCeiling, expected.CreatedAt.Unix())
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	return affected == 1, err
+}
+
 // SetLastPromptForLaunch records a typed draft only while the captured pane
 // incarnation still owns this session row. The comparison and write are one
 // SQLite statement, so a concurrent relaunch cannot inherit an older draft.
