@@ -134,6 +134,10 @@ type Plan struct {
 func Assemble(tool config.CLI, rawPrompt string, autoNamed, proactive bool) Plan {
 	note := coordinationNote(tool, proactive)
 	prompt := Prompt(note, rawPrompt, autoNamed)
+	notes := notesAfter(rawPrompt, note, autoNamed)
+	if tool.LaunchWithFirstNote && tool.PromptMode != "send" && rawPrompt == "" && len(notes) > 0 {
+		prompt, notes = notes[0], notes[1:]
+	}
 	plan := Plan{Command: WithPrompt(tool, tool.Command, prompt)}
 	if tool.PromptMode != "send" {
 		plan.LaunchPrompt = prompt
@@ -141,7 +145,7 @@ func Assemble(tool config.CLI, rawPrompt string, autoNamed, proactive bool) Plan
 	if tool.PromptMode == "send" && prompt != "" {
 		plan.PendingInputs = append(plan.PendingInputs, prompt)
 	}
-	plan.PendingInputs = append(plan.PendingInputs, notesAfter(rawPrompt, note, autoNamed)...)
+	plan.PendingInputs = append(plan.PendingInputs, notes...)
 	if tool.SessionIDFlag != "" {
 		plan.AgentSessionID = uuid.NewString()
 		plan.Command += " " + tool.SessionIDFlag + " " + plan.AgentSessionID

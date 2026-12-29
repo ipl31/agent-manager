@@ -106,6 +106,36 @@ func TestAssembleRoutesPromptAndDirective(t *testing.T) {
 	}
 }
 
+func TestAssemblePiLaunchesWithTheFirstStandaloneNote(t *testing.T) {
+	cfg, err := clis.Default()
+	testenv.Must(t, err)
+	tool := cfg.CLIs["pi"]
+	for _, tc := range []struct {
+		name      string
+		rawPrompt string
+		autoNamed bool
+		proactive bool
+		first     string
+		pending   []string
+	}{
+		{name: "named", first: OnRequestCoordinationNote},
+		{name: "named proactive", proactive: true, first: ProactiveCoordinationNote},
+		{name: "auto-named", autoNamed: true, first: DeferredRenameDirective, pending: []string{OnRequestCoordinationNote}},
+		{name: "slash command", rawPrompt: "/compact", autoNamed: true, first: "/compact", pending: []string{DeferredRenameDirective, OnRequestCoordinationNote}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := Assemble(tool, tc.rawPrompt, tc.autoNamed, tc.proactive)
+			wantCommand := "pi " + tmux.ShellQuote(tc.first) + " --session-id " + plan.AgentSessionID
+			if plan.AgentSessionID == "" || plan.Command != wantCommand || plan.LaunchPrompt != tc.first {
+				t.Fatalf("launch = %+v, want command %q and launch prompt %q", plan, wantCommand, tc.first)
+			}
+			if !slices.Equal(plan.PendingInputs, tc.pending) {
+				t.Fatalf("pending inputs = %q, want %q", plan.PendingInputs, tc.pending)
+			}
+		})
+	}
+}
+
 func TestAssembleNotesCoordinationOnlyForToolsWithoutMCP(t *testing.T) {
 	for _, mode := range []struct {
 		proactive bool
