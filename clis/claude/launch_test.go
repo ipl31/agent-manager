@@ -1,16 +1,14 @@
 package claude
 
 import (
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
-	"unicode/utf16"
 
 	"github.com/YoanWai/agent-manager/internal/clitest"
 	"github.com/YoanWai/agent-manager/internal/hooks"
@@ -20,40 +18,46 @@ import (
 	"github.com/YoanWai/agent-manager/internal/tmux"
 )
 
-// hookScript is the script a hook command runs: the command itself, or on
-// Windows the PowerShell its -EncodedCommand carries.
-func hookScript(t *testing.T, command string) string {
+const spacedExe = `C:\Program Files\Agent Manager\agent-manager.exe`
+
+func assertStatusHook(t *testing.T, hook hookCommand, action, scriptFragment string) {
 	t.Helper()
-	if runtime.GOOS != "windows" {
-		return command
+	if hook.Type != "command" {
+		t.Fatalf("hook type = %q, want command", hook.Type)
 	}
-	encoded, ok := strings.CutPrefix(command, "powershell.exe -NoProfile -NonInteractive -EncodedCommand ")
-	if !ok {
-		t.Fatalf("hook command %q does not run an encoded PowerShell script", command)
+	if runtime.GOOS == "windows" {
+		if hook.Command != spacedExe || !slices.Equal(hook.Args, []string{"hook-status", action}) {
+			t.Fatalf("hook = %+v, want direct exec of %q with hook-status %s", hook, spacedExe, action)
+		}
+	} else if len(hook.Args) != 0 || !strings.Contains(hook.Command, scriptFragment) {
+		t.Fatalf("hook = %+v, want shell command containing %q", hook, scriptFragment)
 	}
-	raw, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || len(raw)%2 != 0 {
-		t.Fatalf("hook command %q carries no UTF-16LE base64: %v", command, err)
-	}
-	units := make([]uint16, len(raw)/2)
-	for i := range units {
-		units[i] = binary.LittleEndian.Uint16(raw[2*i:])
-	}
-	return string(utf16.Decode(units))
 }
 
-// stateWrite is the part of a hook script that writes state.
-func stateWrite(state string) string {
+func fireStatusHook(t *testing.T, hook hookCommand, path, input string) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
-		return "'" + state + "')"
+		if len(hook.Args) != 2 || hook.Args[0] != "hook-status" {
+			t.Fatalf("unexpected exec hook: %+v", hook)
+		}
+		t.Setenv(hooks.EnvStatusFile, path)
+		if err := HookStatus(hook.Args[1:], strings.NewReader(input)); err != nil {
+			t.Fatalf("run exec hook: %v", err)
+		}
+		return
 	}
-	return "printf " + state
+	cmd := exec.Command("sh", "-c", hook.Command)
+	cmd.Env = append(os.Environ(), hooks.EnvStatusFile+"="+path)
+	cmd.Stdin = strings.NewReader(input)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("run shell hook: %v: %s", err, out)
+	}
 }
 
 func launchOf(manager *hooks.Manager, id, launch string) sessionreport.Target {
 	return sessionreport.Target{
 		HooksDir: manager.Dir(), SettingsFile: manager.SettingsFile(id), StatusFile: manager.StatusFile(id),
-		SessionID: id, Launch: launch,
+		SessionID: id, Launch: launch, Exe: spacedExe,
 	}
 }
 
@@ -72,38 +76,31 @@ func decodeWrittenSettings(t *testing.T, target sessionreport.Target, trackComma
 }
 
 func TestWriteSettingsWritesValidHookJSON(t *testing.T) {
-	var parsed struct {
-		Hooks map[string][]struct {
-			Matcher string `json:"matcher"`
-			Hooks   []struct {
-				Type    string `json:"type"`
-				Command string `json:"command"`
-			} `json:"hooks"`
-		} `json:"hooks"`
-	}
+	var parsed settingsFile
 	decodeWrittenSettings(t, launchOf(hooks.NewManager(t.TempDir()), "abcd1234", "0"), "", &parsed)
-	events := []string{"UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Notification", "Stop", "StopFailure", "SessionStart", "SessionEnd"}
+	events := map[string]struct{ action, script string }{
+		"UserPromptSubmit":  {hooks.Submitted, "printf " + hooks.Submitted},
+		"PreToolUse":        {hookTool, "printf " + status.Working},
+		"PostToolUse":       {hookTool, "printf " + status.Working},
+		"PermissionRequest": {hookPermission, "printf '" + status.Waiting},
+		"Notification":      {hookNotice, "printf " + status.Waiting},
+		"Stop":              {status.Finished, "printf " + status.Finished},
+		"StopFailure":       {status.Errored, "printf " + status.Errored},
+		"SessionStart":      {status.Idle, "printf " + status.Idle},
+		"SessionEnd":        {hookEnd, "rm -f"},
+	}
 	if len(parsed.Hooks) != len(events) {
 		t.Fatalf("hooks has %d events, want %d: %v", len(parsed.Hooks), len(events), parsed.Hooks)
 	}
-	target := `"$` + hooks.EnvStatusFile + `"`
-	if runtime.GOOS == "windows" {
-		target = `$env:` + hooks.EnvStatusFile
-	}
-	for _, event := range events {
-		matchers, ok := parsed.Hooks[event]
-		if !ok {
-			t.Fatalf("event %s missing from settings", event)
+	for event, want := range events {
+		matchers := parsed.Hooks[event]
+		if len(matchers) != 1 || len(matchers[0].Hooks) != 1 {
+			t.Fatalf("event %s has unexpected hooks: %+v", event, matchers)
 		}
-		for _, matcher := range matchers {
-			for _, hook := range matcher.Hooks {
-				if hook.Type != "command" {
-					t.Fatalf("event %s hook type = %q, want command", event, hook.Type)
-				}
-				if !strings.Contains(hookScript(t, hook.Command), target) {
-					t.Fatalf("event %s command does not write the status file: %q", event, hook.Command)
-				}
-			}
+		hook := matchers[0].Hooks[0]
+		assertStatusHook(t, hook, want.action, want.script)
+		if runtime.GOOS != "windows" && !strings.Contains(hook.Command, `"$`+hooks.EnvStatusFile+`"`) {
+			t.Fatalf("event %s command does not reference the status file: %q", event, hook.Command)
 		}
 	}
 	for _, event := range []string{"PreToolUse", "PostToolUse"} {
@@ -122,23 +119,12 @@ func TestWriteSettingsWritesValidHookJSON(t *testing.T) {
 			t.Fatalf("Notification matcher %q subscribes to %s", notification.Matcher, unwanted)
 		}
 	}
-	if command := hookScript(t, notification.Hooks[0].Command); !strings.Contains(command, stateWrite(status.Waiting)) || strings.Contains(command, "grep") {
-		t.Fatalf("Notification command = %q, want a plain %s write", command, status.Waiting)
-	}
 	if got := parsed.Hooks["SessionStart"][0].Matcher; got != "startup|resume|clear" {
 		t.Fatalf("SessionStart matcher = %q, want startup|resume|clear", got)
 	}
 	stopFailure := parsed.Hooks["StopFailure"][0]
 	if stopFailure.Matcher != "" {
 		t.Fatalf("StopFailure matcher = %q, want every error type", stopFailure.Matcher)
-	}
-	if command := hookScript(t, stopFailure.Hooks[0].Command); !strings.Contains(command, stateWrite(status.Errored)) {
-		t.Fatalf("StopFailure command = %q, want a plain %s write", command, status.Errored)
-	}
-	// A prompt a hook of the user's blocks fires nothing after this one, so
-	// it must not claim the turn is running.
-	if command := hookScript(t, parsed.Hooks["UserPromptSubmit"][0].Hooks[0].Command); !strings.Contains(command, stateWrite(hooks.Submitted)) {
-		t.Fatalf("UserPromptSubmit command = %q, want a plain %s write", command, hooks.Submitted)
 	}
 }
 
@@ -167,11 +153,12 @@ func TestWriteSettingsReportsEveryConversationStart(t *testing.T) {
 	if len(starts) != 2 {
 		t.Fatalf("SessionStart entries = %+v, want the status write and the report", starts)
 	}
-	if starts[0].Matcher != "startup|resume|clear" || starts[0].Hooks[0].Command != statusCommand(status.Idle) {
+	if starts[0].Matcher != "startup|resume|clear" {
 		t.Fatalf("status entry = %+v", starts[0])
 	}
+	assertStatusHook(t, starts[0].Hooks[0], status.Idle, "printf "+status.Idle)
 	report := starts[1]
-	if report.Matcher != "" || len(report.Hooks) != 1 || report.Hooks[0].Command != "'/bin/am' track-conversation --tool claude --key session_id" {
+	if report.Matcher != "" || len(report.Hooks) != 1 || len(report.Hooks[0].Args) != 0 || report.Hooks[0].Command != "'/bin/am' track-conversation --tool claude --key session_id" {
 		t.Fatalf("report entry = %+v, want the track command with no matcher", report)
 	}
 }
@@ -226,35 +213,22 @@ func TestStopFailureWritesErroredForEveryErrorType(t *testing.T) {
 	decodeWrittenSettings(t, launchOf(manager, "fail1234", "0"), "", &parsed)
 	for _, errorType := range []string{"authentication_failed", "billing_error", "rate_limit", "server_error", "max_output_tokens", "unknown", "some_future_error"} {
 		t.Run(errorType, func(t *testing.T) {
-			var commands []string
+			var commands []hookCommand
 			for _, matcher := range parsed.Hooks["StopFailure"] {
 				// Claude Code reads an empty or "*" matcher as every value and anything else as a regex
 				if matcher.Matcher != "" && matcher.Matcher != "*" && !regexp.MustCompile("^(?:"+matcher.Matcher+")$").MatchString(errorType) {
 					continue
 				}
-				for _, hook := range matcher.Hooks {
-					commands = append(commands, hook.Command)
-				}
+				commands = append(commands, matcher.Hooks...)
 			}
 			if len(commands) != 1 {
 				t.Fatalf("StopFailure %s runs %d hooks, want 1", errorType, len(commands))
-			}
-			if !strings.Contains(hookScript(t, commands[0]), stateWrite(status.Errored)) {
-				t.Fatalf("StopFailure %s command = %q, want an %s write", errorType, commands[0], status.Errored)
-			}
-			if runtime.GOOS == "windows" {
-				return
 			}
 			statusFile := manager.StatusFile("fail1234")
 			if err := os.WriteFile(statusFile, []byte(status.Working), 0o644); err != nil {
 				t.Fatalf("seed working: %v", err)
 			}
-			cmd := exec.Command("sh", "-c", commands[0])
-			cmd.Env = append(os.Environ(), hooks.EnvStatusFile+"="+statusFile)
-			cmd.Stdin = strings.NewReader(`{"hook_event_name":"StopFailure","error":"` + errorType + `"}`)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("run StopFailure hook: %v: %s", err, out)
-			}
+			fireStatusHook(t, commands[0], statusFile, `{"hook_event_name":"StopFailure","error":"`+errorType+`"}`)
 			if got, ok := manager.Read("fail1234"); !ok || got.State != status.Errored {
 				t.Fatalf("status after StopFailure %s = %q, %v, want %s", errorType, got.State, ok, status.Errored)
 			}
@@ -278,17 +252,7 @@ func TestBackgroundAgentToolUseLeavesAnotherDialogWaiting(t *testing.T) {
 			input += `"agent_id":"` + agent + `","agent_type":"general-purpose",`
 		}
 		input += `"hook_event_name":"` + event + `","tool_name":"mcp__crm__update","tool_input":{"agent_id":"record-7","note":"{\"agent_id\":\"x\"}"}}`
-		command := parsed.Hooks[event][0].Hooks[0].Command
-		cmd := exec.Command("sh", "-c", command)
-		if runtime.GOOS == "windows" {
-			args := strings.Fields(command)
-			cmd = exec.Command(args[0], args[1:]...)
-		}
-		cmd.Env = append(os.Environ(), hooks.EnvStatusFile+"="+manager.StatusFile("agent123"))
-		cmd.Stdin = strings.NewReader(input)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("run %s hook: %v: %s", event, err, out)
-		}
+		fireStatusHook(t, parsed.Hooks[event][0].Hooks[0], manager.StatusFile("agent123"), input)
 	}
 	expect := func(step, want string) {
 		t.Helper()

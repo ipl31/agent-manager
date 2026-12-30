@@ -5,6 +5,7 @@ package clis
 
 import (
 	"fmt"
+	"io"
 
 	"github.com/YoanWai/agent-manager/clis/antigravity"
 	"github.com/YoanWai/agent-manager/clis/claude"
@@ -57,4 +58,9 @@ func Default() (config.Config, error) {
 		byName[folder.name] = cli
 	}
 	return config.New(byName)
+}
+
+// HookStatus handles the status hook from a managed agent.
+func HookStatus(args []string, input io.Reader) error {
+	return claude.HookStatus(args, input)
 }

@@ -1,5 +1,7 @@
 label = "Claude Code"
 command = "claude"
+# Windows status hooks use the command hook args array.
+minimum_version = "2.1.139"
 # Claude Code names the conversation in this variable for Bash, hooks and MCP
 # servers, and an MCP server keeps the one it was started with.
 conversation_env = "CLAUDE_CODE_SESSION_ID"

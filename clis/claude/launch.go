@@ -14,8 +14,9 @@ import (
 )
 
 type hookCommand struct {
-	Type    string `json:"type"`
-	Command string `json:"command"`
+	Type    string   `json:"type"`
+	Command string   `json:"command"`
+	Args    []string `json:"args,omitempty"`
 }
 
 type hookMatcher struct {
@@ -34,28 +35,30 @@ type settingsFile struct {
 // block, so the matcher names the two that do.
 const blockingNotifications = "permission_prompt|elicitation_dialog"
 
-func settingsContent(sessionID, launch, statusFile, trackCommand string) ([]byte, error) {
-	hook := func(matcher, command string) []hookMatcher {
-		return []hookMatcher{{Matcher: matcher, Hooks: []hookCommand{{Type: "command", Command: command}}}}
+func settingsContent(target sessionreport.Target, trackCommand string) ([]byte, error) {
+	hook := func(matcher string, command hookCommand) []hookMatcher {
+		return []hookMatcher{{Matcher: matcher, Hooks: []hookCommand{command}}}
 	}
-	report := func(matcher, state string) []hookMatcher { return hook(matcher, statusCommand(state)) }
+	report := func(matcher, state string) []hookMatcher {
+		return hook(matcher, statusCommand(target.Exe, state))
+	}
 	content := settingsFile{
 		// /background and the agent view rerun the conversation in Claude Code's daemon, under another session's environment.
-		Env: map[string]string{hooks.EnvSessionID: sessionID, hooks.EnvLaunch: launch, hooks.EnvStatusFile: statusFile},
+		Env: map[string]string{hooks.EnvSessionID: target.SessionID, hooks.EnvLaunch: target.Launch, hooks.EnvStatusFile: target.StatusFile},
 		Hooks: map[string][]hookMatcher{
 			"UserPromptSubmit": report("", hooks.Submitted),
 			// a background agent's tool use runs behind a dialog it did not open
-			"PreToolUse":  hook("*", toolCommand()),
-			"PostToolUse": hook("*", toolCommand()),
+			"PreToolUse":  hook("*", toolCommand(target.Exe)),
+			"PostToolUse": hook("*", toolCommand(target.Exe)),
 			// fires as a question, permission or plan prompt opens; Notification only seconds later, and without the agent
-			"PermissionRequest": hook("*", askCommand()),
-			"Notification":      hook(blockingNotifications, noticeCommand()),
+			"PermissionRequest": hook("*", askCommand(target.Exe)),
+			"Notification":      hook(blockingNotifications, noticeCommand(target.Exe)),
 			"Stop":              report("", status.Finished),
 			// every error type ends the turn without Stop: a usage limit, a signed-out or unpaid account, a failed request
 			"StopFailure": report("", status.Errored),
 			// compact fires SessionStart in the middle of an active turn
 			"SessionStart": report("startup|resume|clear", status.Idle),
-			"SessionEnd":   {{Hooks: []hookCommand{{Type: "command", Command: sessionEndCommand()}}}},
+			"SessionEnd":   hook("", sessionEndCommand(target.Exe)),
 		},
 	}
 	if trackCommand != "" {
@@ -73,7 +76,7 @@ func writeSettings(target sessionreport.Target, trackCommand string) error {
 	if err := os.MkdirAll(target.HooksDir, 0o755); err != nil {
 		return err
 	}
-	wanted, err := settingsContent(target.SessionID, target.Launch, target.StatusFile, trackCommand)
+	wanted, err := settingsContent(target, trackCommand)
 	if err != nil {
 		return err
 	}

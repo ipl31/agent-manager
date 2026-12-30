@@ -146,6 +146,7 @@ func printHelp(w io.Writer, configDir string) error {
 
 func subcommands() map[string]func(args []string) error {
 	table := map[string]func(args []string) error{
+		"hook-status": func(args []string) error { return clis.HookStatus(args, os.Stdin) },
 		"mcp": withConfigDir(func(args []string, caller func() string, configDir string) error {
 			return withBackend(configDir, "mcp", func(backend *sessioncmd.Backend) error {
 				return mcpserver.RunWithBackend(configDir, caller(), version, backend)
