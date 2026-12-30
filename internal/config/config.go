@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -55,6 +56,8 @@ type CLI struct {
 	// MinimumVersion is the oldest release of the CLI the launch, revive,
 	// fork and catalog commands still work with. Empty skips the check.
 	MinimumVersion string `toml:"minimum_version"`
+	// MinimumVersionWindows overrides the floor on native Windows.
+	MinimumVersionWindows string `toml:"minimum_version_windows"`
 	// Install is how to get the CLI on a machine that lacks it.
 	Install deps.Recipe `toml:"install"`
 	// NotOnWindows is why native Windows cannot run the CLI, empty when it can.
@@ -416,6 +419,9 @@ func ReadCLI(definition string, adapter Adapter) (CLI, error) {
 	var cli CLI
 	if err := decodeKnown(definition, &cli); err != nil {
 		return CLI{}, err
+	}
+	if runtime.GOOS == "windows" && cli.MinimumVersionWindows != "" {
+		cli.MinimumVersion = cli.MinimumVersionWindows
 	}
 	cli.Adapter = adapter
 	return cli, nil

@@ -21,7 +21,7 @@ func installScriptContent(body string) []byte {
 	return pwsh.ScriptFile(body)
 }
 
-// mailboxRetry bounds how long a mailbox read or move waits out another
+// mailboxRetry bounds how long a mailbox operation waits out another
 // handle on the file.
 const mailboxRetry = 2 * time.Second
 
@@ -55,4 +55,12 @@ func readMailbox(path string) (raw []byte, err error) {
 
 func moveMailbox(from, to string) error {
 	return retryShared(func() error { return os.Rename(from, to) })
+}
+
+func removeMailbox(path string) error {
+	return retryShared(func() error { return os.Remove(path) })
+}
+
+func lockStatusFile(file *os.File) error {
+	return windows.LockFileEx(windows.Handle(file.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, new(windows.Overlapped))
 }

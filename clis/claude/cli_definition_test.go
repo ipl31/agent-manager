@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/YoanWai/agent-manager/internal/clitest"
@@ -22,4 +23,14 @@ func TestClaudeDefaults(t *testing.T) {
 		Unix:    "curl -fsSL https://claude.ai/install.sh | bash",
 		Windows: "irm https://claude.ai/install.ps1 | iex",
 	})
+}
+
+func TestClaudeMinimumVersionAppliesOnNativeWindows(t *testing.T) {
+	cli, err := CLI()
+	testenv.Must(t, err)
+	want := ""
+	if runtime.GOOS == "windows" {
+		want = "2.1.139"
+	}
+	clitest.WantField(t, "minimum_version", cli.MinimumVersion, want)
 }
