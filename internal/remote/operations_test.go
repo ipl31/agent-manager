@@ -498,3 +498,50 @@ func TestReadScreenFallsBackToPlainOnAnOlderHost(t *testing.T) {
 		t.Fatalf("ReadScreen = %q, %v after %d calls", got, err, len(calls))
 	}
 }
+
+func TestForkHostReply(t *testing.T) {
+	for _, tc := range []struct {
+		name, stdout, stderr, want string
+		exit                       error
+		uncertain                  bool
+	}{
+		{name: "success", stdout: `{"id":"child","name":"new"}`},
+		{name: "unsupported CLI", stderr: "agent-manager: CLI nofork has no fork_command", exit: exitStatus(1), want: "has no fork_command"},
+		{name: "old host", stderr: `agent-manager: unknown command "fork". Run agent-manager --help for usage.`, exit: exitStatus(1), want: "update agent-manager"},
+		{name: "lost connection", exit: exitStatus(255), want: "fork may have run", uncertain: true},
+		{name: "connection lost before marker", exit: exitStatus(255), want: "fork may have run", uncertain: true},
+		{name: "truncated reply", stdout: `{"id":`, want: "fork may have run", uncertain: true},
+		{name: "host recorded a fork", stderr: "the CLI recorded fork child but opening it failed", exit: exitStatus(sessioncmd.ExitMayHaveReached), want: "fork may have run", uncertain: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			c := newRawTestClient(t, func(_ context.Context, argv []string) ([]byte, []byte, error) {
+				calls++
+				if got := argv[len(argv)-2]; got != "me@gpu" {
+					t.Errorf("destination = %q", got)
+				}
+				want := []string{"fork", "--json", "--conversation=conv-1", "--", "same-id", "--it's a fork"}
+				if got := remoteWords(t, argv)[1:]; !slices.Equal(got, want) {
+					t.Errorf("words = %q, want %q", got, want)
+				}
+				stdout := outputMarker + tc.stdout
+				if tc.name == "connection lost before marker" {
+					stdout = ""
+				}
+				return []byte(stdout), []byte(tc.stderr), tc.exit
+			})
+			child, err := c.Fork(context.Background(), Ref{Host: "gpu", ID: "same-id"}, "conv-1", "--it's a fork")
+			if calls != 1 || MayHaveReached(err) != tc.uncertain {
+				t.Fatalf("calls = %d, error = %v, uncertain = %t", calls, err, MayHaveReached(err))
+			}
+			if tc.want == "" {
+				testenv.Must(t, err)
+				if child.ID != "child" {
+					t.Fatalf("child = %+v", child)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

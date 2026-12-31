@@ -2,10 +2,12 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/YoanWai/agent-manager/internal/sessioncmd"
+	uiconnections "github.com/YoanWai/agent-manager/internal/ui/connections"
 	uilink "github.com/YoanWai/agent-manager/internal/ui/connections/link"
 	uidialogs "github.com/YoanWai/agent-manager/internal/ui/dialogs"
 	uiapply "github.com/YoanWai/agent-manager/internal/ui/dialogs/apply"
@@ -197,20 +199,41 @@ func (m *Model) openFork() {
 		m.reportErr("select a session to fork")
 		return
 	}
-	if _, err := uiapply.ForkSource(m.services.cfg, entry.sess); err != nil {
+	if _, err := sessioncmd.ForkSource(m.services.cfg, entry.sess); err != nil {
 		m.reportErr(err.Error())
 		return
 	}
 	m.gens.dialog++
-	m.push(uidialogs.NewForkSurface(forkRoot{m, entry.sess}, entry.sess.Name, entry.sess.Group, int(m.gens.dialog)))
+	m.push(uidialogs.NewForkSurface(forkRoot{Model: m, source: entry.sess}, entry.sess.Name, entry.sess.Group, int(m.gens.dialog)))
 	m.syncForkFieldWidth()
 	m.clearErr()
 }
 
+func (m *Model) openRemoteFork(row uiconnections.Row) {
+	m.gens.dialog++
+	request := remoteCall(row.Host, row.Ref, row.Name)
+	request.Op = uilink.Fork
+	request.Conversation = row.AgentSessionID
+	m.push(uidialogs.NewForkSurface(forkRoot{Model: m, remote: request}, row.Name, row.Group, int(m.gens.dialog)))
+	m.syncForkFieldWidth()
+	m.clearErr()
+}
+
+func (m *Model) closeRemoteFork(gen int) {
+	for i, surface := range m.surfaces {
+		if card, ok := surface.(*uidialogs.ForkSurface); ok && card.Gen() == gen {
+			m.surfaces = slices.Delete(m.surfaces, i, i+1)
+			card.Leave(m)
+			return
+		}
+	}
+}
+
 // viewFork draws the fork card whose form the package holds.
-func (m *Model) viewFork(form *uidialogs.Fork) string {
+func (m *Model) viewFork(form *uidialogs.Fork, host string) string {
 	card := form.View(uidialogs.ForkStyles{
 		BranchGlyph: m.glyphs().BranchGlyph,
+		Host:        host,
 		Value:       uitheme.ValueStyle(),
 		Group:       lipgloss.NewStyle().Foreground(uitheme.ColorAccent2()),
 		Field:       m.formField,
@@ -247,7 +270,7 @@ func (m *Model) queueFork(request uiapply.ForkEffect) {
 
 // applyFork records the durable fork row the worker committed, then answers
 // the card that asked: an open dialog closes, a stale one keeps its edits.
-func (m *Model) applyFork(request uiapply.ForkEffect, result uiapply.ForkOutcome, err error) tea.Cmd {
+func (m *Model) applyFork(request uiapply.ForkEffect, result sessioncmd.ForkOutcome, err error) tea.Cmd {
 	launched := result.Launched
 	if launched.ID != "" {
 		m.markFreshPane(launched.ID)
@@ -523,20 +546,18 @@ func (s effectServices) dialogSources() uiapply.Sources {
 		Config:    s.cfg,
 		Panes:     s.driver,
 		Lifecycle: s.lifecycle,
-		Runner:    s.runner,
+		Driver:    s.driver,
 	}
 }
 
 // dialogPathProbe is the read-only path probe the dialog workers read with:
 // the spawn effect's, which resolves a default path the way a group form
-// does, plus the plain directory test a fork's source needs.
+// does.
 type dialogPathProbe struct{ systemDirectoryPreflight }
 
 func (p dialogPathProbe) Resolve(raw string, fallbacks []string) (string, bool) {
 	return p.resolve(raw, fallbacks)
 }
-
-func (p dialogPathProbe) ResolveDir(path string) bool { return uilaunch.IsDir(path) }
 
 func (s effectServices) dialogPathProbe() uiapply.Preflight {
 	return dialogPathProbe{systemDirectoryPreflight{git: s.gitDrv}}

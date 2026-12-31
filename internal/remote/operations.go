@@ -144,6 +144,37 @@ func typeLost(err error) error {
 	return err
 }
 
+// Fork submits once. The caller refreshes the host even if the reply was
+// lost, since the host might already have forked the conversation.
+func (c *Client) Fork(ctx context.Context, ref Ref, conversation, name string) (sessioncmd.Session, error) {
+	var child sessioncmd.Session
+	if err := validRef(ref); err != nil {
+		return child, err
+	}
+	err := c.decode(ctx, ref.Host, createTimeout, &child, "fork", "--json", "--conversation="+conversation, "--", ref.ID, name)
+	if err == nil {
+		child, err = cleanSession(child)
+		child.Warning = cleanText(child.Warning)
+		err = unreadable(ref.Host, "fork", err)
+	}
+	var failed *Error
+	if !errors.As(err, &failed) {
+		return child, err
+	}
+	if failed.exit == 1 && strings.HasPrefix(failed.Err.Error(), `unknown command "fork".`) {
+		return sessioncmd.Session{}, &Error{Host: ref.Host, Err: errors.New("update agent-manager on this host to fork sessions"), trouble: TroubleOutdated}
+	}
+	interrupted := failed.ran && (failed.exit > 128 || errors.Is(err, context.Canceled))
+	if failed.mayHaveReached || failed.answered || interrupted || Unreachable(err) {
+		return sessioncmd.Session{}, &Error{
+			Host: ref.Host, trouble: failed.trouble,
+			Err:            fmt.Errorf("fork may have run; check the source and session list before trying again: %w", failed.Err),
+			mayHaveReached: true,
+		}
+	}
+	return child, err
+}
+
 func (c *Client) Spawn(ctx context.Context, host string, opts sessioncmd.CreateSessionOptions) (sessioncmd.Session, error) {
 	args := []string{"spawn", "--json"}
 	for _, flag := range []struct{ name, value string }{

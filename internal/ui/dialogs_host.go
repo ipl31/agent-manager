@@ -56,14 +56,20 @@ func (r confirmRoot) Run() tea.Cmd {
 type forkRoot struct {
 	*Model
 	source store.Session
+	remote uilink.Call
 }
 
 func (r forkRoot) Submit(name string, gen int) tea.Cmd {
+	if r.remote.Host != "" {
+		request := r.remote
+		request.Text, request.ComposerGen = name, gen
+		return r.queueRemote(request)
+	}
 	r.queueFork(uiapply.ForkEffect{ForkRequest: uiapply.ForkRequest{Source: r.source, Name: name, Gen: gen}})
 	return r.nextEffectCmd()
 }
 
-func (r forkRoot) Paint(form *uidialogs.Fork) string { return r.viewFork(form) }
+func (r forkRoot) Paint(form *uidialogs.Fork) string { return r.viewFork(form, r.remote.Host) }
 
 // renameRoot is the root as the rename row reaches it. The request a submit
 // validated stays here: a RenameEffect names the session row and the effect

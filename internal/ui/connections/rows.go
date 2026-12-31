@@ -27,15 +27,16 @@ type Target struct {
 }
 
 type Row struct {
-	Kind     Kind
-	Host     string
-	Group    string
-	Ref      remote.Ref
-	Name     string
-	Status   string
-	Terminal bool
-	Archived bool
-	Queued   int
+	Kind           Kind
+	Host           string
+	Group          string
+	Ref            remote.Ref
+	Name           string
+	AgentSessionID string
+	Status         string
+	Terminal       bool
+	Archived       bool
+	Queued         int
 	// Terminals counts the host's terminals nested under an agent, which
 	// its delete takes with it.
 	Terminals int
@@ -102,6 +103,7 @@ func (c *Connections) Subtree(host, path string) (subgroups int, sessions []stri
 func (r Row) of(sess Session, terminal bool) Row {
 	r.Ref = remote.Ref{Host: r.Host, ID: sess.ID}
 	r.Name, r.Status, r.Group, r.Archived, r.Queued = sess.Name, sess.Status, sess.Group, sess.Archived, sess.Queued
+	r.AgentSessionID = sess.AgentSessionID
 	r.Terminal = terminal
 	return r
 }

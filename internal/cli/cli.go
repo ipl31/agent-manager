@@ -26,8 +26,8 @@ type Command func(args []string, caller func() string, configDir string) error
 // exits without an error line.
 var ErrUsageShown = errors.New("usage shown")
 
-// ExitCode is the status a failed subcommand exits with: 1, or
-// sessioncmd.ExitMayHaveReached for a prompt that may sit in the pane.
+// ExitCode distinguishes an ordinary failure from one that may have
+// submitted input or forked a conversation before it failed.
 func ExitCode(err error) int {
 	var uncertain *sessioncmd.MayHaveReachedError
 	if errors.As(err, &uncertain) {
@@ -120,7 +120,7 @@ func Help(version string, proactive bool) string {
 	if !proactive {
 		help.WriteString("Work with those other agents only when the user asks: on your own, do not list, message, spawn or wait on them, or create or claim shared tasks.\n")
 	}
-	help.WriteString("update, settings, hooks, focus and select need no caller, and issue and feature use only the exported session id. Every other command acts as the session or terminal whose pane started it, so run them from your own shell, not from a daemon or a process that outlived its pane. The exception is a Claude conversation Agent Manager launched that /background, /fork or the agent view moved out of its pane: it still acts as the session that launched it, while one started by hand has no caller. sessions, groups, snapshot, spawn, read, focus, select, wait, kill, delete, revive, archive, move, reorder, create-group and delete-group also run from a script outside Agent Manager (a move of a host::id excepted, and delete-group --with-sessions runs only there), where spawn defaults to the CLI picked in settings, the root group and the script's directory. So do send with --from <name>, whose message says no reply can reach the sender, and terminal create, send, read and close, which there open a terminal under no session and drive only terminals under none. type runs only there: it is the user's own quick bar prompt from another machine, so an agent never uses it.\n")
+	help.WriteString("update, settings, hooks, focus and select need no caller, and issue and feature use only the exported session id. Every other command acts as the session or terminal whose pane started it, so run them from your own shell, not from a daemon or a process that outlived its pane. The exception is a Claude conversation Agent Manager launched that /background, /fork or the agent view moved out of its pane: it still acts as the session that launched it, while one started by hand has no caller. sessions, groups, snapshot, spawn, read, focus, select, wait, kill, delete, revive, archive, move, reorder, create-group and delete-group also run from a script outside Agent Manager (a move of a host::id excepted, and delete-group --with-sessions runs only there), where spawn defaults to the CLI picked in settings, the root group and the script's directory. So do send with --from <name>, whose message says no reply can reach the sender, and terminal create, send, read and close, which there open a terminal under no session and drive only terminals under none. fork also runs only outside a managed session. type runs only there: it is the user's own quick bar prompt from another machine, so an agent never uses it.\n")
 	for _, section := range sections(version, nil) {
 		help.WriteString("\n" + section.title + "\n")
 		help.WriteString(usageLines(section.commands))

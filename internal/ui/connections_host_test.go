@@ -30,7 +30,7 @@ func TestRemoteFooterHitsFollowTheSelectedRow(t *testing.T) {
 		want     []string
 	}{
 		{"t1", false, []string{"!", "r", "y"}},
-		{"s2", false, []string{"!", "r", "y", "d", "@", "m", "a"}},
+		{"s2", false, []string{"!", "r", "y", "d", "f", "@", "m", "a"}},
 		{"s3", true, []string{"r", "y", "d", "m", "#"}},
 	} {
 		m.rail.SetArchived(tc.archived)

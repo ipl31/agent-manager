@@ -83,8 +83,8 @@ func TestRemoteLegendActionsByView(t *testing.T) {
 	}{
 		{"connection", rail.RemoteRow{Kind: rail.ConnectionRow}, []string{"quick prompt mode", "terminal"}, nil},
 		{"group", rail.RemoteRow{Kind: rail.GroupRow}, []string{"quick prompt mode", "terminal"}, nil},
-		{"agent", rail.RemoteRow{Kind: rail.SessionRow}, []string{"quick prompt mode", "attach over SSH", "kill", "archive"}, []string{"attach over SSH", "restore"}},
-		{"exited agent", rail.RemoteRow{Kind: rail.SessionRow, Dead: true}, []string{"kill", "revive", "archive"}, []string{"restore"}},
+		{"agent", rail.RemoteRow{Kind: rail.SessionRow}, []string{"quick prompt mode", "attach over SSH", "kill", "fork", "archive"}, []string{"attach over SSH", "restore"}},
+		{"exited agent", rail.RemoteRow{Kind: rail.SessionRow, Dead: true}, []string{"kill", "revive", "fork", "archive"}, []string{"restore"}},
 		{"shell", rail.RemoteRow{Kind: rail.SessionRow, Terminal: true}, []string{"attach over SSH", "close"}, []string{"attach over SSH"}},
 		{"exited shell", rail.RemoteRow{Kind: rail.SessionRow, Terminal: true, Dead: true}, []string{"close"}, nil},
 	} {
@@ -95,7 +95,7 @@ func TestRemoteLegendActionsByView(t *testing.T) {
 				if archived {
 					want = tc.archived
 				}
-				for _, label := range []string{"quick prompt mode", "terminal", "attach over SSH", "kill", "close", "revive", "archive", "restore"} {
+				for _, label := range []string{"quick prompt mode", "terminal", "attach over SSH", "kill", "close", "revive", "fork", "archive", "restore"} {
 					match := func(pair [2]string) bool { return pair[1] == label }
 					got := slices.ContainsFunc(legend.Leads, match) || slices.ContainsFunc(legend.Pairs, match)
 					if got != slices.Contains(want, label) {

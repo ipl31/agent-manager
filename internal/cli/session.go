@@ -19,6 +19,7 @@ import (
 
 const (
 	usageSessions      = "sessions [--archived] [--json]"
+	usageFork          = "fork <session-id> <name> [--conversation <id>] [--json]"
 	usageSnapshot      = "snapshot --json"
 	usageSpawn         = "spawn [--name <name>] [--prompt <text>] [--saved <name>] [--tool <cli>] [--model <model>] [--effort <level>] [--profile <name>] [--env <name>] [--group <path>] [--directory <path>] [--worktree] [--resume <id>] [--json]"
 	usageSend          = `send <session-id> ["<message>"] [--saved <name>] [--from <name>] [--json]`
@@ -47,6 +48,7 @@ type sessionCommands interface {
 	List(sessionID string, includeArchived bool) ([]sessioncmd.Session, error)
 	Snapshot(sessionID string) (sessioncmd.Snapshot, error)
 	Create(sessionID string, opts sessioncmd.CreateSessionOptions) (sessioncmd.Session, error)
+	Fork(caller, sourceID, conversation, name string) (sessioncmd.Session, error)
 	Send(sessionID, targetID, message string) (sessioncmd.SendResult, error)
 	SendFrom(sessionID, senderName, targetID, message string) (sessioncmd.SendResult, error)
 	Type(sessionID, targetID, prompt string) (sessioncmd.Session, error)
@@ -116,6 +118,7 @@ func sessionSectionWith(open func(string) sessionCommands) section {
 			{name: "sessions", usage: usageSessions, about: "list the agent sessions with their id, CLI, group, directory and status, archived ones only with --archived, apart from your own row; call it before delegating anything", run: bind(open, runSessions)},
 			{name: "snapshot", usage: usageSnapshot, about: "print every session, terminal and group on this host, archived ones included, and whether a manager is running here, as one JSON document another manager reads over SSH", run: bind(open, runSnapshot)},
 			{name: "spawn", usage: usageSpawn, about: "start another agent CLI on a task of its own, so independent work runs beside you instead of queued behind you", run: bind(open, runSpawn)},
+			{name: "fork", usage: usageFork, about: "fork a session on this host with its agent CLI; only for a caller with no session here", run: bind(open, runFork)},
 			{name: "send", usage: usageSend, about: "queue a message for another agent; it is typed in once that agent is at rest, so it never lands on an approval prompt", run: bind(open, runSend)},
 			{name: "type", usage: usageType, about: "type a prompt into an agent's pane and submit it now, as the user's quick bar does; only for a caller with no session here, such as a manager on another machine over SSH", run: bind(open, runType)},
 			{name: "read", usage: usageRead, about: "read what another agent's screen currently shows", run: bind(open, runRead)},
@@ -264,6 +267,21 @@ func runType(out io.Writer, sessions sessionCommands, args []string, sessionID s
 		return err
 	}
 	return emit(out, *asJSON, typed, "typed into "+sessioncmd.FormatSession(typed))
+}
+
+func runFork(out io.Writer, sessions sessionCommands, args []string, caller string) error {
+	set := newFlagSet(usageFork)
+	conversation := set.String("conversation", "", "require this source conversation")
+	asJSON := jsonFlag(set)
+	operands, err := parseCommand(out, set, args, 2, 2)
+	if err != nil {
+		return err
+	}
+	forked, err := sessions.Fork(caller, operands[0], *conversation, operands[1])
+	if err != nil {
+		return err
+	}
+	return emit(out, *asJSON, forked, "forked "+sessioncmd.FormatSession(forked))
 }
 
 func runRead(out io.Writer, sessions sessionCommands, args []string, sessionID string) error {

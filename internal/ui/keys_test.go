@@ -55,7 +55,7 @@ func TestCtrlCQuitsThroughEveryCardOverTheList(t *testing.T) {
 		"rename": func(t *testing.T, m *Model) { m.openRename() },
 		"fork": func(t *testing.T, m *Model) {
 			source := railSelectedSession(m)
-			m.push(uidialogs.NewForkSurface(forkRoot{m, source}, source.Name, source.Group, 1))
+			m.push(uidialogs.NewForkSurface(forkRoot{Model: m, source: source}, source.Name, source.Group, 1))
 		},
 		"launchhint": func(t *testing.T, m *Model) {
 			m.openLaunchHint(uiinstall.Fix{Text: "tool is missing", Command: "true", Script: "true", Binary: "tool"})

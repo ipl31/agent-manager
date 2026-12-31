@@ -81,7 +81,9 @@ func (m *Model) connectionIntent(intent uirail.Intent) (tea.Cmd, bool) {
 			return cmd, true
 		}
 	}
-	if action, refused := uiconnections.Refusals[intent.Kind]; refused {
+	if intent.Kind == uirail.Fork {
+		m.reportErr("select a session to fork")
+	} else if action, refused := uiconnections.Refusals[intent.Kind]; refused {
 		m.reportErr(uirail.RemoteRefusal(action))
 	}
 	return nil, true
@@ -102,6 +104,10 @@ func (m *Model) remoteSessionIntent(row uiconnections.Row, call uiconnections.Ca
 	}
 	if call.Op == uiconnections.OpMove {
 		m.openRemoteMove(row)
+		return nil, true
+	}
+	if call.Op == uiconnections.OpFork {
+		m.openRemoteFork(row)
 		return nil, true
 	}
 	if call.Op == uiconnections.OpNone {
@@ -352,6 +358,7 @@ func (m *Model) queueRemote(request uilink.Call) tea.Cmd {
 func (m *Model) remoteRepeat(request uilink.Call) (string, bool) {
 	refusal, guarded := map[uilink.Op]string{
 		uilink.Spawn:       "this spawn is already in progress",
+		uilink.Fork:        "this fork is already in progress",
 		uilink.Rename:      "this rename is already on its way",
 		uilink.RenameGroup: "this rename is already on its way",
 	}[request.Op]
@@ -362,7 +369,7 @@ func (m *Model) remoteRepeat(request uilink.Call) (string, bool) {
 		if job == nil {
 			continue
 		}
-		if pending, ok := job.Request.(uilink.Call); ok && pending.Op == request.Op && !pending.FromQuick() && pending.ComposerGen == request.ComposerGen {
+		if pending, ok := job.Request.(uilink.Call); ok && pending.Op == request.Op && !pending.FromQuick() && (pending.ComposerGen == request.ComposerGen || request.Op == uilink.Fork && pending.Ref == request.Ref) {
 			return refusal, true
 		}
 	}

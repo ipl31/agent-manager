@@ -28,16 +28,18 @@ const (
 	Rename
 	RenameGroup
 	Move
+	Fork
 )
 
 type Call struct {
-	Op       Op
-	Host     string
-	Ref      remote.Ref
-	Name     string
-	Text     string
-	Spawn    sessioncmd.CreateSessionOptions
-	Terminal sessioncmd.CreateTerminalOptions
+	Op           Op
+	Host         string
+	Ref          remote.Ref
+	Name         string
+	Text         string
+	Conversation string
+	Spawn        sessioncmd.CreateSessionOptions
+	Terminal     sessioncmd.CreateTerminalOptions
 	// GroupDir is the directory a new group on the host defaults to; Name
 	// carries its path.
 	GroupDir string
@@ -99,6 +101,8 @@ func Run(ctx context.Context, client *remote.Client, openers remote.Openers, cal
 		result.Session, err = client.Rename(ctx, call.Ref, call.Text)
 	case RenameGroup:
 		_, err = client.RenameGroup(ctx, call.Host, call.Name, call.Text)
+	case Fork:
+		result.Session, err = client.Fork(ctx, call.Ref, call.Conversation, call.Text)
 	case Move:
 		result.Session, err = client.Move(ctx, call.Ref, call.Group)
 	}
@@ -158,6 +162,8 @@ func (s *State) ApplyCall(root Root, call Call, result Result, err error) tea.Cm
 		}
 		root.RailConnection(RailChange{GroupHost: call.Host, Group: call.Name, ToGroup: renamed})
 		root.ReportDone("renamed group " + call.Name + " to " + renamed + on)
+	case Fork:
+		root.ReportDone("forked " + result.Session.Name + on)
 	case Move:
 		root.ReportDone("moved " + call.Name + " to " + uiframe.DisplayGroup(call.Group) + on)
 	}

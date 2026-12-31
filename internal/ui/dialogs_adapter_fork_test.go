@@ -1,10 +1,13 @@
 package ui
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,32 +18,23 @@ import (
 	"github.com/YoanWai/agent-manager/internal/agentsession"
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/hooks"
+	"github.com/YoanWai/agent-manager/internal/remote"
+	"github.com/YoanWai/agent-manager/internal/remote/remotetest"
 	"github.com/YoanWai/agent-manager/internal/sessioncmd"
 	"github.com/YoanWai/agent-manager/internal/status"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/testfixture"
 	"github.com/YoanWai/agent-manager/internal/tmux"
+	uilink "github.com/YoanWai/agent-manager/internal/ui/connections/link"
 	uidialogs "github.com/YoanWai/agent-manager/internal/ui/dialogs"
 	uiapply "github.com/YoanWai/agent-manager/internal/ui/dialogs/apply"
 	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
+	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/YoanWai/agent-manager/internal/testenv"
 )
-
-func TestExpandForkCommandQuotesPlaceholders(t *testing.T) {
-	got := uiapply.ExpandCommand("tool --fork {id} --new {new_id} --name {name} --file {session_file}", "source", "new", "Sam's fork", "/store/session.jsonl")
-	want := "tool --fork 'source' --new 'new' --name 'Sam'\\''s fork' --file '/store/session.jsonl'"
-	if runtime.GOOS == "windows" {
-		// The pane shell is PowerShell, which doubles a quote inside a
-		// single-quoted string.
-		want = "tool --fork 'source' --new 'new' --name 'Sam''s fork' --file '/store/session.jsonl'"
-	}
-	if got != want {
-		t.Fatalf("fork command = %q, want %q", got, want)
-	}
-}
 
 // captureArgsCommand is a fork command that writes the expanded
 // placeholders to file, one per line, and then runs cat. Whatever the launch
@@ -325,7 +319,8 @@ func TestShippedForkCommandsValidate(t *testing.T) {
 			continue
 		}
 		forkable++
-		if err := uiapply.ValidateForkSource(name, tool, source); err != nil {
+		source.Tool = name
+		if _, err := sessioncmd.ForkSource(cfg, source); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 		if tool.ForkKeys != "" && tool.Forks == nil {
@@ -831,7 +826,7 @@ func TestStaleForkCompletionIsDropped(t *testing.T) {
 	request := uiapply.ForkEffect{ForkRequest: uiapply.ForkRequest{Source: openFork(m).Root().(forkRoot).source, Name: openFork(m).Name(), Gen: openFork(m).Gen()}}
 	m.Pop()
 	m.openFork()
-	m.applyFork(request, uiapply.ForkOutcome{}, nil)
+	m.applyFork(request, sessioncmd.ForkOutcome{}, nil)
 	if !forkOpen(m) {
 		t.Fatal("a completion from a popped fork closed the reopened card")
 	}
@@ -1480,5 +1475,95 @@ func TestForkCardScrollsALongNameToItsCursor(t *testing.T) {
 	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")})
 	if name := openFork(m).Name(); !strings.HasPrefix(name, "xlong-name-") {
 		t.Fatalf("the resize moved the cursor off the start: %q", name)
+	}
+}
+
+func TestRemoteForkUsesCapturedHostAndRefreshesAfterLostReply(t *testing.T) {
+	for _, useMouse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("mouse=%t", useMouse), func(t *testing.T) {
+			m := buildModel(t)
+			m.layout.width, m.layout.height = 120, 34
+			snapshot := boxSnapshot()
+			snapshot.Sessions[0].AgentSessionID = "conversation"
+
+			var calls []string
+			client := testRemoteClient(t, remote.WithRunner(func(_ context.Context, argv []string) ([]byte, []byte, error) {
+				words, err := remotetest.Words(argv)
+				testenv.Must(t, err)
+				if got := argv[len(argv)-2]; got != "me@box" {
+					t.Errorf("destination = %q, want me@box", got)
+				}
+				calls = append(calls, words[1])
+				if words[1] == "fork" {
+					want := []string{"fork", "--json", "--conversation=conversation", "--", "s1", "api-fork"}
+					if !slices.Equal(words[1:], want) {
+						t.Errorf("call = %q, want %q", words[1:], want)
+					}
+					snapshot.Sessions = append(snapshot.Sessions, sessioncmd.Session{ID: "child", Name: "api-fork", Group: "web"})
+					if useMouse {
+						return remotetest.Answer(nil), nil, fakeExit(255)
+					}
+					return remotetest.Answer([]byte(`{"id":"child","name":"api-fork"}`)), nil, nil
+				}
+				reply, err := json.Marshal(snapshot)
+				return remotetest.Answer(reply), nil, err
+			}))
+			m.ssh = uilink.New(client, []store.Connection{{Name: "box", Destination: "me@box"}, {Name: "elsewhere", Destination: "me@elsewhere"}})
+			setHost(m, "box", uilink.Facts(remote.HostState{OK: true, Snapshot: snapshot}))
+			setHost(m, "elsewhere", uilink.Facts(remote.HostState{OK: true, Snapshot: snapshot}))
+			m.rail.Focus(boxSession("s1"))
+			_, _ = m.runRailIntent(uirail.Intent{Kind: uirail.Fork, Target: boxSession("s1")})
+			if view := preparedView(m); !forkOpen(m) || !strings.Contains(view, "api on box") {
+				t.Fatalf("fork dialog did not show the source host: %q", view)
+			}
+			other := boxSession("s1")
+			other.Host = "elsewhere"
+			m.rail.Focus(other)
+
+			if useMouse {
+				clicked := false
+				for _, hit := range m.layout.keyHits {
+					if hit.Key.Type == tea.KeyEnter {
+						m = leftClick(m, hit.X0, hit.Y)
+						clicked = true
+						break
+					}
+				}
+				if !clicked {
+					t.Fatal("fork dialog did not paint a clickable create action")
+				}
+			} else {
+				m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			}
+			m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			active := m.effects.Remote.Active
+			if active == nil || len(m.effects.Remote.Pending) != 0 {
+				t.Fatal("repeated submit did not leave exactly one active fork")
+			}
+			_, refresh := m.Update(active.Command())
+			if refresh == nil {
+				t.Fatal("fork completion did not schedule a refresh")
+			}
+			m.applyTestMsg(t, refresh())
+			if forkOpen(m) || !slices.Equal(calls, []string{"fork", "snapshot"}) {
+				t.Fatalf("dialog open = %t, calls = %v, status = %s", forkOpen(m), calls, m.errBar.text)
+			}
+			if useMouse && !strings.Contains(m.errBar.text, "fork may have run") {
+				t.Fatalf("lost response status = %s", m.errBar.text)
+			}
+			row, ok := m.ssh.Row(uirail.Selection{Kind: uirail.SessionRow, Host: "box", Group: "web", SessionID: "child"})
+			if !ok || row.Name != "api-fork" || len(m.workspace.sessions) != 0 {
+				t.Fatalf("remote child = %+v, local sessions = %+v", row, m.workspace.sessions)
+			}
+		})
+	}
+}
+
+func TestRemoteForkRefusesTerminal(t *testing.T) {
+	fake := &fakeSSH{}
+	m := connectedModel(t, fake)
+	_, cmd := m.runRailIntent(uirail.Intent{Kind: uirail.Fork, Target: boxSession("t1")})
+	if cmd != nil || forkOpen(m) || !strings.Contains(m.errBar.text, "no conversation to fork") || len(fake.taken()) != 0 {
+		t.Fatalf("terminal fork: status = %q, calls = %v", m.errBar.text, fake.taken())
 	}
 }

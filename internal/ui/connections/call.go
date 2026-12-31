@@ -20,6 +20,7 @@ const (
 	OpRestore
 	OpDelete
 	OpMove
+	OpFork
 )
 
 // Call is the lifecycle call a rail action makes on a remote session or
@@ -44,7 +45,6 @@ type Call struct {
 var Refusals = map[uirail.ActionKind]string{
 	uirail.MoveToGroup: "moving a group",
 	uirail.Restart:     "restart",
-	uirail.Fork:        "fork",
 	uirail.OpenReview:  "review",
 	uirail.OpenEditor:  "the editor",
 	uirail.CopyReply:   "copy reply",
@@ -87,6 +87,14 @@ func SessionCall(row Row, kind uirail.ActionKind, hint KeyHint) Call {
 		return Call{Refusal: row.Name + " is dead on " + row.Host + hint(keybind.Revive, " - press %s to revive it"), Answered: true}
 	case kind == uirail.Focus || kind == uirail.Attach:
 		return Call{Op: OpAttach, Answered: true}
+	case kind == uirail.Fork:
+		if row.Archived {
+			return Call{Answered: true}
+		}
+		if row.Terminal {
+			return Call{Refusal: row.Name + " is a shell, not an agent - there is no conversation to fork", Answered: true}
+		}
+		return Call{Op: OpFork, Answered: true}
 	case row.Terminal && (kind == uirail.Revive || kind == uirail.Archive || kind == uirail.Restore):
 		return Call{Refusal: "a terminal on " + row.Host + " is not archived or revived" + hint(keybind.Kill, " - %s closes it"), Answered: true}
 	case kind == uirail.MoveToGroup && row.Terminal:

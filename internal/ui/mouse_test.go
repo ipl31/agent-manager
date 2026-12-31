@@ -2045,7 +2045,7 @@ func TestBackdropClickKeepsATypedDraft(t *testing.T) {
 		{"new session", func(m *Model) { m.applyCmd(t, m.openForm()) }},
 		{"new group", func(m *Model) { m.openGroupForm() }},
 		{"fork", func(m *Model) {
-			m.push(uidialogs.NewForkSurface(forkRoot{m, store.Session{Name: "alpha"}}, "alpha", "", 1))
+			m.push(uidialogs.NewForkSurface(forkRoot{Model: m, source: store.Session{Name: "alpha"}}, "alpha", "", 1))
 		}},
 	} {
 		m := buildModel(t)
@@ -2232,7 +2232,7 @@ var mouseOpeners = map[string]func(t *testing.T, m *Model){
 	"dialogs.RenameSurface": func(t *testing.T, m *Model) { m.openRename() },
 	"dialogs.ForkSurface": func(t *testing.T, m *Model) {
 		source := railSelectedSession(m)
-		m.push(uidialogs.NewForkSurface(forkRoot{m, source}, source.Name, source.Group, 1))
+		m.push(uidialogs.NewForkSurface(forkRoot{Model: m, source: source}, source.Name, source.Group, 1))
 	},
 	"dialogs.LaunchHintSurface": func(t *testing.T, m *Model) {
 		m.openLaunchHint(uiinstall.Fix{Text: "tool is missing", Command: "true", Binary: "tool"})

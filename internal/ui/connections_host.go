@@ -238,7 +238,14 @@ func (m *Model) applyConnectionSave(request uilink.SaveRequest, connections []st
 // applyRemoteCall hands what a call left to the runtime, which reports it and
 // picks the host up again.
 func (m *Model) applyRemoteCall(request uilink.Call, result uilink.Result, err error) tea.Cmd {
+	if request.Op == uilink.Fork && (err == nil || remote.MayHaveReached(err)) {
+		m.closeRemoteFork(request.ComposerGen)
+		m.rail.ClearStatusFilter()
+	}
 	cmd := m.ssh.ApplyCall(linkRoot{m}, request, result, err)
+	if request.Op == uilink.Fork && result.Session.Warning != "" {
+		m.reportWarn(result.Session.Warning)
+	}
 	m.rebuildRows()
 	return cmd
 }

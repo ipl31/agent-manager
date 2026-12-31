@@ -181,6 +181,11 @@ func (f *fakeSessions) RenameGroup(sessionID, path, name string) (sessioncmd.Gro
 	return sessioncmd.Group{Path: "renamed"}, f.failWith
 }
 
+func (f *fakeSessions) Fork(caller, sourceID, conversation, name string) (sessioncmd.Session, error) {
+	f.callerID, f.targetID, f.resume, f.message = caller, sourceID, conversation, name
+	return sessioncmd.Session{ID: "child", Name: name}, f.failWith
+}
+
 func (f *fakeSessions) RenameSession(sessionID, targetID, name string) (sessioncmd.Session, error) {
 	f.callerID, f.targetID, f.message = sessionID, targetID, name
 	renamed := f.session
@@ -657,7 +662,7 @@ func TestCommandsThatActAsNoSessionNeverResolveACaller(t *testing.T) {
 func TestCommandsAndHelpCoverEverySection(t *testing.T) {
 	table := Commands("dev", sampleSpecs)
 	registered := []string{
-		"sessions", "snapshot", "spawn", "send", "type", "read", "focus", "select", "wait", "message-status", "kill", "delete", "revive", "archive", "move", "reorder", "rename-session", "archive-self", "kill-self", "prompts", "env",
+		"sessions", "snapshot", "spawn", "fork", "send", "type", "read", "focus", "select", "wait", "message-status", "kill", "delete", "revive", "archive", "move", "reorder", "rename-session", "archive-self", "kill-self", "prompts", "env",
 		"groups", "create-group", "delete-group", "rename-group", "task", "reserve", "release-files", "reservations", "terminal",
 		"rename", "review-repo", "review-base", "review-mode", "review-comment", "issue", "feature", "settings", "hooks", "export", "import", "update",
 	}

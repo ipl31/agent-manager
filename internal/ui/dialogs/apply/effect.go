@@ -14,7 +14,7 @@ func (e ForkEffect) EffectCopy() uieffects.Request {
 }
 
 func (e ForkEffect) Run(s Services) (uieffects.Result, error) {
-	return Fork(s.Sources, s.Preflight, e.ForkRequest)
+	return Fork(s.Sources, e.ForkRequest)
 }
 
 // RenameEffect carries what the rename worker needs; Request holds the values

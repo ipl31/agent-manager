@@ -79,6 +79,7 @@ func (d *Fork) Key(msg tea.KeyMsg) ForkKey {
 
 type ForkStyles struct {
 	BranchGlyph string
+	Host        string
 	Value       lipgloss.Style
 	Group       lipgloss.Style
 	// Field lays out a labelled form row; Input renders a text field with
@@ -88,7 +89,11 @@ type ForkStyles struct {
 }
 
 func (d Fork) View(styles ForkStyles) Card {
-	body := "  source  " + styles.Value.Render(d.sourceName) + "\n" +
+	source := d.sourceName
+	if styles.Host != "" {
+		source += " on " + styles.Host
+	}
+	body := "  source  " + styles.Value.Render(source) + "\n" +
 		"  group   " + styles.Group.Render(displayGroup(d.sourceGroup)) + "\n" +
 		styles.Field("name", styles.Input(d.name), true)
 	return Card{Title: styles.BranchGlyph + " Fork Session", Body: body, Hints: [][2]string{{"↵", "create"}, {"esc", "cancel"}}}

@@ -14,6 +14,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/git"
 	"github.com/YoanWai/agent-manager/internal/sessioncmd"
 	"github.com/YoanWai/agent-manager/internal/store"
+	"github.com/YoanWai/agent-manager/internal/tmux"
 )
 
 // Sources is what a worker reaches off the update path: the store it writes,
@@ -24,30 +25,18 @@ type Sources struct {
 	Git       *git.Driver
 	Config    config.Config
 	Panes     Labels
-	Lifecycle Launcher
-	Runner    KeyTyper
+	Lifecycle *sessioncmd.Lifecycle
+	Driver    *tmux.Driver
 }
 
-// Preflight is the read-only filesystem probe the workers run: a rename
-// resolves its default path through it and a fork refuses a source whose
-// directory died. The root answers it with the spawn effect's probe.
+// Preflight resolves a rename's default path.
 type Preflight interface {
 	Resolve(raw string, fallbacks []string) (string, bool)
-	ResolveDir(path string) bool
 }
 
 type Labels interface {
 	Exists(id string) bool
 	SetLabel(id, label string) error
-}
-
-type Launcher interface {
-	Launch(request sessioncmd.LaunchRequest) (sessioncmd.LaunchResult, error)
-	ValidatePlacement(sess store.Session) error
-}
-
-type KeyTyper interface {
-	TypeForkKeys(sess store.Session, keys string) error
 }
 
 func newID() string {

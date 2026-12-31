@@ -129,7 +129,7 @@ func (m *Model) applyEffect(job *uieffects.Job, result uieffects.Result, err err
 	case uilink.Call:
 		return m.applyRemoteCall(request, as[uilink.Result](result), err)
 	case uiapply.ForkEffect:
-		return m.applyFork(request, as[uiapply.ForkOutcome](result), err)
+		return m.applyFork(request, as[sessioncmd.ForkOutcome](result), err)
 	case uiapply.RenameEffect:
 		m.applyRenameOutcome(job, as[uiapply.Outcome](result), err)
 		return nil

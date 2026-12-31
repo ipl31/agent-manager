@@ -325,12 +325,12 @@ func TestConnectionMenusOfferOnlyRemoteActions(t *testing.T) {
 		t.Errorf("connection menu = %v", got)
 	}
 	session := labels(Selection{Kind: SessionRow, SessionID: "far", Host: "box"})
-	for _, refused := range []string{"Fork", "Review changes", "Open in editor", "Restart"} {
+	for _, refused := range []string{"Review changes", "Open in editor", "Restart"} {
 		if slices.Contains(session, refused) {
 			t.Errorf("remote session menu offers %s: %v", refused, session)
 		}
 	}
-	if !slices.Contains(session, "Kill") || !slices.Contains(session, "Attach") || !slices.Contains(session, "Delete") || !slices.Contains(session, "Move to group") || !slices.Contains(session, "Rename") {
+	if !slices.Contains(session, "Fork") || !slices.Contains(session, "Kill") || !slices.Contains(session, "Attach") || !slices.Contains(session, "Delete") || !slices.Contains(session, "Move to group") || !slices.Contains(session, "Rename") {
 		t.Errorf("remote session menu = %v", session)
 	}
 	remapped, err := keybind.Parse("M")
@@ -358,8 +358,8 @@ func TestConnectionMenusOfferOnlyRemoteActions(t *testing.T) {
 		t.Errorf("remote group menu = %v, want Rename and Delete", got)
 	}
 	model.Reconcile(Snapshot{Hosts: []Host{{Name: "box", State: HostOnline, Sessions: []Session{{ID: "far", Name: "far", Tool: "claude", Status: "dead"}}}}})
-	if got := labels(Selection{Kind: SessionRow, SessionID: "far", Host: "box"}); !slices.Equal(got, []string{"Rename", "Move to group", "Copy…", "Revive", "Archive", "Delete"}) {
-		t.Errorf("dead remote session menu = %v, want Rename, Move to group, Copy…, Revive, Archive and Delete", got)
+	if got := labels(Selection{Kind: SessionRow, SessionID: "far", Host: "box"}); !slices.Equal(got, []string{"Rename", "Move to group", "Copy…", "Fork", "Revive", "Archive", "Delete"}) {
+		t.Errorf("dead remote session menu = %v, want Rename, Move to group, Copy…, Fork, Revive, Archive and Delete", got)
 	}
 	model.SetArchived(true)
 	model.Reconcile(Snapshot{Hosts: []Host{{Name: "box", State: HostOnline, Sessions: []Session{{ID: "far", Name: "far", Tool: "claude", Status: "dead", Archived: true}}}}})

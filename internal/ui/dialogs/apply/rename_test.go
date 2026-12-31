@@ -16,8 +16,6 @@ func (realDirs) Resolve(raw string, fallbacks []string) (string, bool) {
 	return "", false
 }
 
-func (realDirs) ResolveDir(string) bool { return true }
-
 // The worker commits the durable stages in order, and the outcome says
 // exactly which stages landed.
 func TestRenameWorkerCommitsStagesInOrder(t *testing.T) {

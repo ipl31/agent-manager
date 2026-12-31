@@ -734,3 +734,18 @@ func TestReviveHelpNamesTheResumeFlag(t *testing.T) {
 		t.Fatal("revive --resume without a value succeeded")
 	}
 }
+
+func TestForkParsesSourceConversationAndName(t *testing.T) {
+	fake := &fakeSessions{}
+	var out bytes.Buffer
+	err := runFork(&out, fake, []string{"--json", "--conversation=source-conversation", "--", "source", "--named fork"}, "")
+	testenv.Must(t, err)
+	if fake.targetID != "source" || fake.resume != "source-conversation" || fake.message != "--named fork" {
+		t.Fatalf("fork arguments = %q, %q, %q", fake.targetID, fake.resume, fake.message)
+	}
+	var forked sessioncmd.Session
+	testenv.Must(t, json.Unmarshal(out.Bytes(), &forked))
+	if forked.ID != "child" || forked.Name != "--named fork" {
+		t.Fatalf("fork response = %+v", forked)
+	}
+}

@@ -147,12 +147,11 @@ func (s *Sessions) Type(sessionID, targetID, prompt string) (Session, error) {
 	return runtime.sessionInfo(target, true, false), nil
 }
 
-// ExitMayHaveReached is the CLI's exit status for a prompt whose paste had
-// started when the send failed, so a manager on another machine knows the
-// prompt may sit in the pane and does not offer it again.
+// ExitMayHaveReached tells a remote manager the command may have submitted
+// input or forked a conversation before it failed.
 const ExitMayHaveReached = 3
 
-// MayHaveReachedError is a send whose paste may have reached the pane.
+// MayHaveReachedError marks a failure after a side effect may have started.
 type MayHaveReachedError struct{ err error }
 
 func (e *MayHaveReachedError) Error() string { return e.err.Error() }

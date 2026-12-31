@@ -190,11 +190,11 @@ func remoteMenuItems(row treeRow, create, connections, copyEntry []menuItem, arc
 	}
 	archive := menuItem{label: "Archive", action: Archive}
 	if row.sess.Status == "dead" {
-		return menuSections(manage, copyEntry, []menuItem{{label: "Revive", action: Revive}}, []menuItem{archive, remove})
+		return menuSections(manage, copyEntry, []menuItem{{label: "Fork", action: Fork}, {label: "Revive", action: Revive}}, []menuItem{archive, remove})
 	}
 	return menuSections(
 		[]menuItem{{label: "Attach", action: Attach}},
-		[]menuItem{{label: "Quick prompt mode", action: Prompt}, copyEntry[0], {label: "New terminal", action: NewTerminal}},
+		[]menuItem{{label: "Quick prompt mode", action: Prompt}, copyEntry[0], {label: "Fork", action: Fork}, {label: "New terminal", action: NewTerminal}},
 		manage,
 		[]menuItem{archive, kill, remove},
 	)

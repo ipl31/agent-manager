@@ -7,8 +7,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/YoanWai/agent-manager/internal/store"
 )
 
 func TestRunCancellationClosesResults(t *testing.T) {
@@ -102,9 +100,6 @@ func TestCanceledRunnerRefusesFurtherRuntimeActions(t *testing.T) {
 	runner.ReflowSessions([]string{"fixture"}, func() { ran = true })
 	if ran {
 		t.Fatal("stopped runtime dispatched a reflow")
-	}
-	if err := runner.TypeForkKeys(store.Session{}, ""); err == nil {
-		t.Fatal("stopped runtime dispatched fork keys")
 	}
 }
 

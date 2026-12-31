@@ -312,8 +312,11 @@ func (m Model) RemoteLegend(ctx LegendContext, row RemoteRow, collapsed bool) Le
 	pairs := [][2]string{{attachKey, "attach over SSH"}, {killKey, kill}, {k(keybind.Rename), "rename"}, {k(keybind.CopyReply), "copy"}}
 	if !row.Terminal {
 		pairs = append(pairs, [2]string{k(keybind.Delete), "delete"})
-		if row.Dead && !m.showArchived {
-			pairs = append(pairs, [2]string{k(keybind.Revive), "revive"})
+		if !m.showArchived {
+			pairs = append(pairs, [2]string{k(keybind.Fork), "fork"})
+			if row.Dead {
+				pairs = append(pairs, [2]string{k(keybind.Revive), "revive"})
+			}
 		}
 		pairs = append(pairs, [2]string{k(keybind.Move), "move"}, m.archiveRestoreLegend(ctx))
 	}
