@@ -19,7 +19,7 @@ import (
 
 const (
 	usageSessions      = "sessions [--archived] [--json]"
-	usageFork          = "fork <session-id> <name> [--conversation <id>] [--json]"
+	usageFork          = "fork <session-id> <name> [--conversation <id>] [--placement <snapshot-placement>] [--json]"
 	usageSnapshot      = "snapshot --json"
 	usageSpawn         = "spawn [--name <name>] [--prompt <text>] [--saved <name>] [--tool <cli>] [--model <model>] [--effort <level>] [--profile <name>] [--env <name>] [--group <path>] [--directory <path>] [--worktree] [--resume <id>] [--json]"
 	usageSend          = `send <session-id> ["<message>"] [--saved <name>] [--from <name>] [--json]`
@@ -48,7 +48,7 @@ type sessionCommands interface {
 	List(sessionID string, includeArchived bool) ([]sessioncmd.Session, error)
 	Snapshot(sessionID string) (sessioncmd.Snapshot, error)
 	Create(sessionID string, opts sessioncmd.CreateSessionOptions) (sessioncmd.Session, error)
-	Fork(caller, sourceID, conversation, name string) (sessioncmd.Session, error)
+	Fork(caller, sourceID, conversation, placement, name string) (sessioncmd.Session, error)
 	Send(sessionID, targetID, message string) (sessioncmd.SendResult, error)
 	SendFrom(sessionID, senderName, targetID, message string) (sessioncmd.SendResult, error)
 	Type(sessionID, targetID, prompt string) (sessioncmd.Session, error)
@@ -272,12 +272,13 @@ func runType(out io.Writer, sessions sessionCommands, args []string, sessionID s
 func runFork(out io.Writer, sessions sessionCommands, args []string, caller string) error {
 	set := newFlagSet(usageFork)
 	conversation := set.String("conversation", "", "require this source conversation")
+	placement := set.String("placement", "", "require the source placement from its snapshot")
 	asJSON := jsonFlag(set)
 	operands, err := parseCommand(out, set, args, 2, 2)
 	if err != nil {
 		return err
 	}
-	forked, err := sessions.Fork(caller, operands[0], *conversation, operands[1])
+	forked, err := sessions.Fork(caller, operands[0], *conversation, *placement, operands[1])
 	if err != nil {
 		return err
 	}

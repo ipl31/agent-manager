@@ -146,12 +146,15 @@ func typeLost(err error) error {
 
 // Fork submits once. The caller refreshes the host even if the reply was
 // lost, since the host might already have forked the conversation.
-func (c *Client) Fork(ctx context.Context, ref Ref, conversation, name string) (sessioncmd.Session, error) {
+func (c *Client) Fork(ctx context.Context, ref Ref, conversation, placement, name string) (sessioncmd.Session, error) {
 	var child sessioncmd.Session
 	if err := validRef(ref); err != nil {
 		return child, err
 	}
-	err := c.decode(ctx, ref.Host, createTimeout, &child, "fork", "--json", "--conversation="+conversation, "--", ref.ID, name)
+	if placement == "" {
+		return child, &Error{Host: ref.Host, Err: errors.New("update agent-manager on this host to fork sessions"), trouble: TroubleOutdated}
+	}
+	err := c.decode(ctx, ref.Host, createTimeout, &child, "fork", "--json", "--conversation="+conversation, "--placement="+placement, "--", ref.ID, name)
 	if err == nil {
 		child, err = cleanSession(child)
 		child.Warning = cleanText(child.Warning)
@@ -164,7 +167,7 @@ func (c *Client) Fork(ctx context.Context, ref Ref, conversation, name string) (
 	if failed.exit == 1 && strings.HasPrefix(failed.Err.Error(), `unknown command "fork".`) {
 		return sessioncmd.Session{}, &Error{Host: ref.Host, Err: errors.New("update agent-manager on this host to fork sessions"), trouble: TroubleOutdated}
 	}
-	interrupted := failed.ran && (failed.exit > 128 || errors.Is(err, context.Canceled))
+	interrupted := failed.ran && (failed.exit > 128 || errors.Is(err, context.Canceled) || errors.Is(err, errTooLong))
 	if failed.mayHaveReached || failed.answered || interrupted || Unreachable(err) {
 		return sessioncmd.Session{}, &Error{
 			Host: ref.Host, trouble: failed.trouble,

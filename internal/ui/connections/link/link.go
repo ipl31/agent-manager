@@ -148,7 +148,7 @@ func Facts(state remote.HostState) uiconnections.Host {
 		host.Sessions = append(host.Sessions, uiconnections.Session{
 			ID: sess.ID, Name: sess.Name, Tool: sess.Tool, Directory: sess.Directory,
 			Group: sess.Group, Status: sess.Status, Archived: sess.Archived, Queued: sess.Queued,
-			Branch: sess.Branch, AgentSessionID: sess.AgentSessionID,
+			Branch: sess.Branch, AgentSessionID: sess.AgentSessionID, ForkPlacement: sess.ForkPlacement,
 		})
 	}
 	for _, term := range state.Snapshot.Terminals {

@@ -35,7 +35,7 @@ type Group struct {
 
 type Session struct {
 	ID, Name, Tool, Directory, Group, Status, ParentID string
-	Branch, AgentSessionID                             string
+	Branch, AgentSessionID, ForkPlacement              string
 	Archived                                           bool
 	Queued                                             int
 }

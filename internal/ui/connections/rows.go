@@ -33,6 +33,7 @@ type Row struct {
 	Ref            remote.Ref
 	Name           string
 	AgentSessionID string
+	ForkPlacement  string
 	Status         string
 	Terminal       bool
 	Archived       bool
@@ -104,6 +105,7 @@ func (r Row) of(sess Session, terminal bool) Row {
 	r.Ref = remote.Ref{Host: r.Host, ID: sess.ID}
 	r.Name, r.Status, r.Group, r.Archived, r.Queued = sess.Name, sess.Status, sess.Group, sess.Archived, sess.Queued
 	r.AgentSessionID = sess.AgentSessionID
+	r.ForkPlacement = sess.ForkPlacement
 	r.Terminal = terminal
 	return r
 }

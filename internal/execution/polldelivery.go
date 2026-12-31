@@ -149,8 +149,19 @@ func (p *Runner) maybeDeliverInbox(sess store.Session, pane, derived string, age
 	if !agentAlive || !pendingDeliverable(derived) {
 		return false, nil
 	}
-	clean := ansi.Strip(pane)
-	if p.engine.TypingHold(sess.Tool, clean) != "" {
+	// A host command can fork from this pane while this manager polls it.
+	// Hold the source run lock through the readiness checks and submission.
+	if msg.ClaimedAt.IsZero() {
+		release, err := p.store.LockSessionRun(sess.ID)
+		if errors.Is(err, store.ErrRunBusy) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		defer release()
+	}
+	if p.engine.TypingHold(sess.Tool, ansi.Strip(pane)) != "" {
 		return false, nil
 	}
 	if !msg.ClaimedAt.IsZero() {

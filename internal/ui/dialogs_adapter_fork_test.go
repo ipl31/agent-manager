@@ -1485,6 +1485,7 @@ func TestRemoteForkUsesCapturedHostAndRefreshesAfterLostReply(t *testing.T) {
 			m.layout.width, m.layout.height = 120, 34
 			snapshot := boxSnapshot()
 			snapshot.Sessions[0].AgentSessionID = "conversation"
+			snapshot.Sessions[0].ForkPlacement = "confirmed placement"
 
 			var calls []string
 			client := testRemoteClient(t, remote.WithRunner(func(_ context.Context, argv []string) ([]byte, []byte, error) {
@@ -1495,7 +1496,7 @@ func TestRemoteForkUsesCapturedHostAndRefreshesAfterLostReply(t *testing.T) {
 				}
 				calls = append(calls, words[1])
 				if words[1] == "fork" {
-					want := []string{"fork", "--json", "--conversation=conversation", "--", "s1", "api-fork"}
+					want := []string{"fork", "--json", "--conversation=conversation", "--placement=confirmed placement", "--", "s1", "api-fork"}
 					if !slices.Equal(words[1:], want) {
 						t.Errorf("call = %q, want %q", words[1:], want)
 					}
@@ -1516,6 +1517,8 @@ func TestRemoteForkUsesCapturedHostAndRefreshesAfterLostReply(t *testing.T) {
 			if view := preparedView(m); !forkOpen(m) || !strings.Contains(view, "api on box") {
 				t.Fatalf("fork dialog did not show the source host: %q", view)
 			}
+			snapshot.Sessions[0].ForkPlacement = "new placement"
+			setHost(m, "box", uilink.Facts(remote.HostState{OK: true, Snapshot: snapshot}))
 			other := boxSession("s1")
 			other.Host = "elsewhere"
 			m.rail.Focus(other)
@@ -1540,12 +1543,18 @@ func TestRemoteForkUsesCapturedHostAndRefreshesAfterLostReply(t *testing.T) {
 			if active == nil || len(m.effects.Remote.Pending) != 0 {
 				t.Fatal("repeated submit did not leave exactly one active fork")
 			}
+			if !useMouse {
+				openFork(m).SetName("edited draft")
+			}
 			_, refresh := m.Update(active.Command())
 			if refresh == nil {
 				t.Fatal("fork completion did not schedule a refresh")
 			}
 			m.applyTestMsg(t, refresh())
-			if forkOpen(m) || !slices.Equal(calls, []string{"fork", "snapshot"}) {
+			if !useMouse && (!forkOpen(m) || openFork(m).Name() != "edited draft") {
+				t.Fatal("fork completion discarded the edited draft")
+			}
+			if useMouse == forkOpen(m) || !slices.Equal(calls, []string{"fork", "snapshot"}) {
 				t.Fatalf("dialog open = %t, calls = %v, status = %s", forkOpen(m), calls, m.errBar.text)
 			}
 			if useMouse && !strings.Contains(m.errBar.text, "fork may have run") {

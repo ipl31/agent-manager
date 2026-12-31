@@ -510,6 +510,7 @@ func TestForkHostReply(t *testing.T) {
 		{name: "old host", stderr: `agent-manager: unknown command "fork". Run agent-manager --help for usage.`, exit: exitStatus(1), want: "update agent-manager"},
 		{name: "lost connection", exit: exitStatus(255), want: "fork may have run", uncertain: true},
 		{name: "connection lost before marker", exit: exitStatus(255), want: "fork may have run", uncertain: true},
+		{name: "output limit", stdout: `{"id":`, exit: errTooLong, want: "fork may have run", uncertain: true},
 		{name: "truncated reply", stdout: `{"id":`, want: "fork may have run", uncertain: true},
 		{name: "host recorded a fork", stderr: "the CLI recorded fork child but opening it failed", exit: exitStatus(sessioncmd.ExitMayHaveReached), want: "fork may have run", uncertain: true},
 	} {
@@ -520,7 +521,7 @@ func TestForkHostReply(t *testing.T) {
 				if got := argv[len(argv)-2]; got != "me@gpu" {
 					t.Errorf("destination = %q", got)
 				}
-				want := []string{"fork", "--json", "--conversation=conv-1", "--", "same-id", "--it's a fork"}
+				want := []string{"fork", "--json", "--conversation=conv-1", "--placement=captured placement", "--", "same-id", "--it's a fork"}
 				if got := remoteWords(t, argv)[1:]; !slices.Equal(got, want) {
 					t.Errorf("words = %q, want %q", got, want)
 				}
@@ -530,7 +531,7 @@ func TestForkHostReply(t *testing.T) {
 				}
 				return []byte(stdout), []byte(tc.stderr), tc.exit
 			})
-			child, err := c.Fork(context.Background(), Ref{Host: "gpu", ID: "same-id"}, "conv-1", "--it's a fork")
+			child, err := c.Fork(context.Background(), Ref{Host: "gpu", ID: "same-id"}, "conv-1", "captured placement", "--it's a fork")
 			if calls != 1 || MayHaveReached(err) != tc.uncertain {
 				t.Fatalf("calls = %d, error = %v, uncertain = %t", calls, err, MayHaveReached(err))
 			}

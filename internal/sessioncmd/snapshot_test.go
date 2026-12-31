@@ -49,6 +49,11 @@ func TestSnapshotHoldsWhatTheListsHoldPlusArchivedRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
+	for i := range listed {
+		stored, err := h.store.Get(listed[i].ID)
+		testenv.Must(t, err)
+		listed[i].ForkPlacement = forkPlacement(stored)
+	}
 	if !reflect.DeepEqual(snapshot.Sessions, listed) {
 		t.Fatalf("snapshot sessions = %+v\nlist = %+v", snapshot.Sessions, listed)
 	}

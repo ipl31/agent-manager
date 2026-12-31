@@ -214,14 +214,15 @@ func (m *Model) openRemoteFork(row uiconnections.Row) {
 	request := remoteCall(row.Host, row.Ref, row.Name)
 	request.Op = uilink.Fork
 	request.Conversation = row.AgentSessionID
+	request.ForkPlacement = row.ForkPlacement
 	m.push(uidialogs.NewForkSurface(forkRoot{Model: m, remote: request}, row.Name, row.Group, int(m.gens.dialog)))
 	m.syncForkFieldWidth()
 	m.clearErr()
 }
 
-func (m *Model) closeRemoteFork(gen int) {
+func (m *Model) closeRemoteFork(gen int, name string) {
 	for i, surface := range m.surfaces {
-		if card, ok := surface.(*uidialogs.ForkSurface); ok && card.Gen() == gen {
+		if card, ok := surface.(*uidialogs.ForkSurface); ok && card.Gen() == gen && card.Name() == name {
 			m.surfaces = slices.Delete(m.surfaces, i, i+1)
 			card.Leave(m)
 			return

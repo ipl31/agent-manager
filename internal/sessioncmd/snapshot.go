@@ -67,6 +67,7 @@ func (s *Sessions) Snapshot(sessionID string) (Snapshot, error) {
 			continue
 		}
 		row := sessionRow(sess, running, sess.ID == sessionID, pane.Path)
+		row.ForkPlacement = forkPlacement(sess)
 		row.Queued = queued[sess.ID]
 		snapshot.Sessions = append(snapshot.Sessions, row)
 	}

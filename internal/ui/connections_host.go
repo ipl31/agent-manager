@@ -239,7 +239,7 @@ func (m *Model) applyConnectionSave(request uilink.SaveRequest, connections []st
 // picks the host up again.
 func (m *Model) applyRemoteCall(request uilink.Call, result uilink.Result, err error) tea.Cmd {
 	if request.Op == uilink.Fork && (err == nil || remote.MayHaveReached(err)) {
-		m.closeRemoteFork(request.ComposerGen)
+		m.closeRemoteFork(request.ComposerGen, request.Text)
 		m.rail.ClearStatusFilter()
 	}
 	cmd := m.ssh.ApplyCall(linkRoot{m}, request, result, err)

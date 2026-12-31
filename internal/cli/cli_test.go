@@ -181,8 +181,8 @@ func (f *fakeSessions) RenameGroup(sessionID, path, name string) (sessioncmd.Gro
 	return sessioncmd.Group{Path: "renamed"}, f.failWith
 }
 
-func (f *fakeSessions) Fork(caller, sourceID, conversation, name string) (sessioncmd.Session, error) {
-	f.callerID, f.targetID, f.resume, f.message = caller, sourceID, conversation, name
+func (f *fakeSessions) Fork(caller, sourceID, conversation, placement, name string) (sessioncmd.Session, error) {
+	f.callerID, f.targetID, f.resume, f.directory, f.message = caller, sourceID, conversation, placement, name
 	return sessioncmd.Session{ID: "child", Name: name}, f.failWith
 }
 

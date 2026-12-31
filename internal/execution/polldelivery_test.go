@@ -1014,3 +1014,29 @@ func TestPollerIsolatesDeliveryErrorAndKeepsSnapshot(t *testing.T) {
 		t.Fatalf("snapshot missing bravo (%s): %v", bravo.ID, gotStatus)
 	}
 }
+
+func TestInboxDefersWhileTheSourceRunIsLocked(t *testing.T) {
+	m := buildModel(t)
+	sess := spawnedSession(t, m, "collapsing-tool")
+	pane := settledPane(t, m, sess.ID, "❯")
+	id := queueMessage(t, m, sess.ID, "queued during fork")
+
+	peer, err := store.Open(m.dbPath)
+	testenv.Must(t, err)
+	defer peer.Close()
+	release, err := peer.LockSessionRun(sess.ID)
+	testenv.Must(t, err)
+	sent, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true)
+	release()
+	if sent || err != nil {
+		t.Fatalf("delivery during fork = %v, %v", sent, err)
+	}
+	msg, err := peer.Message(id, "sender01")
+	testenv.Must(t, err)
+	if !msg.ClaimedAt.IsZero() {
+		t.Fatal("delivery claimed the message while the source was locked")
+	}
+	if sent, err := m.poller.maybeDeliverInbox(sess, pane, status.Idle, true); !sent || err != nil {
+		t.Fatalf("delivery after fork = %v, %v", sent, err)
+	}
+}

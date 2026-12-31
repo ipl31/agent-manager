@@ -1,6 +1,7 @@
 package sessioncmd
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -49,6 +50,10 @@ type Forker struct {
 }
 
 func (s Forker) Fork(sourceAtSubmit store.Session, name, childID, knownForkID string, pane PaneSize) (ForkOutcome, error) {
+	return s.fork(sourceAtSubmit, name, childID, knownForkID, pane, "", "")
+}
+
+func (s Forker) fork(sourceAtSubmit store.Session, name, childID, knownForkID string, pane PaneSize, conversation, placement string) (ForkOutcome, error) {
 	result := ForkOutcome{ChildID: childID}
 	if result.ChildID == "" {
 		result.ChildID = uuid.NewString()[:8]
@@ -65,7 +70,13 @@ func (s Forker) Fork(sourceAtSubmit store.Session, name, childID, knownForkID st
 	if err := s.Lifecycle.ValidatePlacement(source); err != nil {
 		return result, err
 	}
-	// The re-read validates liveness, not identity: the fork targets the
+	if placement != "" && placement != forkPlacement(source) {
+		return result, fmt.Errorf("%s changed placement; reopen the fork dialog", source.Name)
+	}
+	if (placement != "" || conversation != "") && conversation != source.AgentSessionID {
+		return result, fmt.Errorf("%s changed conversations; reopen the fork dialog", source.Name)
+	}
+	// For a local dialog, the fork normally targets the
 	// source the dialog confirmed. A restart while queued mints a new
 	// launch, and forking it would open the replacement. A conversation
 	// the agent switched to and reported keeps its launch, and the fork
@@ -287,8 +298,18 @@ func (s Forker) typeForkKeys(source store.Session, keys string) error {
 	return err
 }
 
+// forkPlacement records the stored launch directory, which may differ from
+// the current pane directory shown in a snapshot.
+func forkPlacement(source store.Session) string {
+	placement, _ := json.Marshal([]string{
+		source.Tool, source.Group, source.ParentID, source.Cwd,
+		source.WorktreeRepo, source.WorktreeBranch, source.AgentLaunchedAt.UTC().Format(time.RFC3339Nano),
+	})
+	return string(placement)
+}
+
 // Fork runs the user's fork dialog on the host that owns the source.
-func (s *Sessions) Fork(caller, sourceID, conversation, name string) (Session, error) {
+func (s *Sessions) Fork(caller, sourceID, conversation, placement, name string) (Session, error) {
 	if caller != "" {
 		return Session{}, errors.New("fork is for the user's fork dialog")
 	}
@@ -305,15 +326,12 @@ func (s *Sessions) Fork(caller, sourceID, conversation, name string) (Session, e
 	if err != nil {
 		return Session{}, err
 	}
-	if conversation != "" && conversation != source.AgentSessionID {
-		return Session{}, fmt.Errorf("%s changed conversations; reopen the fork dialog", source.Name)
-	}
 	lifecycle, err := s.lifecycle(r, nil)
 	if err != nil {
 		return Session{}, err
 	}
 	forker := Forker{Store: r.store, Config: r.cfg, Driver: r.driver, Lifecycle: lifecycle}
-	result, err := forker.Fork(source, name, "", "", PaneSize{})
+	result, err := forker.fork(source, name, "", "", PaneSize{}, conversation, placement)
 	if result.Launched.ID == "" {
 		if err != nil && result.RecordedForkID != "" {
 			err = &MayHaveReachedError{fmt.Errorf("the CLI recorded fork %s but opening it failed: %w", result.RecordedForkID, err)}

@@ -149,3 +149,30 @@ func (placedLauncher) Launch(LaunchRequest) (LaunchResult, error) {
 }
 
 func (placedLauncher) ValidatePlacement(store.Session) error { return nil }
+
+func TestConfirmedForkChecksPlacementAndConversationOnTheWorkerRead(t *testing.T) {
+	st := openForkTestStore(t)
+	source := store.Session{ID: "source", Name: "source", Tool: "agent", Group: "confirmed", Cwd: t.TempDir(), AgentSessionID: "original"}
+	testenv.Must(t, st.CreateGroup("confirmed", ""))
+	testenv.Must(t, st.CreateGroup("moved", ""))
+	testenv.Must(t, st.CreateSession(source))
+	source, err := st.Get(source.ID)
+	testenv.Must(t, err)
+	placement := forkPlacement(source)
+	forker := Forker{Store: st, Lifecycle: placedLauncher{}}
+
+	testenv.Must(t, st.MoveSession(source.ID, "moved"))
+	moved, err := st.Get(source.ID)
+	testenv.Must(t, err)
+	// The host's first read can already see the move. The dialog still
+	// confirms the placement that was shown when it opened.
+	if _, err := forker.fork(moved, "child", "", "", PaneSize{}, source.AgentSessionID, placement); err == nil || !strings.Contains(err.Error(), "changed placement") {
+		t.Fatalf("fork after move = %v", err)
+	}
+
+	testenv.Must(t, st.MoveSession(source.ID, source.Group))
+	testenv.Must(t, st.SetAgentSessionID(source.ID, "replacement"))
+	if _, err := forker.fork(source, "child", "", "", PaneSize{}, source.AgentSessionID, placement); err == nil || !strings.Contains(err.Error(), "changed conversations") {
+		t.Fatalf("fork after a same-launch conversation switch = %v", err)
+	}
+}
