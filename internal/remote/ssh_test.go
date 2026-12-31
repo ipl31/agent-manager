@@ -236,7 +236,7 @@ func TestRunSSHCapsWhatAHostPrints(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			stdout, stderr, err := runSSH(context.Background(), []string{"sh", "-c", tc.script})
-			if err == nil || err.Error() != tc.want {
+			if !outputLimitExceeded(err) || err.Error() != tc.want {
 				t.Fatalf("error = %v, want %s", err, tc.want)
 			}
 			if len(stdout) > 8<<20 || len(stderr) > 64<<10 {

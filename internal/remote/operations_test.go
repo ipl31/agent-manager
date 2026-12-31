@@ -510,7 +510,9 @@ func TestForkHostReply(t *testing.T) {
 		{name: "old host", stderr: `agent-manager: unknown command "fork". Run agent-manager --help for usage.`, exit: exitStatus(1), want: "update agent-manager"},
 		{name: "lost connection", exit: exitStatus(255), want: "fork may have run", uncertain: true},
 		{name: "connection lost before marker", exit: exitStatus(255), want: "fork may have run", uncertain: true},
-		{name: "output limit", stdout: `{"id":`, exit: errTooLong, want: "fork may have run", uncertain: true},
+		{name: "stdout limit", stdout: `{"id":`, exit: errTooLong, want: "fork may have run", uncertain: true},
+		{name: "stderr limit with a complete reply", stdout: `{"id":"child","name":"new"}`, exit: errStderrTooLong, want: "fork may have run", uncertain: true},
+		{name: "stderr limit with an unreadable reply", stdout: "incomplete reply", exit: errStderrTooLong, want: "fork may have run", uncertain: true},
 		{name: "truncated reply", stdout: `{"id":`, want: "fork may have run", uncertain: true},
 		{name: "host recorded a fork", stderr: "the CLI recorded fork child but opening it failed", exit: exitStatus(sessioncmd.ExitMayHaveReached), want: "fork may have run", uncertain: true},
 	} {

@@ -167,7 +167,7 @@ func (c *Client) Fork(ctx context.Context, ref Ref, conversation, placement, nam
 	if failed.exit == 1 && strings.HasPrefix(failed.Err.Error(), `unknown command "fork".`) {
 		return sessioncmd.Session{}, &Error{Host: ref.Host, Err: errors.New("update agent-manager on this host to fork sessions"), trouble: TroubleOutdated}
 	}
-	interrupted := failed.ran && (failed.exit > 128 || errors.Is(err, context.Canceled) || errors.Is(err, errTooLong))
+	interrupted := failed.ran && (failed.exit > 128 || errors.Is(err, context.Canceled) || outputLimitExceeded(err))
 	if failed.mayHaveReached || failed.answered || interrupted || Unreachable(err) {
 		return sessioncmd.Session{}, &Error{
 			Host: ref.Host, trouble: failed.trouble,

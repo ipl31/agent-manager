@@ -308,7 +308,7 @@ func (c *Client) decode(ctx context.Context, host string, timeout time.Duration,
 		// up on is cut off mid-answer too, and says nothing about the host,
 		// and so does an answer stopped partway through its JSON.
 		trimmed := bytes.TrimSpace(out)
-		if ctx.Err() == nil && !Unreachable(err) && !errors.Is(err, errTooLong) && len(trimmed) > 0 && trimmed[0] != '{' && !json.Valid(out) {
+		if ctx.Err() == nil && !Unreachable(err) && !outputLimitExceeded(err) && len(trimmed) > 0 && trimmed[0] != '{' && !json.Valid(out) {
 			return outdated(host)
 		}
 		return err
