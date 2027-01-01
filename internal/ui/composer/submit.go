@@ -62,8 +62,9 @@ func (c *Composer) KeepImages(h Host, images []Attachment) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, image := range images {
 		path, err := clipboard.LinkPaste(image.Path)
-		image.Path = path
-		c.Attachments = append(c.Attachments, image)
+		c.Attachments = append(c.Attachments, Attachment{
+			ID: image.ID, Path: path, LeadPad: image.LeadPad, TrailPad: image.TrailPad,
+		})
 		if err != nil {
 			h.ReportErr("could not keep the pasted image: " + err.Error())
 			cmds = append(cmds, c.removeImage(image.ID))

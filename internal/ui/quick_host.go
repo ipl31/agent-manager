@@ -85,8 +85,8 @@ func (h quickBarHost) LoadSaved() tea.Cmd {
 	return uipersist.SavedCmd(h.m.services.store, uipersist.SavedForQuick, uint64(h.m.quick().Gen), 0)
 }
 
-func (h quickBarHost) Send(text string) tea.Cmd {
-	if cmd, taken := h.m.remoteQuickSend(text); taken {
+func (h quickBarHost) Send(text string, keep bool) tea.Cmd {
+	if cmd, taken := h.m.remoteQuickSend(text, keep); taken {
 		return cmd
 	}
 	entry, _ := h.m.selectedRow()
@@ -100,8 +100,8 @@ func (h quickBarHost) Send(text string) tea.Cmd {
 	return h.m.nextEffectCmd()
 }
 
-func (h quickBarHost) Spawn(request spawn.Request) tea.Cmd {
-	if cmd, taken := h.m.remoteQuickSpawn(request); taken {
+func (h quickBarHost) Spawn(request spawn.Request, keep bool) tea.Cmd {
+	if cmd, taken := h.m.remoteQuickSpawn(request, keep); taken {
 		return cmd
 	}
 	return h.m.dispatchQuickSpawn(h.m.quickSpawnRequest(request), systemDirectoryPreflight{git: h.m.services.gitDrv})

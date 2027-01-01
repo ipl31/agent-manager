@@ -29,7 +29,7 @@ The directory also holds `hooks/` (settings, MCP and status files for the agent 
 
 Outside that directory:
 
-- Pasted images are saved in `agent-manager-pastes` in the system temp directory, so the agent can open them.
+- Pasted images are saved in `agent-manager-pastes` in the system temp directory, so the agent can open them. SSH prompts also copy the images to `agent-manager/received-pastes` in the receiving account’s user cache directory. To remove the host copy yourself, delete the file from that directory on the SSH host.
 - Starting a session writes a script to the temp directory. It can contain the prompt and environment variables, and it deletes itself when it runs.
 - Worktrees are created next to the repository, in `<repo>-worktrees`.
 - Some agent CLIs get an `agent-manager` MCP entry in their own user configuration.

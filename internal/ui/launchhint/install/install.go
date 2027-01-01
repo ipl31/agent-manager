@@ -248,9 +248,7 @@ func CleanupImages(images []composer.Attachment) tea.Cmd {
 
 func DropImages(images []composer.Attachment) {
 	for _, att := range images {
-		if att.Path != "" {
-			_ = os.Remove(att.Path)
-		}
+		att.Release()
 	}
 }
 

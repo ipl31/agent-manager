@@ -202,7 +202,7 @@ func (c *Client) callInput(ctx context.Context, host string, timeout time.Durati
 	if err != nil {
 		failed := classify(ctx, conn, stderr, err)
 		failed.ran = marked
-		if imagePrompt && input == nil && !sshBeforeLogin(lastLine(stderr)) {
+		if imagePrompt && input == nil && !sshBeforeLogin(stderr) {
 			// The same host just accepted the uploads. A transport failure
 			// during submission can lose even the login shell's marker.
 			failed.ran = failed.ran || failed.trouble == TroubleUnreachable ||
@@ -217,12 +217,19 @@ func (c *Client) callInput(ctx context.Context, host string, timeout time.Durati
 }
 
 // sshBeforeLogin recognizes diagnostics that rule out remote command execution.
-func sshBeforeLogin(text string) bool {
-	return strings.HasPrefix(text, "ssh: connect to host ") ||
-		strings.HasPrefix(text, "ssh: Could not resolve hostname ") ||
-		text == "Host key verification failed." ||
-		strings.HasSuffix(text, ": Permission denied (publickey).") ||
-		(strings.Contains(text, "@") && strings.Contains(text, ": Permission denied ("))
+func sshBeforeLogin(stderr []byte) bool {
+	for line := range strings.SplitSeq(string(stderr), "\n") {
+		text := strings.TrimSpace(line)
+		if text == "Connection timed out during banner exchange" ||
+			strings.HasPrefix(text, "ssh: connect to host ") ||
+			strings.HasPrefix(text, "ssh: Could not resolve hostname ") ||
+			text == "Host key verification failed." ||
+			strings.HasSuffix(text, ": Permission denied (publickey).") ||
+			(strings.Contains(text, "@") && strings.Contains(text, ": Permission denied (")) {
+			return true
+		}
+	}
+	return false
 }
 
 // Error is a failed call to one connection.

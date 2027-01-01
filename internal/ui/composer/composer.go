@@ -281,8 +281,8 @@ func (c *Composer) drop(id int) {
 			kept = append(kept, att)
 			continue
 		}
-		if att.Path != "" && !slices.Contains(c.heldImages, att) {
-			_ = os.Remove(att.Path)
+		if !slices.Contains(c.heldImages, att) {
+			att.Release()
 		}
 	}
 	c.Attachments = kept

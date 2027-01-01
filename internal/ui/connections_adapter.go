@@ -349,11 +349,21 @@ func (m *Model) queueRemote(request uilink.Call) tea.Cmd {
 			request.ReleaseFormImages = m.formPromptFor().HoldImages()
 		}
 	}
+	q := m.quick()
+	if request.KeepDraft {
+		for i := range request.Images {
+			request.Images[i] = q.Attachments[i].Share()
+		}
+	}
 	m.clearErr()
 	m.enqueueEffect(request, 0, false)
 	m.rebuildRows()
 	if request.FromQuick() {
+		kept := q.Attachments
 		m.acceptQuick(request.Submission)
+		if request.KeepDraft && q.Restore(request.Submission) {
+			q.Attachments = kept
+		}
 	}
 	return tea.Batch(m.nextEffectCmd(), m.startStartupTick())
 }
@@ -448,7 +458,7 @@ func (m *Model) remoteQuickRow() (row uiconnections.Row, taken, refused bool) {
 
 // remoteQuickSend types the prompt into a remote agent's pane the way a
 // send does into a local one.
-func (m *Model) remoteQuickSend(text string) (tea.Cmd, bool) {
+func (m *Model) remoteQuickSend(text string, keep bool) (tea.Cmd, bool) {
 	row, taken, refused := m.remoteQuickRow()
 	if !taken || refused {
 		return nil, taken
@@ -457,14 +467,14 @@ func (m *Model) remoteQuickSend(text string) (tea.Cmd, bool) {
 		m.reportErr(uisession.ShellPromptHint(row.Name))
 		return nil, true
 	}
-	request := m.quickRemoteRequest(row.Host, text)
+	request := m.quickRemoteRequest(row.Host, text, keep)
 	request.Op, request.Ref, request.Name = uilink.Type, row.Ref, row.Name
 	return m.queueRemote(request), true
 }
 
 // remoteQuickSpawn starts the bar's spawn in a remote group, with the
 // tool, model, effort and profile it shows.
-func (m *Model) remoteQuickSpawn(spawned spawn.Request) (tea.Cmd, bool) {
+func (m *Model) remoteQuickSpawn(spawned spawn.Request, keep bool) (tea.Cmd, bool) {
 	row, taken, refused := m.remoteQuickRow()
 	if !taken || refused {
 		return nil, taken
@@ -474,7 +484,7 @@ func (m *Model) remoteQuickSpawn(spawned spawn.Request) (tea.Cmd, bool) {
 		return nil, true
 	}
 	group := row.Group
-	request := m.quickRemoteRequest(row.Host, spawned.Prompt)
+	request := m.quickRemoteRequest(row.Host, spawned.Prompt, keep)
 	request.Op = uilink.Spawn
 	request.Spawn = sessioncmd.CreateSessionOptions{Tool: spawned.Tool, Group: &group, Prompt: spawned.Prompt}
 	withRemoteChoice(&request.Spawn, config.Choice(spawned.Pick))
@@ -485,9 +495,9 @@ func (m *Model) remoteQuickSpawn(spawned spawn.Request) (tea.Cmd, bool) {
 	return m.queueRemote(request), true
 }
 
-func (m *Model) quickRemoteRequest(host, text string) uilink.Call {
+func (m *Model) quickRemoteRequest(host, text string, keep bool) uilink.Call {
 	q := m.quick()
-	request := uilink.Call{Host: host, Text: text, ComposerGen: q.Gen, Submission: q.Submission()}
+	request := uilink.Call{Host: host, Text: text, ComposerGen: q.Gen, Submission: q.Submission(), KeepDraft: keep}
 	if len(q.Attachments) > 0 {
 		request.Images = slices.Clone(q.Attachments)
 		request.ImageMessage = q.ImageMessage()
@@ -542,7 +552,7 @@ func (m *Model) remoteFormSpawn(req uilaunch.Request, instructions string) tea.C
 	call := uilink.Call{Op: uilink.Spawn, Host: target.Host, Spawn: opts, ComposerGen: req.ComposerGen, FromForm: true, Images: req.Images}
 	prompt := m.formPromptFor()
 	call.Submission = prompt.Submission()
-	call.DraftName, call.DraftDir = m.form().Name(), m.form().Dir()
+	call.FormDraft = m.form().Draft(m.spawnHost())
 	if len(req.Images) > 0 {
 		call.Images = slices.Clone(req.Images)
 		render := prompt.ImageMessage()

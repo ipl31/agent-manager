@@ -49,15 +49,16 @@ type Call struct {
 	Group string
 	// ComposerGen and Submission let a send or spawn from the quick bar, or
 	// a spawn from the New Session form, settle what asked for it.
-	ComposerGen         int
-	Submission          spawn.Submission
-	Images              []spawn.Attachment
-	ImageMessage        func([]string) string
-	ImageTarget         remote.Connection
-	ReleaseFormImages   func() []spawn.Attachment
-	DraftName, DraftDir string
-	FromForm            bool
-	Dead                bool
+	ComposerGen       int
+	Submission        spawn.Submission
+	Images            []spawn.Attachment
+	ImageMessage      func([]string) string
+	ImageTarget       remote.Connection
+	ReleaseFormImages func() []spawn.Attachment
+	FormDraft         spawn.FormDraft
+	KeepDraft         bool
+	FromForm          bool
+	Dead              bool
 }
 
 // FromQuick is whether the call is a send or spawn the quick bar accepted.

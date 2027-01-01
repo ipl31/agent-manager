@@ -18,6 +18,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/ui/composer"
 	uilink "github.com/YoanWai/agent-manager/internal/ui/connections/link"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
+	"github.com/YoanWai/agent-manager/internal/ui/spawn"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -66,8 +67,8 @@ func TestRemoteQuickBurstKeepsEachPromptAndTarget(t *testing.T) {
 
 func TestRemoteImagePromptSubmission(t *testing.T) {
 	for _, mode := range []string{"quick send", "quick spawn", "New Session"} {
-		for _, outcome := range []string{"success", "upload failed", "acknowledgement lost", "connection refused", "destination changed", "form edited", "form edited and acknowledgement lost"} {
-			if strings.HasPrefix(outcome, "form edited") && mode != "New Session" {
+		for _, outcome := range []string{"success", "upload failed", "acknowledgement lost", "connection refused", "banner timeout", "destination changed", "form edited", "form edited and acknowledgement lost", "instructions changed", "instructions changed and acknowledgement lost"} {
+			if (strings.HasPrefix(outcome, "form edited") || strings.HasPrefix(outcome, "instructions changed")) && mode != "New Session" {
 				continue
 			}
 			t.Run(mode+"/"+outcome, func(t *testing.T) {
@@ -91,6 +92,9 @@ func TestRemoteImagePromptSubmission(t *testing.T) {
 						}
 						return remotetest.Answer(fmt.Appendf(nil, "%q", "/host/"+string(data)+".png")), nil, nil
 					case "type", "spawn":
+						if outcome == "banner timeout" {
+							return nil, []byte("Connection timed out during banner exchange\r\nConnection to 192.0.2.10 port 22 timed out\r\n"), fakeExit(255)
+						}
 						if outcome == "connection refused" {
 							return nil, []byte("ssh: connect to host box port 22: Connection refused"), fakeExit(255)
 						}
@@ -143,6 +147,14 @@ func TestRemoteImagePromptSubmission(t *testing.T) {
 				if outcome == "destination changed" {
 					m.ssh.AdoptOrder([]store.Connection{{Name: "box", Destination: "me@replacement"}})
 				}
+				if strings.HasPrefix(outcome, "instructions changed") {
+					m.form().SetSaved([]spawn.Saved{{Name: "Review", Text: "review these changes"}}, nil)
+					focusSavedRow(t, m)
+					m.handleFormKey(tea.KeyMsg{Type: tea.KeyRight})
+					if m.form().SavedText() != "review these changes" {
+						t.Fatal("saved instructions never changed")
+					}
+				}
 				edited := strings.HasPrefix(outcome, "form edited")
 				var newImage string
 				if edited {
@@ -164,7 +176,7 @@ func TestRemoteImagePromptSubmission(t *testing.T) {
 				if !slices.Equal(uploads, []string{"first", "second"}) {
 					t.Fatalf("uploads = %q", uploads)
 				}
-				if outcome == "upload failed" || outcome == "connection refused" {
+				if outcome == "upload failed" || outcome == "connection refused" || outcome == "banner timeout" {
 					if len(prompts) != 0 || prompt.Input.Value() != draft || len(prompt.Attachments) != 2 {
 						t.Fatalf("prompts = %q, draft = %q, chips = %v", prompts, prompt.Input.Value(), prompt.Attachments)
 					}
@@ -177,6 +189,12 @@ func TestRemoteImagePromptSubmission(t *testing.T) {
 				}
 				if !slices.Equal(prompts, []string{"/host/second.png between /host/first.png"}) {
 					t.Fatalf("prompts = %q", prompts)
+				}
+				if strings.HasPrefix(outcome, "instructions changed") {
+					if _, open := m.formFor(prompt.Gen); !open || m.form().SavedText() != "review these changes" || prompt.Input.Value() != draft || len(prompt.Attachments) != 2 {
+						t.Fatal("completion discarded the edited instructions or their draft")
+					}
+					return
 				}
 				if edited {
 					if _, open := m.formFor(prompt.Gen); !open || prompt.Input.Value() != "between [Image #1] [Image #3]" {
@@ -196,5 +214,42 @@ func TestRemoteImagePromptSubmission(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRemoteQuickAltEnterSharesPasteUntilBothOwnersReleaseIt(t *testing.T) {
+	for _, draftFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("draft-first=%t", draftFirst), func(t *testing.T) {
+			m := connectedModel(t, &fakeSSH{})
+			m.rail.Focus(boxSession("s1"))
+			m.openQuickMode()
+			q := m.quick()
+			dir := t.TempDir()
+			path := filepath.Join(dir, "paste.png")
+			testenv.Must(t, os.WriteFile(path, []byte("png"), 0o600))
+			testenv.Must(t, os.Chmod(dir, 0o500))
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+			q.Input.SetValue("look " + composer.Token(1))
+			q.Attachments = []composer.Attachment{{ID: 1, Path: path}}
+			_, cmd := m.handleQuickKey(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
+			if cmd == nil || len(q.Attachments) != 1 || q.Attachments[0].Path != path || q.Message() != "look "+path {
+				t.Fatalf("kept draft = %q, chips = %v", q.Input.Value(), q.Attachments)
+			}
+			call := m.effects.Remote.Active.Request.(uilink.Call)
+			releaseDelivery := func() { linkRoot{m}.DropCallImages(call)() }
+			testenv.Must(t, os.Chmod(dir, 0o700))
+			first, second := releaseDelivery, q.Release
+			if draftFirst {
+				first, second = second, first
+			}
+			first()
+			if data, err := os.ReadFile(path); err != nil || string(data) != "png" {
+				t.Fatalf("the remaining owner lost the paste: %q, %v", data, err)
+			}
+			second()
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("both owners released the paste, stat err = %v", err)
+			}
+		})
 	}
 }

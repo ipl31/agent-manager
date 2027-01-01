@@ -68,3 +68,27 @@ func TestKeepImagesGivesEachChipItsOwnName(t *testing.T) {
 		t.Fatalf("a missing image left its chip: errs %v, prompt %q", host.errs, prompt.Input.Value())
 	}
 }
+
+func TestKeepImagesSeparatesLocalLinkFromSharedOwners(t *testing.T) {
+	sent := filepath.Join(t.TempDir(), "paste.png")
+	testenv.Must(t, os.WriteFile(sent, []byte("png"), 0o600))
+	draft := Attachment{ID: 1, Path: sent}
+	delivery := draft.Share()
+	prompt := newComposer(Token(1))
+	prompt.KeepImages(&fakeHost{}, []Attachment{draft})
+	if len(prompt.Attachments) != 1 {
+		t.Fatal("local keep lost the chip")
+	}
+	linked := prompt.Attachments[0].Path
+	prompt.Release()
+	if _, err := os.Stat(linked); !os.IsNotExist(err) {
+		t.Fatalf("released local link still exists: %v", err)
+	}
+	draft.Release()
+	_, err := os.Stat(sent)
+	testenv.Must(t, err)
+	delivery.Release()
+	if _, err := os.Stat(sent); !os.IsNotExist(err) {
+		t.Fatalf("released shared paste still exists: %v", err)
+	}
+}

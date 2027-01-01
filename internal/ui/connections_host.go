@@ -60,7 +60,7 @@ func (r linkRoot) AnswerSave(gen uint64, failed bool) {
 
 func (r linkRoot) CloseForm(call uilink.Call) {
 	form, ok := r.formFor(call.ComposerGen)
-	if !ok || form.Name() != call.DraftName || form.Dir() != call.DraftDir {
+	if !ok || form.Draft(r.spawnHost()) != call.FormDraft {
 		return
 	}
 	prompt := form.Root().(spawnFormRoot).prompt

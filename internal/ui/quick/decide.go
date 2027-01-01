@@ -17,8 +17,8 @@ type Effects interface {
 	LoadCatalog(toolName string) tea.Cmd
 	Close()
 	LoadSaved() tea.Cmd
-	Send(text string) tea.Cmd
-	Spawn(request spawn.Request) tea.Cmd
+	Send(text string, keep bool) tea.Cmd
+	Spawn(request spawn.Request, keep bool) tea.Cmd
 }
 
 func Decide(h Effects, q *Surface, msg tea.KeyMsg) tea.Cmd {
@@ -39,9 +39,9 @@ func Execute(h Effects, q *Surface, request Request, cmd tea.Cmd) tea.Cmd {
 	case request.Close:
 		h.Close()
 	case request.Send:
-		follow = h.Send(request.Text)
+		follow = h.Send(request.Text, request.Keep)
 	case request.Spawn != nil:
-		follow = h.Spawn(*request.Spawn)
+		follow = h.Spawn(*request.Spawn, request.Keep)
 	case request.LoadSaved:
 		follow = h.LoadSaved()
 	case request.InsertSaved != nil:

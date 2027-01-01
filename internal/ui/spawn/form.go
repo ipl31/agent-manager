@@ -172,6 +172,28 @@ func (d *Form) SetSaved(rows []Saved, err error) {
 	}
 }
 
+// FormDraft holds the editable launch choices without transient picker state.
+type FormDraft struct {
+	name, dir, tool, env   string
+	saved                  Saved
+	filter, typedEffort    string
+	pick                   Pick
+	worktree, worktreeAuto bool
+}
+
+func (d *Form) Draft(h ChoiceHost) FormDraft {
+	var saved Saved
+	if d.savedIndex > 0 && d.savedIndex <= len(d.saved) {
+		saved = d.saved[d.savedIndex-1]
+	}
+	ch := &d.choice
+	return FormDraft{
+		name: d.Name(), dir: d.Dir(), tool: d.Tool(), env: d.env.Name(), saved: saved,
+		pick: ch.current(h, d.Tool()), filter: ch.filter.Value(), typedEffort: ch.typedEffort.Value(),
+		worktree: d.worktree, worktreeAuto: d.worktreeAuto,
+	}
+}
+
 // SavedText is the picked saved prompt's text, empty for none.
 func (d *Form) SavedText() string {
 	if d.savedIndex <= 0 || d.savedIndex > len(d.saved) {
