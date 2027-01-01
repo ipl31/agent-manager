@@ -202,7 +202,6 @@ func receivePaste(out io.Writer, in io.Reader, args []string) error {
 	if err != nil {
 		return err
 	}
-	_ = clipboard.SweepStale(clipboard.StaleAfter)
 	return json.NewEncoder(out).Encode(path)
 }
 

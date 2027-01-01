@@ -542,7 +542,7 @@ func (q *Bar) Legend(h Host, mode presentation.GlyphMode) [][2]string {
 	if len(q.toolNames) > 1 {
 		pairs = append(pairs, [2]string{"shift+tab", "previous CLI"})
 	}
-	pairs = append(pairs, [2]string{"ctrl+o", "saved prompts"})
+	pairs = append(pairs, [2]string{"ctrl+v", "paste an image"}, [2]string{"ctrl+o", "saved prompts"})
 	if q.Spawning(h) {
 		if spawn.ModelListed(h, toolName) {
 			pairs = append(pairs, [2]string{ModelKey, "model"})

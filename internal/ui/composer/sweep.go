@@ -11,11 +11,6 @@ type SweepMsg struct{ Err error }
 
 type SweepTickMsg struct{}
 
-// SweepInterval keeps clearing old pasted images while the manager stays
-// open. A manager left running for weeks would otherwise sweep once at
-// startup and then let screenshots pile up in temp until the next restart.
-const SweepInterval = 24 * time.Hour
-
 // SweepStale is the seam tests swap for a fake sweep.
 var SweepStale = func() error { return clipboard.SweepStale(clipboard.StaleAfter) }
 
@@ -27,5 +22,5 @@ func Sweep() tea.Msg { return SweepMsg{Err: SweepStale()} }
 func SweepCmd() tea.Msg { return Sweep() }
 
 func SweepTick() tea.Cmd {
-	return tea.Tick(SweepInterval, func(time.Time) tea.Msg { return SweepTickMsg{} })
+	return tea.Tick(clipboard.SweepInterval, func(time.Time) tea.Msg { return SweepTickMsg{} })
 }

@@ -26,22 +26,14 @@ type State struct {
 	uiconnections.Connections
 }
 
-// Asker is the surface a call came from, so a completed one closes it.
-type Asker uint8
-
-const (
-	FormAsker Asker = iota + 1
-	GroupFormAsker
-)
-
 type Root interface {
 	RebuildRows()
 	SyncPreview() tea.Cmd
 	RailConnection(change RailChange)
 	AnswerSave(gen uint64, failed bool)
-	// CloseAsker closes the form or card a completed call came from, when
-	// it is still the one that asked.
-	CloseAsker(gen int, asker Asker)
+	CloseForm(call Call)
+	// CloseGroupForm closes the group form with the matching generation.
+	CloseGroupForm(gen int)
 	// CloseRename closes the name field a completed rename came from, when
 	// it still holds the name that was sent or names a group.
 	CloseRename(gen int, name string)

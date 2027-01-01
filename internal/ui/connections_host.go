@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/YoanWai/agent-manager/internal/keybind"
@@ -57,16 +58,21 @@ func (r linkRoot) AnswerSave(gen uint64, failed bool) {
 	r.Pop()
 }
 
-func (r linkRoot) CloseAsker(gen int, asker uilink.Asker) {
-	switch asker {
-	case uilink.FormAsker:
-		if _, ok := r.formFor(gen); ok {
-			r.closeForm()
-		}
-	case uilink.GroupFormAsker:
-		if s, ok := surfaceOf[*uidialogs.GroupFormSurface](r.Model); ok && s.Gen() == gen {
-			r.Pop()
-		}
+func (r linkRoot) CloseForm(call uilink.Call) {
+	form, ok := r.formFor(call.ComposerGen)
+	if !ok || form.Name() != call.DraftName || form.Dir() != call.DraftDir {
+		return
+	}
+	prompt := form.Root().(spawnFormRoot).prompt
+	if !prompt.Pasting() && prompt.Input.Value() == call.Submission.Draft &&
+		slices.Equal(prompt.Saved, call.Submission.Saved) && slices.Equal(prompt.Attachments, call.Images) {
+		r.closeForm()
+	}
+}
+
+func (r linkRoot) CloseGroupForm(gen int) {
+	if s, ok := surfaceOf[*uidialogs.GroupFormSurface](r.Model); ok && s.Gen() == gen {
+		r.Pop()
 	}
 }
 
@@ -88,11 +94,15 @@ func (r linkRoot) RestoreRefused(call uilink.Call) bool {
 }
 
 func (r linkRoot) DropCallImages(call uilink.Call) tea.Cmd {
-	if len(call.Images) == 0 {
+	images := call.Images
+	if call.ReleaseFormImages != nil {
+		images = call.ReleaseFormImages()
+	}
+	if len(images) == 0 {
 		return nil
 	}
 	return func() tea.Msg {
-		uiinstall.DropImages(call.Images)
+		uiinstall.DropImages(images)
 		return nil
 	}
 }

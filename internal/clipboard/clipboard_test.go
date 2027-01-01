@@ -43,6 +43,9 @@ func isolateTempDir(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
 	t.Setenv("TMP", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	t.Setenv("LOCALAPPDATA", dir)
+	t.Setenv("HOME", dir)
 }
 
 func requirePastesDirEmpty(t *testing.T) {
@@ -904,6 +907,12 @@ func TestLinkPasteStepsPastATakenName(t *testing.T) {
 
 func TestReceivePasteRequiresAnExactSize(t *testing.T) {
 	isolateTempDir(t)
+	dir, err := receivedPastesDir()
+	testenv.Must(t, err)
+	// A different account can own the shared directory used by older versions.
+	testenv.Must(t, os.MkdirAll(pastesDir(), 0o555))
+	t.Cleanup(func() { _ = os.Chmod(pastesDir(), 0o755) })
+
 	for _, size := range []int64{0, 2, 3, 4} {
 		path, err := ReceivePaste(strings.NewReader("png"), size)
 		if size == 3 {
@@ -911,7 +920,7 @@ func TestReceivePasteRequiresAnExactSize(t *testing.T) {
 			t.Cleanup(func() { _ = os.Remove(path) })
 			info, err := os.Stat(path)
 			testenv.Must(t, err)
-			if info.Size() != size || filepath.Ext(path) != ".png" {
+			if info.Size() != size || filepath.Ext(path) != ".png" || filepath.Dir(path) != dir || !IsPastePath(path) {
 				t.Fatalf("received %s (%d bytes)", path, info.Size())
 			}
 			continue
@@ -919,7 +928,7 @@ func TestReceivePasteRequiresAnExactSize(t *testing.T) {
 		if err == nil || path != "" {
 			t.Fatalf("declared size %d: path %q, err %v", size, path, err)
 		}
-		files, err := filepath.Glob(filepath.Join(pastesDir(), "paste-*"))
+		files, err := filepath.Glob(filepath.Join(dir, "paste-*"))
 		testenv.Must(t, err)
 		if size < 3 && len(files) != 0 || size > 3 && len(files) != 1 {
 			t.Fatalf("failed receive left unexpected paste files: %v", files)

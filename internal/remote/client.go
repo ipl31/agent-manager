@@ -161,14 +161,6 @@ func (c *Client) call(ctx context.Context, host string, timeout time.Duration, a
 
 type promptConnectionKey struct{}
 
-func (c *Client) promptConnection(ctx context.Context, host string) (context.Context, error) {
-	conn, err := c.connection(host)
-	if err != nil {
-		return ctx, err
-	}
-	return context.WithValue(ctx, promptConnectionKey{}, conn), nil
-}
-
 func (c *Client) callInput(ctx context.Context, host string, timeout time.Duration, input io.Reader, args ...string) ([]byte, error) {
 	conn, err := c.connection(host)
 	if err != nil {
@@ -210,7 +202,7 @@ func (c *Client) callInput(ctx context.Context, host string, timeout time.Durati
 	if err != nil {
 		failed := classify(ctx, conn, stderr, err)
 		failed.ran = marked
-		if imagePrompt && input == nil {
+		if imagePrompt && input == nil && !sshBeforeLogin(lastLine(stderr)) {
 			// The same host just accepted the uploads. A transport failure
 			// during submission can lose even the login shell's marker.
 			failed.ran = failed.ran || failed.trouble == TroubleUnreachable ||
@@ -222,6 +214,15 @@ func (c *Client) callInput(ctx context.Context, host string, timeout time.Durati
 		return nil, &Error{Host: host, Err: errors.New("the login shell there exited before it ran agent-manager")}
 	}
 	return out, nil
+}
+
+// sshBeforeLogin recognizes diagnostics that rule out remote command execution.
+func sshBeforeLogin(text string) bool {
+	return strings.HasPrefix(text, "ssh: connect to host ") ||
+		strings.HasPrefix(text, "ssh: Could not resolve hostname ") ||
+		text == "Host key verification failed." ||
+		strings.HasSuffix(text, ": Permission denied (publickey).") ||
+		(strings.Contains(text, "@") && strings.Contains(text, ": Permission denied ("))
 }
 
 // Error is a failed call to one connection.

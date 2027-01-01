@@ -97,15 +97,15 @@ func listedState(t *testing.T, fake *ssh) State {
 
 // recorder is the root as a routed result reaches it.
 type recorder struct {
-	rebuilt  int
-	synced   int
-	rail     []RailChange
-	answered []bool
-	closed   []Asker
-	renamed  []string
-	restored []spawn.Submission
-	errs     []string
-	done     []string
+	rebuilt     int
+	synced      int
+	rail        []RailChange
+	answered    []bool
+	closedForms int
+	renamed     []string
+	restored    []spawn.Submission
+	errs        []string
+	done        []string
 }
 
 func (r *recorder) RebuildRows() { r.rebuilt++ }
@@ -116,7 +116,9 @@ func (r *recorder) RailConnection(change RailChange) { r.rail = append(r.rail, c
 
 func (r *recorder) AnswerSave(gen uint64, failed bool) { r.answered = append(r.answered, failed) }
 
-func (r *recorder) CloseAsker(gen int, asker Asker) { r.closed = append(r.closed, asker) }
+func (r *recorder) CloseForm(Call) { r.closedForms++ }
+
+func (r *recorder) CloseGroupForm(int) {}
 
 func (r *recorder) CloseRename(gen int, name string) { r.renamed = append(r.renamed, name) }
 

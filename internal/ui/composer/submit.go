@@ -8,6 +8,19 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+// HoldImages keeps the submitted files available while the form can still
+// edit or discard its draft. Its release returns just the detached files.
+func (c *Composer) HoldImages() func() []Attachment {
+	c.heldImages = slices.Clone(c.Attachments)
+	return func() []Attachment {
+		held := c.heldImages
+		c.heldImages = nil
+		return slices.DeleteFunc(held, func(image Attachment) bool {
+			return slices.Contains(c.Attachments, image)
+		})
+	}
+}
+
 func (c *Composer) Submission() spawn.Submission {
 	return spawn.Submission{ID: c.submitted + 1, Draft: c.Input.Value(), Saved: slices.Clone(c.Saved)}
 }

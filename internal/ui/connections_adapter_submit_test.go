@@ -13,6 +13,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/clipboard"
 	"github.com/YoanWai/agent-manager/internal/remote"
 	"github.com/YoanWai/agent-manager/internal/remote/remotetest"
+	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/testenv"
 	"github.com/YoanWai/agent-manager/internal/ui/composer"
 	uilink "github.com/YoanWai/agent-manager/internal/ui/connections/link"
@@ -65,7 +66,10 @@ func TestRemoteQuickBurstKeepsEachPromptAndTarget(t *testing.T) {
 
 func TestRemoteImagePromptSubmission(t *testing.T) {
 	for _, mode := range []string{"quick send", "quick spawn", "New Session"} {
-		for _, outcome := range []string{"success", "upload failed", "acknowledgement lost"} {
+		for _, outcome := range []string{"success", "upload failed", "acknowledgement lost", "connection refused", "destination changed", "form edited", "form edited and acknowledgement lost"} {
+			if strings.HasPrefix(outcome, "form edited") && mode != "New Session" {
+				continue
+			}
 			t.Run(mode+"/"+outcome, func(t *testing.T) {
 				fake := &fakeSSH{}
 				m := connectedModel(t, fake)
@@ -87,12 +91,15 @@ func TestRemoteImagePromptSubmission(t *testing.T) {
 						}
 						return remotetest.Answer(fmt.Appendf(nil, "%q", "/host/"+string(data)+".png")), nil, nil
 					case "type", "spawn":
+						if outcome == "connection refused" {
+							return nil, []byte("ssh: connect to host box port 22: Connection refused"), fakeExit(255)
+						}
 						for _, word := range words {
 							if strings.Contains(word, "between") {
 								prompts = append(prompts, strings.TrimPrefix(word, "--prompt="))
 							}
 						}
-						if outcome == "acknowledgement lost" {
+						if strings.HasSuffix(outcome, "acknowledgement lost") {
 							return nil, []byte("connection lost"), fakeExit(255)
 						}
 					}
@@ -133,11 +140,31 @@ func TestRemoteImagePromptSubmission(t *testing.T) {
 				if cmd == nil {
 					t.Fatalf("submission refused: %q", m.errBar.text)
 				}
+				if outcome == "destination changed" {
+					m.ssh.AdoptOrder([]store.Connection{{Name: "box", Destination: "me@replacement"}})
+				}
+				edited := strings.HasPrefix(outcome, "form edited")
+				var newImage string
+				if edited {
+					prompt.Input.SetCursor(0)
+					prompt.ChipKey(pasteRoot{m}, composer.Form, tea.KeyMsg{Type: tea.KeyDelete})
+					newImage = filepath.Join(t.TempDir(), "new.png")
+					testenv.Must(t, os.WriteFile(newImage, []byte("third"), 0o600))
+					prompt.Attachments = append(prompt.Attachments, composer.Attachment{ID: 3, Path: newImage})
+					prompt.Input.SetValue("between [Image #1] [Image #3]")
+					m.form().SetName("renamed")
+				}
 				m.runRemoteCmd(t, cmd)
+				if outcome == "destination changed" {
+					if len(uploads) != 0 || len(prompts) != 0 || prompt.Input.Value() != draft || len(prompt.Attachments) != 2 {
+						t.Fatalf("changed destination got uploads %q or prompts %q, draft %q", uploads, prompts, prompt.Input.Value())
+					}
+					return
+				}
 				if !slices.Equal(uploads, []string{"first", "second"}) {
 					t.Fatalf("uploads = %q", uploads)
 				}
-				if outcome == "upload failed" {
+				if outcome == "upload failed" || outcome == "connection refused" {
 					if len(prompts) != 0 || prompt.Input.Value() != draft || len(prompt.Attachments) != 2 {
 						t.Fatalf("prompts = %q, draft = %q, chips = %v", prompts, prompt.Input.Value(), prompt.Attachments)
 					}
@@ -150,6 +177,15 @@ func TestRemoteImagePromptSubmission(t *testing.T) {
 				}
 				if !slices.Equal(prompts, []string{"/host/second.png between /host/first.png"}) {
 					t.Fatalf("prompts = %q", prompts)
+				}
+				if edited {
+					if _, open := m.formFor(prompt.Gen); !open || prompt.Input.Value() != "between [Image #1] [Image #3]" {
+						t.Fatal("completion discarded a newer draft")
+					}
+					if _, err := os.Stat(newImage); err != nil {
+						t.Fatal(err)
+					}
+					return
 				}
 				if mode == "New Session" {
 					if _, open := m.formFor(prompt.Gen); open {

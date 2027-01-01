@@ -116,13 +116,12 @@ func (c *Client) Send(ctx context.Context, ref Ref, text, from string) (sessionc
 
 // WithImagePrompt uploads all images before making a prompt submission.
 // The submission runs once, with the uploaded paths and the original host.
-func (c *Client) WithImagePrompt(ctx context.Context, host string, paths []string, submit func(context.Context, []string) (sessioncmd.Session, error)) (sessioncmd.Session, error) {
-	ctx, err := c.promptConnection(ctx, host)
-	if err != nil {
-		return sessioncmd.Session{}, err
-	}
+func (c *Client) WithImagePrompt(ctx context.Context, target Connection, paths []string, submit func(context.Context, []string) (sessioncmd.Session, error)) (sessioncmd.Session, error) {
+	host := target.Name
+	ctx = context.WithValue(ctx, promptConnectionKey{}, target)
 	uploaded := make([]string, len(paths))
 	for i, path := range paths {
+		var err error
 		uploaded[i], err = c.uploadImage(ctx, host, path)
 		if err != nil {
 			var failed *Error

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/YoanWai/agent-manager/internal/clipboard"
 	"github.com/YoanWai/agent-manager/internal/store"
 	"github.com/YoanWai/agent-manager/internal/tmux"
 	"github.com/google/uuid"
@@ -99,6 +100,17 @@ func TestServeStopsWhenItsContextEndsAfterPolling(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed")
 	}
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("HOME", cache)
+	t.Setenv("LOCALAPPDATA", cache)
+	old, err := clipboard.ReceivePaste(strings.NewReader("old"), 3)
+	testenv.Must(t, err)
+	expired := time.Now().Add(-clipboard.StaleAfter - time.Hour)
+	testenv.Must(t, os.Chtimes(old, expired, expired))
+	fresh, err := clipboard.ReceivePaste(strings.NewReader("new"), 3)
+	testenv.Must(t, err)
+
 	driver, err := tmux.NewWithSocket("amservetest-" + uuid.NewString()[:8])
 	if err != nil {
 		t.Fatalf("tmux driver: %v", err)
@@ -142,6 +154,12 @@ func TestServeStopsWhenItsContextEndsAfterPolling(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("serve kept running after its context ended")
 	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("stale image still exists: %v", err)
+	}
+	_, err = os.Stat(fresh)
+	testenv.Must(t, err)
+
 	if errs.Len() != 0 {
 		t.Fatalf("serve reported errors: %s", errs.String())
 	}

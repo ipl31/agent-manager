@@ -25,10 +25,13 @@ The protocol is the remote host's own CLI, run over SSH as `agent-manager <comma
 | Read a screen | `read <id> --styled --json`, `terminal read <id> --styled --json`, keeping only its color sequences on this side; a host that predates `--styled` is read again without it |
 | Message an agent | `send --from=<sender> --json -- <id> <text>` |
 | Answer an agent from the quick bar | `type --json -- <id> <text>` |
+| Paste an image | `receive-paste <size>` reads one PNG from stdin and returns its host path as JSON |
 | Spawn | `spawn --json ...`, `terminal create --json ...` |
 | Lifecycle | `kill`, `delete`, `revive`, `archive [--restore]`, `move`, `rename-session`, `terminal close` |
 | Groups | `create-group`, `delete-group`, `rename-group`, and `delete-group --with-sessions=<id,...>` for `d` on a group |
 | Attach | `ssh -t <dest>` running `tmux -L agentmgr attach-session -t <session>`, then taking back any review or editor request the host's keys left on its tmux server |
+
+For New Session and quick prompts, the client uploads every pasted image before submitting the prompt with the host’s paths. The host stores the files in the SSH account’s cache directory. Both the TUI and `serve` sweep received images after seven days.
 
 The snapshot envelope carries `version`. A remote that does not know `snapshot`, or answers with an older version, says to update agent-manager on that host. One that answers with a newer version says to update it on this machine.
 

@@ -40,6 +40,7 @@ type Composer struct {
 	// prompt. Zero means unlimited.
 	CharLimit   int
 	Attachments []Attachment
+	heldImages  []Attachment
 	// Saved are the saved prompt chips, each with the text it was picked
 	// with, which takes the chip's place on send.
 	Saved       []spawn.Saved
@@ -280,7 +281,7 @@ func (c *Composer) drop(id int) {
 			kept = append(kept, att)
 			continue
 		}
-		if att.Path != "" {
+		if att.Path != "" && !slices.Contains(c.heldImages, att) {
 			_ = os.Remove(att.Path)
 		}
 	}

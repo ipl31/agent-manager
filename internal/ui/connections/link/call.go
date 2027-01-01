@@ -49,12 +49,15 @@ type Call struct {
 	Group string
 	// ComposerGen and Submission let a send or spawn from the quick bar, or
 	// a spawn from the New Session form, settle what asked for it.
-	ComposerGen  int
-	Submission   spawn.Submission
-	Images       []spawn.Attachment
-	ImageMessage func([]string) string
-	FromForm     bool
-	Dead         bool
+	ComposerGen         int
+	Submission          spawn.Submission
+	Images              []spawn.Attachment
+	ImageMessage        func([]string) string
+	ImageTarget         remote.Connection
+	ReleaseFormImages   func() []spawn.Attachment
+	DraftName, DraftDir string
+	FromForm            bool
+	Dead                bool
 }
 
 // FromQuick is whether the call is a send or spawn the quick bar accepted.
@@ -74,7 +77,7 @@ func Run(ctx context.Context, client *remote.Client, openers remote.Openers, cal
 		for i, image := range call.Images {
 			paths[i] = image.Path
 		}
-		session, err := client.WithImagePrompt(ctx, call.Host, paths, func(ctx context.Context, uploaded []string) (sessioncmd.Session, error) {
+		session, err := client.WithImagePrompt(ctx, call.ImageTarget, paths, func(ctx context.Context, uploaded []string) (sessioncmd.Session, error) {
 			return submitPrompt(ctx, client, call, call.ImageMessage(uploaded))
 		})
 		return Result{Session: session}, err
@@ -131,7 +134,7 @@ func (s *State) ApplyCall(root Root, call Call, result Result, err error) tea.Cm
 		// the bar, so the next enter cannot type it a second time.
 		restored := call.FromQuick() && !remote.MayHaveReached(err) && root.RestoreRefused(call)
 		if call.FromForm && len(call.Images) > 0 && remote.MayHaveReached(err) {
-			root.CloseAsker(call.ComposerGen, FormAsker)
+			root.CloseForm(call)
 		}
 		root.ReportErr(err.Error())
 		if restored {
@@ -145,7 +148,7 @@ func (s *State) ApplyCall(root Root, call Call, result Result, err error) tea.Cm
 		root.ReportDone("sent to " + call.Name + on)
 	case Spawn:
 		if call.FromForm {
-			root.CloseAsker(call.ComposerGen, FormAsker)
+			root.CloseForm(call)
 		}
 		root.ReportDone("started " + result.Session.Name + on)
 	case NewTerminal:
@@ -169,7 +172,7 @@ func (s *State) ApplyCall(root Root, call Call, result Result, err error) tea.Cm
 	case Restore:
 		root.ReportDone("restored " + call.Name + on)
 	case CreateGroup:
-		root.CloseAsker(call.ComposerGen, GroupFormAsker)
+		root.CloseGroupForm(call.ComposerGen)
 		root.ReportDone("created group " + call.Name + on)
 	case Rename:
 		root.CloseRename(call.ComposerGen, call.Text)

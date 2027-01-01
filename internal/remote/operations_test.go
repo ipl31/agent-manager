@@ -523,7 +523,7 @@ func TestImagePromptNeverFollowsAConnectionEdit(t *testing.T) {
 		c.SetConnections([]Connection{{Name: "gpu", Destination: "me@replacement"}})
 		return remotetest.Answer([]byte(`"/host/agent-manager-pastes/paste-one.png"`)), nil, nil
 	}))
-	_, err := c.WithImagePrompt(context.Background(), "gpu", []string{local}, func(ctx context.Context, paths []string) (sessioncmd.Session, error) {
+	_, err := c.WithImagePrompt(context.Background(), Connection{Name: "gpu", Destination: "me@gpu"}, []string{local}, func(ctx context.Context, paths []string) (sessioncmd.Session, error) {
 		return c.Type(ctx, Ref{Host: "gpu", ID: "s1"}, paths[0])
 	})
 	if calls != 1 || err == nil || !strings.Contains(err.Error(), "connection changed") || MayHaveReached(err) {

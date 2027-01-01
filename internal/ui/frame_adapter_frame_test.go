@@ -881,6 +881,9 @@ func TestQuickPromptFooterKeys(t *testing.T) {
 	m.quick().SetTools([]string{"claude"}, 0)
 
 	footerOne := m.viewFooter()
+	if !strings.Contains(footerOne, "ctrl+v paste an image") {
+		t.Errorf("missing image paste pair: %q", footerOne)
+	}
 	if strings.Contains(footerOne, "shift+tab") || strings.Contains(footerOne, "previous CLI") {
 		t.Errorf("one CLI enabled, footer shouldn't have shift+tab: %q", footerOne)
 	}

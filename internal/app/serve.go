@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/YoanWai/agent-manager/internal/clipboard"
 	"github.com/YoanWai/agent-manager/internal/store"
 )
 
@@ -34,18 +35,39 @@ type Starter func(args []string, logPath string) (int, error)
 // turn ended needs no screen, so that is carried out here. A failed pass is
 // reported and the next one runs regardless.
 func (l *Local) Serve(ctx context.Context, errs io.Writer) {
-	for result := range l.Execution.Run(ctx) {
-		if result.Err != nil {
-			fmt.Fprintln(errs, "agent-manager serve:", result.Err)
-			continue
+	sweep := func() {
+		if err := clipboard.SweepReceived(clipboard.StaleAfter); err != nil {
+			fmt.Fprintln(errs, "agent-manager serve: clearing old pasted images:", err)
 		}
-		if result.Snapshot.DeliveryErr != nil {
-			fmt.Fprintln(errs, "agent-manager serve:", result.Snapshot.DeliveryErr)
-		}
-		for _, id := range result.Snapshot.TurnsEnded {
-			if _, err := l.Lifecycle.EndAfterTurn(id); err != nil {
-				fmt.Fprintf(errs, "agent-manager serve: end session %s after its turn: %v\n", id, err)
+	}
+	sweep()
+	ticker := time.NewTicker(clipboard.SweepInterval)
+	defer ticker.Stop()
+	results := l.Execution.Run(ctx)
+	for {
+		select {
+		case <-ticker.C:
+			sweep()
+		case result, ok := <-results:
+			if !ok {
+				return
 			}
+			l.applyServePoll(result.Err, result.Snapshot.DeliveryErr, result.Snapshot.TurnsEnded, errs)
+		}
+	}
+}
+
+func (l *Local) applyServePoll(pollErr, deliveryErr error, turnsEnded []string, errs io.Writer) {
+	if pollErr != nil {
+		fmt.Fprintln(errs, "agent-manager serve:", pollErr)
+		return
+	}
+	if deliveryErr != nil {
+		fmt.Fprintln(errs, "agent-manager serve:", deliveryErr)
+	}
+	for _, id := range turnsEnded {
+		if _, err := l.Lifecycle.EndAfterTurn(id); err != nil {
+			fmt.Fprintf(errs, "agent-manager serve: end session %s after its turn: %v\n", id, err)
 		}
 	}
 }

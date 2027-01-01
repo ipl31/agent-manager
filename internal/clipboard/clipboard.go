@@ -69,7 +69,20 @@ func pastesDir() string {
 // picture becomes on its way to an agent, so a reader showing the prompt
 // back can leave the pictures out of it.
 func IsPastePath(word string) bool {
-	return filepath.Dir(word) == pastesDir()
+	dir := filepath.Dir(word)
+	if dir == pastesDir() {
+		return true
+	}
+	received, err := receivedPastesDir()
+	return err == nil && dir == received
+}
+
+func receivedPastesDir() (string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(cache, "agent-manager", "received-pastes"), nil
 }
 
 // StaleAfter is how long a pasted image stays on disk before a sweep can
@@ -77,12 +90,26 @@ func IsPastePath(word string) bool {
 // session, short enough that screenshots do not pile up in temp.
 const StaleAfter = 7 * 24 * time.Hour
 
+const SweepInterval = 24 * time.Hour
+
 // SweepStale deletes paste files older than maxAge. A pasted image outlives
 // the prompt that names it, so nothing deletes it at send time; age is what
 // tells a spent paste from one an agent may still open. A pastes directory
 // that does not exist yet is nothing to sweep.
 func SweepStale(maxAge time.Duration) error {
-	entries, err := os.ReadDir(pastesDir())
+	return errors.Join(sweepPastes(pastesDir(), maxAge), SweepReceived(maxAge))
+}
+
+func SweepReceived(maxAge time.Duration) error {
+	dir, err := receivedPastesDir()
+	if err != nil {
+		return err
+	}
+	return sweepPastes(dir, maxAge)
+}
+
+func sweepPastes(dir string, maxAge time.Duration) error {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -108,7 +135,7 @@ func SweepStale(maxAge time.Duration) error {
 		}
 		// Another manager instance sweeping the shared temp directory can
 		// win the race; its removal is the outcome we wanted anyway.
-		if err := os.Remove(filepath.Join(pastesDir(), entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			failures = append(failures, err)
 		}
 	}
@@ -346,7 +373,7 @@ func fileNonEmpty(path string) bool {
 // SaveToTemp writes image bytes to a uniquely named file under a shared
 // pastes directory and returns its absolute path.
 func SaveToTemp(data []byte, ext string) (string, error) {
-	return savePaste(bytes.NewReader(data), ext, int64(len(data)))
+	return savePaste(pastesDir(), 0o755, bytes.NewReader(data), ext, int64(len(data)))
 }
 
 const ReceivePasteCommand = "receive-paste"
@@ -356,14 +383,18 @@ func ReceivePaste(in io.Reader, size int64) (string, error) {
 	if size <= 0 {
 		return "", errors.New("image size must be positive")
 	}
-	return savePaste(in, "png", size)
-}
-
-func savePaste(in io.Reader, ext string, size int64) (string, error) {
-	if err := os.MkdirAll(pastesDir(), 0o755); err != nil {
+	dir, err := receivedPastesDir()
+	if err != nil {
 		return "", err
 	}
-	file, err := os.CreateTemp(pastesDir(), "paste-*."+ext)
+	return savePaste(dir, 0o700, in, "png", size)
+}
+
+func savePaste(dir string, mode os.FileMode, in io.Reader, ext string, size int64) (string, error) {
+	if err := os.MkdirAll(dir, mode); err != nil {
+		return "", err
+	}
+	file, err := os.CreateTemp(dir, "paste-*."+ext)
 	if err != nil {
 		return "", err
 	}

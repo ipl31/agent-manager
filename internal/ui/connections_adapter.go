@@ -5,19 +5,16 @@ import (
 	"strings"
 
 	"github.com/YoanWai/agent-manager/internal/catalog"
-	"github.com/YoanWai/agent-manager/internal/clipboard"
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/launch"
 	"github.com/YoanWai/agent-manager/internal/remote"
 	"github.com/YoanWai/agent-manager/internal/sessioncmd"
 	"github.com/YoanWai/agent-manager/internal/store"
-	"github.com/YoanWai/agent-manager/internal/ui/composer"
 	uiconnections "github.com/YoanWai/agent-manager/internal/ui/connections"
 	uilink "github.com/YoanWai/agent-manager/internal/ui/connections/link"
 	uidialogs "github.com/YoanWai/agent-manager/internal/ui/dialogs"
 	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
 	uiframe "github.com/YoanWai/agent-manager/internal/ui/frame"
-	uiinstall "github.com/YoanWai/agent-manager/internal/ui/launchhint/install"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	uiquick "github.com/YoanWai/agent-manager/internal/ui/quick"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
@@ -341,21 +338,16 @@ func (m *Model) queueRemote(request uilink.Call) tea.Cmd {
 			return nil
 		}
 	}
-	if request.FromForm && len(request.Images) > 0 {
-		// The form still owns its draft and can close or delete a chip while the
-		// remote lane is reading. Give the queued request its own names.
-		owned := make([]composer.Attachment, 0, len(request.Images))
-		for _, att := range request.Images {
-			path, err := clipboard.LinkPaste(att.Path)
-			if err != nil {
-				uiinstall.DropImages(owned)
-				m.reportErr("could not queue pasted image: " + err.Error())
-				return nil
-			}
-			att.Path = path
-			owned = append(owned, att)
+	if len(request.Images) > 0 {
+		target, ok := m.ssh.Connection(request.Host)
+		if !ok {
+			m.reportErr("the SSH connection was removed")
+			return nil
 		}
-		request.Images = owned
+		request.ImageTarget = target
+		if request.FromForm {
+			request.ReleaseFormImages = m.formPromptFor().HoldImages()
+		}
 	}
 	m.clearErr()
 	m.enqueueEffect(request, 0, false)
@@ -548,8 +540,12 @@ func (m *Model) remoteFormSpawn(req uilaunch.Request, instructions string) tea.C
 		opts.Worktree = &worktree
 	}
 	call := uilink.Call{Op: uilink.Spawn, Host: target.Host, Spawn: opts, ComposerGen: req.ComposerGen, FromForm: true, Images: req.Images}
+	prompt := m.formPromptFor()
+	call.Submission = prompt.Submission()
+	call.DraftName, call.DraftDir = m.form().Name(), m.form().Dir()
 	if len(req.Images) > 0 {
-		render := m.formPromptFor().ImageMessage()
+		call.Images = slices.Clone(req.Images)
+		render := prompt.ImageMessage()
 		call.ImageMessage = func(paths []string) string {
 			return launch.WithInstructions(instructions, render(paths))
 		}
