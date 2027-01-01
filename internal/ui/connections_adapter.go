@@ -5,15 +5,19 @@ import (
 	"strings"
 
 	"github.com/YoanWai/agent-manager/internal/catalog"
+	"github.com/YoanWai/agent-manager/internal/clipboard"
 	"github.com/YoanWai/agent-manager/internal/config"
+	"github.com/YoanWai/agent-manager/internal/launch"
 	"github.com/YoanWai/agent-manager/internal/remote"
 	"github.com/YoanWai/agent-manager/internal/sessioncmd"
 	"github.com/YoanWai/agent-manager/internal/store"
+	"github.com/YoanWai/agent-manager/internal/ui/composer"
 	uiconnections "github.com/YoanWai/agent-manager/internal/ui/connections"
 	uilink "github.com/YoanWai/agent-manager/internal/ui/connections/link"
 	uidialogs "github.com/YoanWai/agent-manager/internal/ui/dialogs"
 	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
 	uiframe "github.com/YoanWai/agent-manager/internal/ui/frame"
+	uiinstall "github.com/YoanWai/agent-manager/internal/ui/launchhint/install"
 	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	uiquick "github.com/YoanWai/agent-manager/internal/ui/quick"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
@@ -337,6 +341,22 @@ func (m *Model) queueRemote(request uilink.Call) tea.Cmd {
 			return nil
 		}
 	}
+	if request.FromForm && len(request.Images) > 0 {
+		// The form still owns its draft and can close or delete a chip while the
+		// remote lane is reading. Give the queued request its own names.
+		owned := make([]composer.Attachment, 0, len(request.Images))
+		for _, att := range request.Images {
+			path, err := clipboard.LinkPaste(att.Path)
+			if err != nil {
+				uiinstall.DropImages(owned)
+				m.reportErr("could not queue pasted image: " + err.Error())
+				return nil
+			}
+			att.Path = path
+			owned = append(owned, att)
+		}
+		request.Images = owned
+	}
 	m.clearErr()
 	m.enqueueEffect(request, 0, false)
 	m.rebuildRows()
@@ -431,10 +451,6 @@ func (m *Model) remoteQuickRow() (row uiconnections.Row, taken, refused bool) {
 	if !ok {
 		return uiconnections.Row{}, false, false
 	}
-	if len(m.quick().Attachments) > 0 {
-		m.reportErr(uirail.RemoteRefusal("pasted images"))
-		return row, true, true
-	}
 	return row, true, false
 }
 
@@ -479,7 +495,12 @@ func (m *Model) remoteQuickSpawn(spawned spawn.Request) (tea.Cmd, bool) {
 
 func (m *Model) quickRemoteRequest(host, text string) uilink.Call {
 	q := m.quick()
-	return uilink.Call{Host: host, Text: text, ComposerGen: q.Gen, Submission: q.Submission()}
+	request := uilink.Call{Host: host, Text: text, ComposerGen: q.Gen, Submission: q.Submission()}
+	if len(q.Attachments) > 0 {
+		request.Images = slices.Clone(q.Attachments)
+		request.ImageMessage = q.ImageMessage()
+	}
+	return request
 }
 
 // withRemoteChoice passes the choice as the host's spawn takes it: the
@@ -512,11 +533,7 @@ func (m *Model) remoteTarget() (formRemote, bool) {
 // remoteFormSpawn turns the New Session form's spawn into the remote
 // call: the tool, name, directory, prompt, choice and an explicit worktree
 // pick go to the host, which resolves the rest.
-func (m *Model) remoteFormSpawn(req uilaunch.Request) tea.Cmd {
-	if len(req.Images) > 0 {
-		m.reportErr(uirail.RemoteRefusal("pasted images"))
-		return nil
-	}
+func (m *Model) remoteFormSpawn(req uilaunch.Request, instructions string) tea.Cmd {
 	target := m.form().Remote
 	group := target.Group
 	opts := sessioncmd.CreateSessionOptions{
@@ -530,7 +547,14 @@ func (m *Model) remoteFormSpawn(req uilaunch.Request) tea.Cmd {
 		worktree := req.WantWorktree
 		opts.Worktree = &worktree
 	}
-	return m.queueRemote(uilink.Call{Op: uilink.Spawn, Host: target.Host, Spawn: opts, ComposerGen: req.ComposerGen, FromForm: true})
+	call := uilink.Call{Op: uilink.Spawn, Host: target.Host, Spawn: opts, ComposerGen: req.ComposerGen, FromForm: true, Images: req.Images}
+	if len(req.Images) > 0 {
+		render := m.formPromptFor().ImageMessage()
+		call.ImageMessage = func(paths []string) string {
+			return launch.WithInstructions(instructions, render(paths))
+		}
+	}
+	return m.queueRemote(call)
 }
 
 // formRemote is the connection and group a New Session form spawns into,
@@ -553,7 +577,7 @@ func (m *Model) remoteFormRequest(request spawn.FormRequest) (tea.Cmd, bool) {
 		return nil, true
 	case request.Spawn != nil:
 		m.clearErr()
-		return m.remoteFormSpawn(m.formSpawnRequest(*request.Spawn)), true
+		return m.remoteFormSpawn(m.formSpawnRequest(*request.Spawn), request.Spawn.Saved), true
 	}
 	return nil, false
 }

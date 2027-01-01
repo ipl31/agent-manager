@@ -2,11 +2,16 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path"
 	"strconv"
 	"strings"
+	"unicode"
 
+	"github.com/YoanWai/agent-manager/internal/clipboard"
 	"github.com/YoanWai/agent-manager/internal/sessioncmd"
 )
 
@@ -107,6 +112,57 @@ func (c *Client) Send(ctx context.Context, ref Ref, text, from string) (sessionc
 	}
 	err := c.decode(ctx, ref.Host, callTimeout, &result, "send", "--from="+from, "--json", "--", ref.ID, text)
 	return result, err
+}
+
+// WithImagePrompt uploads all images before making a prompt submission.
+// The submission runs once, with the uploaded paths and the original host.
+func (c *Client) WithImagePrompt(ctx context.Context, host string, paths []string, submit func(context.Context, []string) (sessioncmd.Session, error)) (sessioncmd.Session, error) {
+	ctx, err := c.promptConnection(ctx, host)
+	if err != nil {
+		return sessioncmd.Session{}, err
+	}
+	uploaded := make([]string, len(paths))
+	for i, path := range paths {
+		uploaded[i], err = c.uploadImage(ctx, host, path)
+		if err != nil {
+			var failed *Error
+			if errors.As(err, &failed) {
+				return sessioncmd.Session{}, &Error{Host: host, Err: fmt.Errorf("transfer pasted image: %w", failed.Err), trouble: failed.trouble}
+			}
+			return sessioncmd.Session{}, &Error{Host: host, Err: fmt.Errorf("transfer pasted image: %w", err)}
+		}
+	}
+	return submit(ctx, uploaded)
+}
+
+func (c *Client) uploadImage(ctx context.Context, host, localPath string) (string, error) {
+	file, err := os.Open(localPath)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return "", errors.New("pasted image is not a nonempty file")
+	}
+	out, err := c.callInput(ctx, host, createTimeout, file, clipboard.ReceivePasteCommand, strconv.FormatInt(info.Size(), 10))
+	if err != nil {
+		if strings.Contains(err.Error(), `unknown command "`+clipboard.ReceivePasteCommand+`"`) {
+			return "", errors.New("update agent-manager on that host to send pasted images")
+		}
+		return "", err
+	}
+	var uploaded string
+	if err := json.Unmarshal(out, &uploaded); err != nil {
+		return "", fmt.Errorf("unreadable image upload answer: %w", err)
+	}
+	if !path.IsAbs(uploaded) || !strings.HasSuffix(uploaded, ".png") || strings.ContainsFunc(uploaded, unicode.IsControl) {
+		return "", errors.New("host did not return an absolute pasted image path")
+	}
+	return uploaded, nil
 }
 
 // Type submits prompt in the pane of the agent at ref now, as the user's

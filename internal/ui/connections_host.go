@@ -10,6 +10,7 @@ import (
 	uilink "github.com/YoanWai/agent-manager/internal/ui/connections/link"
 	uidialogs "github.com/YoanWai/agent-manager/internal/ui/dialogs"
 	uiframe "github.com/YoanWai/agent-manager/internal/ui/frame"
+	uiinstall "github.com/YoanWai/agent-manager/internal/ui/launchhint/install"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
 	"github.com/YoanWai/agent-manager/internal/ui/spawn"
 	uitheme "github.com/YoanWai/agent-manager/internal/ui/theme"
@@ -78,8 +79,22 @@ func (r linkRoot) CloseRename(gen int, name string) {
 	}
 }
 
-func (r linkRoot) RestoreRefused(composerGen int, submission spawn.Submission) {
-	r.restoreRefused(composerGen, submission)
+func (r linkRoot) RestoreRefused(call uilink.Call) bool {
+	if !r.restoreRefused(call.ComposerGen, call.Submission) {
+		return false
+	}
+	r.quick().Attachments = call.Images
+	return true
+}
+
+func (r linkRoot) DropCallImages(call uilink.Call) tea.Cmd {
+	if len(call.Images) == 0 {
+		return nil
+	}
+	return func() tea.Msg {
+		uiinstall.DropImages(call.Images)
+		return nil
+	}
 }
 
 // remoteRenameRoot is the root as a remote row's rename field reaches it:

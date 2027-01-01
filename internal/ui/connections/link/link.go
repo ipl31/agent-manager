@@ -9,7 +9,6 @@ import (
 	"github.com/YoanWai/agent-manager/internal/store"
 	uiconnections "github.com/YoanWai/agent-manager/internal/ui/connections"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
-	"github.com/YoanWai/agent-manager/internal/ui/spawn"
 	uiterminal "github.com/YoanWai/agent-manager/internal/ui/terminal"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -48,7 +47,8 @@ type Root interface {
 	CloseRename(gen int, name string)
 	// RestoreRefused gives a refused prompt back to the quick bar it came
 	// from, unless that bar has moved on to a newer one.
-	RestoreRefused(composerGen int, submission spawn.Submission)
+	RestoreRefused(call Call) bool
+	DropCallImages(call Call) tea.Cmd
 	ReportErr(text string)
 	ReportDone(text string)
 }

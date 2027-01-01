@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,9 +33,13 @@ var errOverflow = errors.New("output past its cap")
 var errTooLong = fmt.Errorf("answered with more than %d MiB", maxStdout>>20)
 
 func runSSH(ctx context.Context, argv []string) ([]byte, []byte, error) {
+	return runSSHInput(ctx, argv, nil)
+}
+
+func runSSHInput(ctx context.Context, argv []string, input io.Reader) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	stdout, stderr := &cappedBuffer{max: maxStdout}, &cappedBuffer{max: maxStderr}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = input, stdout, stderr
 	cmd.WaitDelay = waitDelay
 	killGroup(cmd)
 	err := cmd.Run()

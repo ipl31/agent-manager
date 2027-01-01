@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -34,7 +35,7 @@ const (
 
 type Client struct {
 	controlDir string
-	run        Runner
+	run        func(context.Context, []string, io.Reader) ([]byte, []byte, error)
 	now        func() time.Time
 	inFlight   chan struct{}
 
@@ -50,6 +51,11 @@ type Option func(*Client)
 
 // WithRunner replaces ssh, so a test sees the exact argv.
 func WithRunner(run Runner) Option {
+	return WithInputRunner(func(ctx context.Context, argv []string, _ io.Reader) ([]byte, []byte, error) { return run(ctx, argv) })
+}
+
+// WithInputRunner replaces ssh, including calls that stream input.
+func WithInputRunner(run func(context.Context, []string, io.Reader) ([]byte, []byte, error)) Option {
 	return func(c *Client) { c.run = run }
 }
 
@@ -62,7 +68,7 @@ func WithClock(now func() time.Time) Option {
 func New(profileDir string, opts ...Option) *Client {
 	c := &Client{
 		controlDir: ControlDir(profileDir),
-		run:        runSSH,
+		run:        runSSHInput,
 		now:        time.Now,
 		inFlight:   make(chan struct{}, maxInFlight),
 		hostSlots:  map[string]chan struct{}{},
@@ -150,6 +156,20 @@ func (c *Client) hostSlot(host string) chan struct{} {
 // before the global one, so a call queued behind its own host never holds
 // a slot another host could use. stdout comes back on failure too.
 func (c *Client) call(ctx context.Context, host string, timeout time.Duration, args ...string) ([]byte, error) {
+	return c.callInput(ctx, host, timeout, nil, args...)
+}
+
+type promptConnectionKey struct{}
+
+func (c *Client) promptConnection(ctx context.Context, host string) (context.Context, error) {
+	conn, err := c.connection(host)
+	if err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, promptConnectionKey{}, conn), nil
+}
+
+func (c *Client) callInput(ctx context.Context, host string, timeout time.Duration, input io.Reader, args ...string) ([]byte, error) {
 	conn, err := c.connection(host)
 	if err != nil {
 		return nil, err
@@ -167,17 +187,35 @@ func (c *Client) call(ctx context.Context, host string, timeout time.Duration, a
 	case <-ctx.Done():
 		return nil, &Error{Host: host, Err: ctx.Err()}
 	}
+	pinned, imagePrompt := ctx.Value(promptConnectionKey{}).(Connection)
+	if imagePrompt {
+		// A prompt prepared for one host must never go to a replacement.
+		current, err := c.connection(host)
+		if err != nil {
+			return nil, err
+		}
+		if pinned != current {
+			return nil, &Error{Host: host, Err: errors.New("connection changed while transferring pasted images")}
+		}
+		conn = pinned
+	}
 	if err := prepareSharing(c.controlDir); err != nil {
 		return nil, &Error{Host: host, Err: err}
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	argv := c.sshArgv(conn.Destination, false, remoteCommand(program(conn), args))
-	stdout, stderr, err := c.run(ctx, argv)
+	stdout, stderr, err := c.run(ctx, argv, input)
 	out, marked := answer(stdout)
 	if err != nil {
 		failed := classify(ctx, conn, stderr, err)
 		failed.ran = marked
+		if imagePrompt && input == nil {
+			// The same host just accepted the uploads. A transport failure
+			// during submission can lose even the login shell's marker.
+			failed.ran = failed.ran || failed.trouble == TroubleUnreachable ||
+				failed.exit > 128 || ctx.Err() != nil
+		}
 		return out, failed
 	}
 	if !marked {

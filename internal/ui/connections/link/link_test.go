@@ -120,9 +120,12 @@ func (r *recorder) CloseAsker(gen int, asker Asker) { r.closed = append(r.closed
 
 func (r *recorder) CloseRename(gen int, name string) { r.renamed = append(r.renamed, name) }
 
-func (r *recorder) RestoreRefused(_ int, submission spawn.Submission) {
-	r.restored = append(r.restored, submission)
+func (r *recorder) RestoreRefused(call Call) bool {
+	r.restored = append(r.restored, call.Submission)
+	return true
 }
+
+func (r *recorder) DropCallImages(Call) tea.Cmd { return nil }
 
 func (r *recorder) ReportErr(text string) { r.errs = append(r.errs, text) }
 

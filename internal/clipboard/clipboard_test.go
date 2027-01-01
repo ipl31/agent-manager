@@ -901,3 +901,28 @@ func TestLinkPasteStepsPastATakenName(t *testing.T) {
 		t.Fatalf("the taken name was overwritten: %q", data)
 	}
 }
+
+func TestReceivePasteRequiresAnExactSize(t *testing.T) {
+	isolateTempDir(t)
+	for _, size := range []int64{0, 2, 3, 4} {
+		path, err := ReceivePaste(strings.NewReader("png"), size)
+		if size == 3 {
+			testenv.Must(t, err)
+			t.Cleanup(func() { _ = os.Remove(path) })
+			info, err := os.Stat(path)
+			testenv.Must(t, err)
+			if info.Size() != size || filepath.Ext(path) != ".png" {
+				t.Fatalf("received %s (%d bytes)", path, info.Size())
+			}
+			continue
+		}
+		if err == nil || path != "" {
+			t.Fatalf("declared size %d: path %q, err %v", size, path, err)
+		}
+		files, err := filepath.Glob(filepath.Join(pastesDir(), "paste-*"))
+		testenv.Must(t, err)
+		if size < 3 && len(files) != 0 || size > 3 && len(files) != 1 {
+			t.Fatalf("failed receive left unexpected paste files: %v", files)
+		}
+	}
+}

@@ -49,10 +49,12 @@ type Call struct {
 	Group string
 	// ComposerGen and Submission let a send or spawn from the quick bar, or
 	// a spawn from the New Session form, settle what asked for it.
-	ComposerGen int
-	Submission  spawn.Submission
-	FromForm    bool
-	Dead        bool
+	ComposerGen  int
+	Submission   spawn.Submission
+	Images       []spawn.Attachment
+	ImageMessage func([]string) string
+	FromForm     bool
+	Dead         bool
 }
 
 // FromQuick is whether the call is a send or spawn the quick bar accepted.
@@ -67,12 +69,22 @@ type Result struct {
 
 func Run(ctx context.Context, client *remote.Client, openers remote.Openers, call Call) (Result, error) {
 	var result Result
+	if len(call.Images) > 0 {
+		paths := make([]string, len(call.Images))
+		for i, image := range call.Images {
+			paths[i] = image.Path
+		}
+		session, err := client.WithImagePrompt(ctx, call.Host, paths, func(ctx context.Context, uploaded []string) (sessioncmd.Session, error) {
+			return submitPrompt(ctx, client, call, call.ImageMessage(uploaded))
+		})
+		return Result{Session: session}, err
+	}
 	var err error
 	switch call.Op {
 	case Type:
-		result.Session, err = client.Type(ctx, call.Ref, call.Text)
+		result.Session, err = submitPrompt(ctx, client, call, call.Text)
 	case Spawn:
-		result.Session, err = client.Spawn(ctx, call.Host, call.Spawn)
+		result.Session, err = submitPrompt(ctx, client, call, call.Spawn.Prompt)
 	case NewTerminal:
 		var term sessioncmd.Terminal
 		term, err = client.CreateTerminal(ctx, call.Host, call.Terminal)
@@ -105,15 +117,27 @@ func Run(ctx context.Context, client *remote.Client, openers remote.Openers, cal
 	return result, err
 }
 
+func submitPrompt(ctx context.Context, client *remote.Client, call Call, text string) (sessioncmd.Session, error) {
+	if call.Op == Type {
+		return client.Type(ctx, call.Ref, text)
+	}
+	call.Spawn.Prompt = text
+	return client.Spawn(ctx, call.Host, call.Spawn)
+}
+
 func (s *State) ApplyCall(root Root, call Call, result Result, err error) tea.Cmd {
 	if err != nil {
 		// As on this machine, a prompt that may sit in the pane stays off
 		// the bar, so the next enter cannot type it a second time.
-		if call.FromQuick() && !remote.MayHaveReached(err) {
-			root.RestoreRefused(call.ComposerGen, call.Submission)
+		restored := call.FromQuick() && !remote.MayHaveReached(err) && root.RestoreRefused(call)
+		if call.FromForm && len(call.Images) > 0 && remote.MayHaveReached(err) {
+			root.CloseAsker(call.ComposerGen, FormAsker)
 		}
 		root.ReportErr(err.Error())
-		return s.PollHost(call.Host)
+		if restored {
+			return s.PollHost(call.Host)
+		}
+		return tea.Batch(s.PollHost(call.Host), root.DropCallImages(call))
 	}
 	on := " on " + call.Host
 	switch call.Op {
@@ -161,5 +185,5 @@ func (s *State) ApplyCall(root Root, call Call, result Result, err error) tea.Cm
 	case Move:
 		root.ReportDone("moved " + call.Name + " to " + uiframe.DisplayGroup(call.Group) + on)
 	}
-	return s.PollHost(call.Host)
+	return tea.Batch(s.PollHost(call.Host), root.DropCallImages(call))
 }

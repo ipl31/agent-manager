@@ -3,12 +3,17 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/YoanWai/agent-manager/internal/clipboard"
+	"github.com/YoanWai/agent-manager/internal/remote/remotetest"
 	"github.com/YoanWai/agent-manager/internal/sessioncmd"
 
 	"github.com/YoanWai/agent-manager/internal/testenv"
@@ -496,5 +501,32 @@ func TestReadScreenFallsBackToPlainOnAnOlderHost(t *testing.T) {
 	got, err := c.ReadScreen(context.Background(), Ref{Host: "gpu", ID: "a1"}, false)
 	if err != nil || got != "red" || len(calls) != 2 {
 		t.Fatalf("ReadScreen = %q, %v after %d calls", got, err, len(calls))
+	}
+}
+
+func TestImagePromptNeverFollowsAConnectionEdit(t *testing.T) {
+	local := filepath.Join(t.TempDir(), "paste.png")
+	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 255}
+	testenv.Must(t, os.WriteFile(local, png, 0o600))
+	var calls int
+	var c *Client
+	c = newTestClient(t, nil, WithInputRunner(func(_ context.Context, argv []string, input io.Reader) ([]byte, []byte, error) {
+		calls++
+		if got := remoteWords(t, argv); !slices.Equal(got, []string{"agent-manager", clipboard.ReceivePasteCommand, "10"}) {
+			t.Fatalf("remote command = %q", got)
+		}
+		data, err := io.ReadAll(input)
+		testenv.Must(t, err)
+		if !slices.Equal(data, png) {
+			t.Fatalf("image = %x, want %x", data, png)
+		}
+		c.SetConnections([]Connection{{Name: "gpu", Destination: "me@replacement"}})
+		return remotetest.Answer([]byte(`"/host/agent-manager-pastes/paste-one.png"`)), nil, nil
+	}))
+	_, err := c.WithImagePrompt(context.Background(), "gpu", []string{local}, func(ctx context.Context, paths []string) (sessioncmd.Session, error) {
+		return c.Type(ctx, Ref{Host: "gpu", ID: "s1"}, paths[0])
+	})
+	if calls != 1 || err == nil || !strings.Contains(err.Error(), "connection changed") || MayHaveReached(err) {
+		t.Fatalf("calls = %d, err = %v", calls, err)
 	}
 }

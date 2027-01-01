@@ -59,16 +59,7 @@ type Composer struct {
 	pendingProbes int
 }
 
-// Attachment is one pasted image: the id its token carries, and the temp
-// file the clipboard read wrote (empty while that read is in flight).
-type Attachment struct {
-	ID   int
-	Path string
-	// Spacing the paste added around the token, given back when the chip
-	// goes away so the sentence reads as it did before.
-	LeadPad  bool
-	TrailPad bool
-}
+type Attachment = spawn.Attachment
 
 // ID names the prompt box a clipboard read was started from, so the image
 // lands in the one the user pasted into.
@@ -514,21 +505,46 @@ func (c *Composer) snapCursorOutOfToken(edge snapEdge) {
 // swapped back for its path, so the paths reach the agent in the order and
 // the places the user pasted them.
 func (c *Composer) Message() string {
-	value := imageTokenPattern.ReplaceAllStringFunc(c.Input.Value(), func(token string) string {
+	return imageMessage(c.Input.Value(), c.Saved, func(id int) string {
+		if att := c.attachment(id); att != nil {
+			return att.Path
+		}
+		return ""
+	})
+}
+
+// ImageMessage freezes a draft for rendering with paths in attachment order.
+func (c *Composer) ImageMessage() func([]string) string {
+	draft, saved := c.Input.Value(), slices.Clone(c.Saved)
+	indexes := make(map[int]int, len(c.Attachments))
+	for i, image := range c.Attachments {
+		indexes[image.ID] = i
+	}
+	return func(paths []string) string {
+		return imageMessage(draft, saved, func(id int) string {
+			if i, ok := indexes[id]; ok {
+				return paths[i]
+			}
+			return ""
+		})
+	}
+}
+
+func imageMessage(draft string, savedPrompts []spawn.Saved, pathFor func(int) string) string {
+	value := imageTokenPattern.ReplaceAllStringFunc(draft, func(token string) string {
 		id, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(token, "[Image #"), "]"))
 		if err != nil {
 			return token
 		}
-		att := c.attachment(id)
-		if att == nil || att.Path == "" {
-			return token
+		if path := pathFor(id); path != "" {
+			return path
 		}
-		return att.Path
+		return token
 	})
 	// A saved prompt's text goes in as written, so it is put in after the
 	// trim.
 	value = strings.TrimSpace(value)
-	for _, saved := range c.Saved {
+	for _, saved := range savedPrompts {
 		value = strings.ReplaceAll(value, SavedToken(saved.Name), saved.Text)
 	}
 	return value

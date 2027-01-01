@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -345,6 +346,20 @@ func fileNonEmpty(path string) bool {
 // SaveToTemp writes image bytes to a uniquely named file under a shared
 // pastes directory and returns its absolute path.
 func SaveToTemp(data []byte, ext string) (string, error) {
+	return savePaste(bytes.NewReader(data), ext, int64(len(data)))
+}
+
+const ReceivePasteCommand = "receive-paste"
+
+// ReceivePaste keeps an SSH upload only if it has the declared byte count.
+func ReceivePaste(in io.Reader, size int64) (string, error) {
+	if size <= 0 {
+		return "", errors.New("image size must be positive")
+	}
+	return savePaste(in, "png", size)
+}
+
+func savePaste(in io.Reader, ext string, size int64) (string, error) {
 	if err := os.MkdirAll(pastesDir(), 0o755); err != nil {
 		return "", err
 	}
@@ -352,7 +367,7 @@ func SaveToTemp(data []byte, ext string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := file.Write(data); err != nil {
+	if err := copyPaste(file, in, size); err != nil {
 		file.Close()
 		os.Remove(file.Name())
 		return "", err
@@ -361,6 +376,16 @@ func SaveToTemp(data []byte, ext string) (string, error) {
 		return "", err
 	}
 	return file.Name(), nil
+}
+
+func copyPaste(out io.Writer, in io.Reader, size int64) error {
+	if _, err := io.CopyN(out, in, size); err != nil {
+		return fmt.Errorf("incomplete pasted image: %w", err)
+	}
+	if n, err := io.CopyN(io.Discard, in, 1); n != 0 || err != io.EOF {
+		return errors.New("pasted image exceeds its declared size or input failed")
+	}
+	return nil
 }
 
 var linkCount atomic.Uint64

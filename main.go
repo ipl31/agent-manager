@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -20,6 +21,7 @@ import (
 	"github.com/YoanWai/agent-manager/internal/app"
 	"github.com/YoanWai/agent-manager/internal/catalog"
 	"github.com/YoanWai/agent-manager/internal/cli"
+	"github.com/YoanWai/agent-manager/internal/clipboard"
 	"github.com/YoanWai/agent-manager/internal/config"
 	"github.com/YoanWai/agent-manager/internal/crashreport"
 	"github.com/YoanWai/agent-manager/internal/hooks"
@@ -160,6 +162,9 @@ func subcommands() map[string]func(args []string) error {
 			}
 			return runServe(os.Stdout, os.Stderr, args, dir, app.StartDetached)
 		},
+		clipboard.ReceivePasteCommand: func(args []string) error {
+			return receivePaste(os.Stdout, os.Stdin, args)
+		},
 		"track-conversation": withConfigDir(func(args []string, _ func() string, configDir string) error {
 			return sessioncmd.TrackConversation(configDir, args, os.Stdin)
 		}),
@@ -183,6 +188,22 @@ func subcommands() map[string]func(args []string) error {
 		})
 	}
 	return table
+}
+
+func receivePaste(out io.Writer, in io.Reader, args []string) error {
+	if len(args) != 1 {
+		return errors.New("expected image size")
+	}
+	size, err := strconv.ParseInt(args[0], 10, 64)
+	if err != nil {
+		return fmt.Errorf("read image size: %w", err)
+	}
+	path, err := clipboard.ReceivePaste(in, size)
+	if err != nil {
+		return err
+	}
+	_ = clipboard.SweepStale(clipboard.StaleAfter)
+	return json.NewEncoder(out).Encode(path)
 }
 
 const usageServe = "serve [--background]"
