@@ -172,3 +172,55 @@ func TestMarkedMoveKeepsMarkedTerminalNested(t *testing.T) {
 		t.Fatalf("moved terminal = %+v", got)
 	}
 }
+
+func TestMarkedMovePlacesChildDetachedDuringDialog(t *testing.T) {
+	m := buildModel(t)
+	seedGroups(t, m, "from", "to")
+	createSession(t, m, "parent", t.TempDir(), "from")
+	m.selectSessionRow(t, "parent")
+	child := spawnTerminal(t, m)
+	for _, name := range []string{"parent", child.Name} {
+		m.selectSessionRow(t, name)
+		m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
+	}
+	m.handleKey(key("m"))
+	testenv.Must(t, m.services.store.PlaceSession(child.ID, "from", ""))
+	m.handleKey(tea.KeyMsg{Type: tea.KeyDown})
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m.applyCmd(t, cmd)
+	got, err := m.services.store.Get(child.ID)
+	testenv.Must(t, err)
+	if got.ParentID != "" || got.Group != "to" {
+		t.Fatalf("moved terminal = %+v", got)
+	}
+}
+
+func TestMarkedTerminalMoveOffersAndUsesAgentDestination(t *testing.T) {
+	m := buildModel(t)
+	createSession(t, m, "source", t.TempDir(), "")
+	createSession(t, m, "destination", t.TempDir(), "")
+	m.selectSessionRow(t, "source")
+	child := spawnTerminal(t, m)
+	m.selectSessionRow(t, child.Name)
+	m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
+	m.handleKey(key("m"))
+	card, ok := surfaceOf[*uidialogs.MoveSurface](m)
+	if !ok {
+		t.Fatal("missing marked move picker")
+	}
+	for i, option := range card.Picker().Groups {
+		if option.Name != "destination" {
+			continue
+		}
+		card.Picker().GroupIndex = i
+		_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		m.applyCmd(t, cmd)
+		got, err := m.services.store.Get(child.ID)
+		testenv.Must(t, err)
+		if got.ParentID != option.SessionID {
+			t.Fatalf("terminal parent = %q, want %q", got.ParentID, option.SessionID)
+		}
+		return
+	}
+	t.Fatal("marked terminal picker did not offer the destination agent")
+}

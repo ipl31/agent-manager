@@ -1508,3 +1508,37 @@ func TestMarkedMoveCanUseRootOnEachHost(t *testing.T) {
 		t.Fatalf("moves to host roots = %v", hosts)
 	}
 }
+
+func TestMarkedSSHBatchReportsSkippedAndFailedRowsAfterSuccess(t *testing.T) {
+	fake := &fakeSSH{snapshot: boxSnapshot()}
+	fake.snapshot.Terminals = []sessioncmd.Terminal{
+		{ID: "host", Name: "host-shell"},
+		{ID: "late", Name: "late-shell", OpenedWithoutSession: true},
+		{ID: "client", Name: "client-shell", OpenedWithoutSession: true},
+	}
+	m := buildModel(t)
+	client := testRemoteClient(t, remote.WithRunner(func(ctx context.Context, argv []string) ([]byte, []byte, error) {
+		words, _ := remotetest.Words(argv)
+		if slices.Equal(words[1:], []string{"terminal", "close", "--", "late"}) {
+			return nil, []byte("terminal now belongs to another session"), fakeExit(1)
+		}
+		return fake.run(ctx, argv)
+	}))
+	m.ssh = uilink.New(client, []store.Connection{{Name: "box", Destination: "me@box"}})
+	setHost(m, "box", uilink.Facts(remote.HostState{OK: true, Snapshot: fake.snapshot}))
+	m.runRailIntent(uirail.Intent{Kind: uirail.Delete,
+		Marked: []uirail.Selection{boxSession("host"), boxSession("late"), boxSession("client")},
+	})
+	label := pendingConfirm(m).prompt.Label
+	if !strings.Contains(label, "delete 2 marked sessions?") || !strings.Contains(label, "Skipped host-shell on box") {
+		t.Fatalf("confirmation = %q", label)
+	}
+	_, cmd := m.handleKey(key("y"))
+	m.runRemoteCmd(t, cmd)
+	got := m.errBar.text
+	for _, expected := range []string{"Completed 1 marked SSH session", "Skipped host-shell on box", "Failed late-shell on box", "now belongs to another session"} {
+		if !strings.Contains(got, expected) {
+			t.Errorf("status %q is missing %q", got, expected)
+		}
+	}
+}

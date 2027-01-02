@@ -124,6 +124,9 @@ func (m *Model) markedRemote(row uiconnections.Row, kind uirail.ActionKind) (uil
 	if call.Op == uiconnections.OpCloseTerminal && row.ParentID != "" {
 		return uilink.Call{}, "only its parent session can close this nested terminal"
 	}
+	if call.Op == uiconnections.OpCloseTerminal && !row.OpenedWithoutSession {
+		return uilink.Call{}, "this terminal was opened in the host manager"
+	}
 	if refusal, offline := m.ssh.Offline(row.Host); offline {
 		return uilink.Call{}, refusal
 	}
@@ -247,12 +250,16 @@ func (m *Model) queueMarked(batch markedActions) tea.Cmd {
 			admitted = append(admitted, request)
 		}
 	}
-	// The remote lane serializes calls, including a marked agent kill and
-	// the separate close of its marked terminal.
-	for _, request := range admitted {
-		m.enqueueEffect(request, 0, false)
-	}
-	if len(admitted) > 0 {
+	if len(admitted) > 0 && !m.effects.Quitting {
+		m.effects.NextChain++
+		chain := m.effects.NextChain
+		if m.effects.markedRemoteBatches == nil {
+			m.effects.markedRemoteBatches = make(map[uint64]*markedRemoteOutcome)
+		}
+		m.effects.markedRemoteBatches[chain] = &markedRemoteOutcome{pending: len(admitted), skipped: batch.skipped}
+		for _, request := range admitted {
+			m.enqueueEffect(request, chain, false)
+		}
 		m.rebuildRows()
 		cmds = append(cmds, m.startStartupTick())
 	}
@@ -260,6 +267,44 @@ func (m *Model) queueMarked(batch markedActions) tea.Cmd {
 		m.reportErr(skippedMarks(batch.skipped))
 	}
 	return tea.Batch(append(cmds, m.nextEffectCmd())...)
+}
+
+type markedRemoteOutcome struct {
+	pending, completed         int
+	skipped, failures, notices []string
+}
+
+func (m *Model) finishMarkedRemote(chain uint64, batch *markedRemoteOutcome, request uilink.Call, result uilink.Result, err error) tea.Cmd {
+	name := request.Name + " on " + request.Host
+	if err != nil {
+		batch.failures = append(batch.failures, name+" ("+err.Error()+")")
+	} else {
+		batch.completed += max(1, len(request.Sessions))
+		if result.Notice != "" {
+			batch.notices = append(batch.notices, name+" ("+result.Notice+")")
+		}
+	}
+	batch.pending--
+	if batch.pending == 0 {
+		delete(m.effects.markedRemoteBatches, chain)
+		lines := []string{fmt.Sprintf("Completed %d marked SSH session%s", batch.completed, pluralSuffix(batch.completed))}
+		if len(batch.skipped) != 0 {
+			lines = append(lines, skippedMarks(batch.skipped))
+		}
+		if len(batch.failures) != 0 {
+			lines = append(lines, "Failed "+presentation.EscapeControlsInline(strings.Join(batch.failures, "; ")))
+		}
+		if len(batch.notices) != 0 {
+			lines = append(lines, presentation.EscapeControlsInline(strings.Join(batch.notices, "; ")))
+		}
+		if len(lines) == 1 {
+			m.reportDone(lines[0])
+		} else {
+			m.reportErr(strings.Join(lines, ". "))
+		}
+	}
+	m.rebuildRows()
+	return m.ssh.PollHost(request.Host)
 }
 
 type markedMoveRoot struct {
@@ -320,6 +365,14 @@ func (m *Model) openMarkedMove(targets []uirail.Selection) tea.Cmd {
 	}
 	options, index := spawn.Options(paths, nil, func(string) bool { return false }, firstGroup)
 	picker := spawn.Picker{Groups: options, GroupIndex: index}
+	if len(root.local) > 0 && !slices.ContainsFunc(root.remote, func(row uiconnections.Row) bool { return !row.Terminal }) &&
+		!slices.ContainsFunc(root.local, func(sess store.Session) bool { return !m.isShell(sess.Tool) }) {
+		parentID := ""
+		if len(root.local) == 1 && root.local[0].Archived {
+			parentID = root.local[0].ParentID
+		}
+		uidialogs.NestAgents(&picker, m.agentMoveTargets(parentID), parentID)
+	}
 	move := uidialogs.MoveSession(firstID)
 	m.gens.dialog++
 	m.push(uidialogs.NewMoveSurface(root, move, picker, m.prefs.glyphMode))
@@ -344,7 +397,8 @@ func hasMovePath(picker spawn.Picker, path string) bool {
 
 func (r markedMoveRoot) PlaceMove(_ uidialogs.Move, picker *spawn.Picker) tea.Cmd {
 	r.Pop()
-	group := picker.GroupPath()
+	destination := picker.Picked()
+	group := destination.Path
 	batch := markedActions{skipped: r.skipped}
 	local := make(map[string]bool)
 	for _, sess := range r.local {
@@ -354,15 +408,21 @@ func (r markedMoveRoot) PlaceMove(_ uidialogs.Move, picker *spawn.Picker) tea.Cm
 			batch.skipped = append(batch.skipped, sess.Name+" (destination unavailable locally)")
 		}
 	}
-	for _, sess := range r.local {
-		// Placing a parent updates its children's group without detaching them.
-		if !local[sess.ID] || local[sess.ParentID] {
-			continue
+	// Place parents first, then verify at execution whether the parent's
+	// placement actually carried each marked child.
+	for _, covered := range []bool{false, true} {
+		for _, sess := range r.local {
+			if !local[sess.ID] || local[sess.ParentID] != covered {
+				continue
+			}
+			mutation := uirail.Mutation{Kind: uirail.PlaceSession, SessionID: sess.ID, Group: group, ParentID: destination.SessionID}
+			placement := uirailpersist.Precondition{
+				Verify: true, SourceGroup: sess.Group, SourceParentID: sess.ParentID,
+				TargetID: destination.SessionID, TargetGroup: group, CheckCarriedChild: covered,
+			}
+			r.effects.NextChain++
+			r.enqueueEffect(uirailpersist.Request{Mutation: mutation, Placement: placement}, r.effects.NextChain, false)
 		}
-		mutation := uirail.Mutation{Kind: uirail.PlaceSession, SessionID: sess.ID, Group: group}
-		r.enqueueEffect(uirailpersist.Request{Mutation: mutation,
-			Placement: uirailpersist.Precondition{Verify: true, SourceGroup: sess.Group, SourceParentID: sess.ParentID},
-		}, 0, false)
 	}
 	carried := make(map[remote.Ref]bool)
 	for _, row := range r.remote {

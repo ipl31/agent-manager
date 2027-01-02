@@ -127,6 +127,9 @@ func (m *Model) applyEffect(job *uieffects.Job, result uieffects.Result, err err
 	case uilink.SaveRequest:
 		return m.applyConnectionSave(request, as[[]store.Connection](result), err)
 	case uilink.Call:
+		if batch, ok := m.effects.markedRemoteBatches[job.Chain]; ok {
+			return m.finishMarkedRemote(job.Chain, batch, request, as[uilink.Result](result), err)
+		}
 		return m.applyRemoteCall(request, as[uilink.Result](result), err)
 	case uiapply.ForkEffect:
 		return m.applyFork(request, as[uiapply.ForkOutcome](result), err)

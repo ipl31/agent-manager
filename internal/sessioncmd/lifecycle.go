@@ -760,27 +760,13 @@ func (l *Lifecycle) DeleteForHuman(selection DeleteSelection) (DeleteResult, err
 	}
 	result := DeleteResult{Deleted: make([]store.Session, 0, len(selection.Sessions))}
 	for _, sess := range deleteChildrenFirst(selection.Sessions) {
-		if err := l.runtime.Driver.Kill(sess.ID); err != nil {
-			return result, err
-		}
-		for _, remove := range []func(string) error{
-			l.runtime.Hooks.Remove,
-			l.runtime.Hooks.RemoveName,
-			l.runtime.Hooks.RemoveReviewRepo,
-			l.runtime.Hooks.RemoveReviewBase,
-			l.runtime.Hooks.RemoveReviewScope,
-			l.runtime.Hooks.RemoveSettings,
-			l.runtime.Hooks.RemoveAgentFiles,
-		} {
-			if err := remove(sess.ID); err != nil {
-				return result, err
-			}
-		}
-		remove := l.runtime.Store.Delete
+		var err error
 		if selection.RequireNoChildren {
-			remove = l.runtime.Store.DeleteWithoutChildren
+			err = l.runtime.Store.DeleteWithoutChildren(sess.ID, func() error { return l.prepareDelete(sess.ID) })
+		} else if err = l.prepareDelete(sess.ID); err == nil {
+			err = l.runtime.Store.Delete(sess.ID)
 		}
-		if err := remove(sess.ID); err != nil {
+		if err != nil {
 			return result, err
 		}
 		l.emitDeleted(sess)
@@ -797,6 +783,26 @@ func (l *Lifecycle) DeleteForHuman(selection DeleteSelection) (DeleteResult, err
 		result.RemovedGroups, err = l.runtime.Store.DeleteGroup(selection.GroupPath)
 	}
 	return result, err
+}
+
+func (l *Lifecycle) prepareDelete(id string) error {
+	if err := l.runtime.Driver.Kill(id); err != nil {
+		return err
+	}
+	for _, remove := range []func(string) error{
+		l.runtime.Hooks.Remove,
+		l.runtime.Hooks.RemoveName,
+		l.runtime.Hooks.RemoveReviewRepo,
+		l.runtime.Hooks.RemoveReviewBase,
+		l.runtime.Hooks.RemoveReviewScope,
+		l.runtime.Hooks.RemoveSettings,
+		l.runtime.Hooks.RemoveAgentFiles,
+	} {
+		if err := remove(id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func checkConfirmedFamily(selection []store.Session, confirmed []string) error {

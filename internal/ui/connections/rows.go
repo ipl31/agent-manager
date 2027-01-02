@@ -27,16 +27,17 @@ type Target struct {
 }
 
 type Row struct {
-	Kind     Kind
-	Host     string
-	Group    string
-	Ref      remote.Ref
-	Name     string
-	Status   string
-	Terminal bool
-	ParentID string
-	Archived bool
-	Queued   int
+	Kind                 Kind
+	Host                 string
+	Group                string
+	Ref                  remote.Ref
+	Name                 string
+	Status               string
+	Terminal             bool
+	ParentID             string
+	OpenedWithoutSession bool
+	Archived             bool
+	Queued               int
 	// Terminals counts the host's terminals nested under an agent, which
 	// its delete takes with it.
 	Terminals int
@@ -104,6 +105,7 @@ func (r Row) of(sess Session, terminal bool) Row {
 	r.Ref = remote.Ref{Host: r.Host, ID: sess.ID}
 	r.Name, r.Status, r.Group, r.Archived, r.Queued = sess.Name, sess.Status, sess.Group, sess.Archived, sess.Queued
 	r.Terminal, r.ParentID = terminal, sess.ParentID
+	r.OpenedWithoutSession = sess.OpenedWithoutSession
 	return r
 }
 

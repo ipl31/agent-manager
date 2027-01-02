@@ -853,3 +853,18 @@ func TestConfirmedFamilyRejectsNewTerminalsAndAcceptsTheFullFamily(t *testing.T)
 		}
 	}
 }
+
+func TestGuardedDeleteKeepsParentPaneWhenTerminalJoined(t *testing.T) {
+	h := newSessionHarness(t)
+	parent, err := h.sessions.Create(h.caller.ID, CreateSessionOptions{Name: "parent"})
+	testenv.Must(t, err)
+	row, err := h.store.Get(parent.ID)
+	testenv.Must(t, err)
+	testenv.Must(t, h.store.CreateSession(store.Session{ID: "late", Name: "late", Tool: "terminal", ParentID: parent.ID, Cwd: row.Cwd}))
+	lifecycle, err := NewLifecycle(harnessRuntime(t, h))
+	testenv.Must(t, err)
+	_, err = lifecycle.DeleteForHuman(DeleteSelection{Sessions: []store.Session{row}, RequireNoChildren: true})
+	if err == nil || !h.driver.Exists(parent.ID) {
+		t.Fatalf("late child should preserve parent pane, err = %v", err)
+	}
+}

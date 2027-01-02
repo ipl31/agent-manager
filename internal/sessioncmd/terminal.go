@@ -17,15 +17,16 @@ import (
 )
 
 type Terminal struct {
-	ID         string `json:"id" jsonschema:"managed terminal session id"`
-	Name       string `json:"name" jsonschema:"terminal name shown in Agent Manager"`
-	Group      string `json:"group" jsonschema:"group path holding the terminal; empty is the root"`
-	Directory  string `json:"directory" jsonschema:"terminal's current working directory, or its launch directory when stopped"`
-	Status     string `json:"status" jsonschema:"stored Agent Manager status"`
-	Running    bool   `json:"running" jsonschema:"whether the terminal currently has a live tmux pane"`
-	ParentID   string `json:"parent_id" jsonschema:"id of the parent session when nested; empty when un-nested"`
-	ParentName string `json:"parent_name" jsonschema:"name of the parent session when nested; empty when un-nested"`
-	Archived   bool   `json:"archived,omitempty" jsonschema:"whether the terminal is archived out of the active list"`
+	OpenedWithoutSession bool   `json:"opened_without_session,omitempty" jsonschema:"whether a caller outside the manager may close this terminal if it has no parent"`
+	ID                   string `json:"id" jsonschema:"managed terminal session id"`
+	Name                 string `json:"name" jsonschema:"terminal name shown in Agent Manager"`
+	Group                string `json:"group" jsonschema:"group path holding the terminal; empty is the root"`
+	Directory            string `json:"directory" jsonschema:"terminal's current working directory, or its launch directory when stopped"`
+	Status               string `json:"status" jsonschema:"stored Agent Manager status"`
+	Running              bool   `json:"running" jsonschema:"whether the terminal currently has a live tmux pane"`
+	ParentID             string `json:"parent_id" jsonschema:"id of the parent session when nested; empty when un-nested"`
+	ParentName           string `json:"parent_name" jsonschema:"name of the parent session when nested; empty when un-nested"`
+	Archived             bool   `json:"archived,omitempty" jsonschema:"whether the terminal is archived out of the active list"`
 }
 
 type TerminalScreen struct {
@@ -151,15 +152,16 @@ func (r *runtime) info(sess store.Session, running bool, path string) (Terminal,
 
 func terminalRow(sess store.Session, running bool, parentName, path string) Terminal {
 	return Terminal{
-		ID:         sess.ID,
-		Name:       sess.Name,
-		Group:      sess.Group,
-		Directory:  cmp.Or(path, sess.Cwd),
-		Status:     sess.Status,
-		Running:    running,
-		ParentID:   sess.ParentID,
-		ParentName: parentName,
-		Archived:   sess.Archived,
+		ID:                   sess.ID,
+		Name:                 sess.Name,
+		Group:                sess.Group,
+		Directory:            cmp.Or(path, sess.Cwd),
+		Status:               sess.Status,
+		Running:              running,
+		ParentID:             sess.ParentID,
+		ParentName:           parentName,
+		Archived:             sess.Archived,
+		OpenedWithoutSession: sess.OpenedWithoutSession,
 	}
 }
 

@@ -38,6 +38,7 @@ type Session struct {
 	Branch, AgentSessionID                             string
 	Archived                                           bool
 	Queued                                             int
+	OpenedWithoutSession                               bool
 }
 
 // pollEvery and slowestPoll bound the time between two polls of a

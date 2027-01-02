@@ -21,6 +21,7 @@ import (
 // effectState is the root's queue plus the fence a poll reads: a listing
 // captured before the latest mutation finished is stale.
 type effectState struct {
+	markedRemoteBatches map[uint64]*markedRemoteOutcome
 	uieffects.Queue
 	latestObservation time.Time
 	// settingsErrs is what Settings saves reported while a quit drained.

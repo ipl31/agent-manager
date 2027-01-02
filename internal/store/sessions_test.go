@@ -1415,3 +1415,38 @@ func TestAConversationMovesToTheRowWhoseAgentReportsIt(t *testing.T) {
 		t.Fatalf("a later launch switching back = %v %v, want adopted", result, err)
 	}
 }
+
+func TestGuardedDeleteHoldsWriterAcrossPreparation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	st, err := Open(path)
+	testenv.Must(t, err)
+	defer st.Close()
+	other, err := Open(path)
+	testenv.Must(t, err)
+	defer other.Close()
+	_, err = other.db.Exec("PRAGMA busy_timeout=0")
+	testenv.Must(t, err)
+	testenv.Must(t, st.CreateSession(sample("parent", "")))
+	child := sample("child", "")
+	child.ParentID = "parent"
+	testenv.Must(t, other.CreateSession(child))
+	called := false
+	prepare := func() error {
+		called = true
+		if err := other.CreateSession(child); err == nil {
+			t.Fatal("other writer nested a terminal during preparation")
+		}
+		return nil
+	}
+	if err := st.DeleteWithoutChildren("parent", prepare); err == nil || called {
+		t.Fatalf("already nested terminal did not stop preparation: err=%v called=%t", err, called)
+	}
+	testenv.Must(t, other.Delete(child.ID))
+	testenv.Must(t, st.DeleteWithoutChildren("parent", prepare))
+	if !called {
+		t.Fatal("guarded deletion never prepared")
+	}
+	if err := other.CreateSession(child); err == nil {
+		t.Fatal("other writer nested a terminal under a deleted parent")
+	}
+}

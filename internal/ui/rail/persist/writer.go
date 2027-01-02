@@ -12,11 +12,12 @@ import (
 // row that changed underneath an open dialog must not be placed from the
 // stale target.
 type Precondition struct {
-	Verify         bool
-	SourceGroup    string
-	SourceParentID string
-	TargetID       string
-	TargetGroup    string
+	Verify            bool
+	SourceGroup       string
+	SourceParentID    string
+	TargetID          string
+	TargetGroup       string
+	CheckCarriedChild bool
 }
 
 // Result is what a committed change reports back: the rows whose group or
@@ -47,7 +48,18 @@ func (w Writer) Apply(mutation uirail.Mutation, placement Precondition) (Result,
 		if err != nil {
 			return result, err
 		}
-		if source.Group != placement.SourceGroup || source.ParentID != placement.SourceParentID {
+		if placement.CheckCarriedChild {
+			if source.ParentID == placement.SourceParentID {
+				if source.Group != mutation.Group {
+					return result, fmt.Errorf("%s stayed nested because its parent did not move", source.Name)
+				}
+				result.Sessions = []store.Session{source}
+				return result, nil
+			}
+			if source.ParentID != "" {
+				return result, fmt.Errorf("%s was nested under a different parent before placement", source.Name)
+			}
+		} else if source.Group != placement.SourceGroup || source.ParentID != placement.SourceParentID {
 			return result, fmt.Errorf("move source changed before placement")
 		}
 		if placement.TargetID != "" {
