@@ -68,6 +68,12 @@ func (m *Model) mousePress(msg tea.MouseMsg, frame Frame, ctx MouseContext) Deci
 	if index < 0 {
 		return Decision{Consumed: true}
 	}
+	localY := msg.Y - ctx.BodyOriginY
+	if onStatusMark(msg.X, localY, frame) {
+		m.markPressKey = selection.key()
+		m.ResetClickHistory()
+		return Decision{Consumed: true}
+	}
 	previous := m.cursor
 	if m.searching || !frame.InWindow(selection) {
 		m.listClickAt = time.Time{}
@@ -81,12 +87,6 @@ func (m *Model) mousePress(msg tea.MouseMsg, frame Frame, ctx MouseContext) Deci
 	key := selection.key()
 	double := !m.listClickAt.IsZero() && m.listClickKey == key && now.Sub(m.listClickAt) < MultiClickWindow
 	m.listClickAt, m.listClickKey = now, key
-	localY := msg.Y - ctx.BodyOriginY
-	if onStatusMark(msg.X, localY, frame) {
-		m.markPressKey = key
-		m.ResetClickHistory()
-		return Decision{Consumed: true}
-	}
 	if m.onHandle(msg.X, localY, selection, frame) {
 		m.cursor = index
 		m.listClickAt = time.Time{}

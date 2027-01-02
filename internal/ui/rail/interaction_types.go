@@ -104,6 +104,7 @@ const (
 	OpenReview
 	CancelEnd
 	NewConnection
+	RemoveConnection
 	CopyMenu
 	CopyValue
 	MoveUp

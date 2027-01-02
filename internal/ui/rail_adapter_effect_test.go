@@ -945,3 +945,29 @@ func TestMarkedDeleteConfirmsCountAndEscapeClearsMarks(t *testing.T) {
 		t.Fatalf("Escape left marks: %+v", marked)
 	}
 }
+
+func TestMarkedDeleteSkipsParentWithArchivedTerminal(t *testing.T) {
+	m := buildModel(t)
+	createSession(t, m, "parent", t.TempDir(), "")
+	m.selectSessionRow(t, "parent")
+	child := spawnTerminal(t, m)
+	testenv.Must(t, m.services.store.SetArchived(child.ID, true))
+	m.applyCmd(t, m.refreshCmd())
+	createSession(t, m, "unrelated", t.TempDir(), "")
+	for _, name := range []string{"parent", "unrelated"} {
+		m.selectSessionRow(t, name)
+		m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
+	}
+	m.handleKey(key("d"))
+	label := pendingConfirm(m).prompt.Label
+	if !strings.Contains(label, "delete 1 marked session?") || !strings.Contains(label, "Skipped parent") {
+		t.Fatalf("confirmation = %q", label)
+	}
+	m.handleKey(key("y"))
+	m.drainEffects(t)
+	sessions, err := m.services.store.ListSessions(true)
+	testenv.Must(t, err)
+	if len(sessions) != 2 || slices.ContainsFunc(sessions, func(sess store.Session) bool { return sess.Name == "unrelated" }) {
+		t.Fatalf("remaining sessions = %+v", sessions)
+	}
+}

@@ -41,8 +41,7 @@ type Call struct {
 	// GroupDir is the directory a new group on the host defaults to; Name
 	// carries its path.
 	GroupDir string
-	// Sessions holds the ids of the sessions a group delete confirmed it
-	// takes.
+	// Sessions holds the confirmed IDs for group delete or a guarded session family action.
 	Sessions []string
 	// Group is the host's group a move files the session under, empty for
 	// its root.
@@ -83,12 +82,12 @@ func Run(ctx context.Context, client *remote.Client, openers remote.Openers, cal
 		err = client.Terminals(openers).CloseForUser(ctx, call.Ref)
 	case Delete:
 		var deleted sessioncmd.Deletion
-		deleted, err = client.Delete(ctx, call.Ref)
+		deleted, err = client.DeleteWithSessions(ctx, call.Ref, call.Sessions)
 		result.Session, result.Notice = deleted.Session, deleted.Notice
 	case Revive:
 		result.Session, err = client.Revive(ctx, call.Ref)
 	case Archive, Restore:
-		result.Session, err = client.Archive(ctx, call.Ref, call.Op == Restore)
+		result.Session, err = client.ArchiveWithSessions(ctx, call.Ref, call.Op == Restore, call.Sessions)
 	case CreateGroup:
 		_, err = client.CreateGroup(ctx, call.Host, call.Name, call.GroupDir)
 	case DeleteGroup:

@@ -138,7 +138,7 @@ func (r renderer) menuGlyph(item menuItem) string {
 		binding = keybind.Archive
 	case Restore:
 		binding = keybind.Restore
-	case Delete:
+	case Delete, RemoveConnection:
 		binding = keybind.Delete
 	case Prompt:
 		binding = keybind.Prompt

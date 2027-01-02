@@ -2014,6 +2014,15 @@ func TestReviveAgentIncludesDeadChildren(t *testing.T) {
 // session identity, the MCP registration and the hook settings that a CLI
 // started by hand from that shell has no way to pick up.
 func TestReviveStartsTheAgentAgainInALivePane(t *testing.T) {
+	testReviveStartsTheAgentAgainInALivePane(t, false)
+}
+
+func TestMarkedReviveStartsTheAgentAgainInALivePane(t *testing.T) {
+	testReviveStartsTheAgentAgainInALivePane(t, true)
+}
+
+func testReviveStartsTheAgentAgainInALivePane(t *testing.T, marked bool) {
+	t.Helper()
 	t.Parallel()
 	m := buildModel(t)
 	createSessionOn(t, m, "quit-and-back", "quietchat", t.TempDir())
@@ -2034,7 +2043,13 @@ func TestReviveStartsTheAgentAgainInALivePane(t *testing.T) {
 	}
 	m.selectSessionRow(t, "quit-and-back")
 
-	_, cmd := m.reviveSelected()
+	var cmd tea.Cmd
+	if marked {
+		m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
+		_, cmd = m.handleKey(key("v"))
+	} else {
+		_, cmd = m.reviveSelected()
+	}
 	m.drainEffects(t)
 	m.applyCmd(t, cmd)
 	if m.errBar.text != "" {

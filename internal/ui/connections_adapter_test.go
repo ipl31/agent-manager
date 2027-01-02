@@ -13,6 +13,7 @@ import (
 	uiconnections "github.com/YoanWai/agent-manager/internal/ui/connections"
 	uilink "github.com/YoanWai/agent-manager/internal/ui/connections/link"
 	uidialogs "github.com/YoanWai/agent-manager/internal/ui/dialogs"
+	uieffects "github.com/YoanWai/agent-manager/internal/ui/effects"
 	uiquick "github.com/YoanWai/agent-manager/internal/ui/quick"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
 	uilifecycle "github.com/YoanWai/agent-manager/internal/ui/session/lifecycle"
@@ -1445,5 +1446,65 @@ func TestRemoteDeleteOfANestedEmptyGroupWaitsForItsParent(t *testing.T) {
 	}
 	if !slices.Equal(queued, []string{"web", "website"}) {
 		t.Fatalf("queued group deletes %q, want web and website", queued)
+	}
+}
+
+func TestMarkedSSHKillCountsAgentAndReportsNestedTerminal(t *testing.T) {
+	fake := &fakeSSH{}
+	m := connectedModel(t, fake)
+	fake.snapshot.Terminals[0].ParentID = "s1"
+	setHost(m, "box", uilink.Facts(remote.HostState{OK: true, Snapshot: fake.snapshot}))
+	m.runRailIntent(uirail.Intent{Kind: uirail.Kill, Marked: []uirail.Selection{boxSession("s1"), boxSession("t1")}})
+	if label := pendingConfirm(m).prompt.Label; !strings.Contains(label, "kill 1 marked session?") || !strings.Contains(label, "Skipped sh on box") {
+		t.Fatalf("kill confirmation = %q", label)
+	}
+	m.handleKey(key("y"))
+	requests := m.remoteLifecycleJobs()
+	if len(requests) != 1 || requests[0].Op != uilink.Kill {
+		t.Fatalf("queued requests = %+v", requests)
+	}
+}
+
+func TestMarkedSSHFamilySendsConfirmedIDsAndEscapesSkippedNames(t *testing.T) {
+	fake := &fakeSSH{}
+	m := connectedModel(t, fake)
+	fake.snapshot.Terminals[0].ParentID = "s1"
+	fake.snapshot.Sessions[1].Name = "old\n\x1b[2J"
+	fake.snapshot.Terminals = append(fake.snapshot.Terminals, sessioncmd.Terminal{ID: "t2", ParentID: "s2"})
+	setHost(m, "box", uilink.Facts(remote.HostState{OK: true, Snapshot: fake.snapshot}))
+	m.runRailIntent(uirail.Intent{Kind: uirail.Delete, Marked: []uirail.Selection{boxSession("s1"), boxSession("t1"), boxSession("s2")}})
+	target := pendingConfirm(m)
+	if !strings.Contains(target.prompt.Label, "delete 2 marked sessions?") || !strings.Contains(target.prompt.Label, "Skipped old") ||
+		strings.ContainsAny(target.prompt.Label, "\r\n\x1b") {
+		t.Fatalf("delete confirmation = %q", target.prompt.Label)
+	}
+	if calls := target.marked.remote; len(calls) != 1 || !slices.Equal(calls[0].Sessions, []string{"s1", "t1"}) {
+		t.Fatalf("confirmed family = %+v", calls)
+	}
+}
+
+func TestMarkedMoveCanUseRootOnEachHost(t *testing.T) {
+	fake := &fakeSSH{snapshot: boxSnapshot()}
+	m := buildModel(t)
+	m.ssh = uilink.New(testRemoteClient(t, remote.WithRunner(fake.run)), []store.Connection{
+		{Name: "box", Destination: "me@box"}, {Name: "two", Destination: "me@two"},
+	})
+	setHost(m, "box", uilink.Facts(remote.HostState{OK: true, Snapshot: fake.snapshot}))
+	setHost(m, "two", uilink.Facts(remote.HostState{OK: true, Snapshot: fake.snapshot}))
+	other := boxSession("s1")
+	other.Host = "two"
+	m.runRailIntent(uirail.Intent{Kind: uirail.MoveToGroup, Marked: []uirail.Selection{boxSession("s1"), other}})
+	m.handleKey(tea.KeyMsg{Type: tea.KeyUp})
+	m.handleKey(tea.KeyMsg{Type: tea.KeyEnter})
+	var hosts []string
+	for _, job := range append([]*uieffects.Job{m.effects.Remote.Active}, m.effects.Remote.Pending...) {
+		if job != nil {
+			if call, ok := job.Request.(uilink.Call); ok && call.Op == uilink.Move && call.Group == "" {
+				hosts = append(hosts, call.Host)
+			}
+		}
+	}
+	if !slices.Equal(hosts, []string{"box", "two"}) {
+		t.Fatalf("moves to host roots = %v", hosts)
 	}
 }

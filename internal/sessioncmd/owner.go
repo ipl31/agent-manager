@@ -11,10 +11,11 @@ import (
 )
 
 type ArchiveRequest struct {
-	CallerID string
-	TargetID string
-	Archived bool
-	Words    Vocabulary
+	CallerID  string
+	TargetID  string
+	Archived  bool
+	Words     Vocabulary
+	Confirmed []string
 }
 
 type ArchiveOwner interface {
@@ -56,7 +57,7 @@ func NewSessionOwner(cfg config.Config, st *store.Store, driver *tmux.Driver, ho
 func (owner *SessionOwner) Archive(request ArchiveRequest) (Session, error) {
 	owner.mu.Lock()
 	defer owner.mu.Unlock()
-	return owner.lifecycle.SetArchivedForSession(request.CallerID, request.TargetID, request.Archived, request.Words)
+	return owner.lifecycle.setArchivedForSession(request)
 }
 
 type InboxOwner struct {

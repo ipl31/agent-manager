@@ -60,6 +60,10 @@ type Deletion struct {
 // worktree and am/ branch included. A worktree with unsaved work, or one
 // another session uses, stays with its branch, and the notice says so.
 func (s *Sessions) Delete(sessionID, targetID string) (Deletion, error) {
+	return s.DeleteWithSessions(sessionID, targetID, nil)
+}
+
+func (s *Sessions) DeleteWithSessions(sessionID, targetID string, confirmed []string) (Deletion, error) {
 	runtime, err := s.open()
 	if err != nil {
 		return Deletion{}, err
@@ -86,6 +90,9 @@ func (s *Sessions) Delete(sessionID, targetID string) (Deletion, error) {
 			selection = append(selection, sess)
 		}
 	}
+	if err := checkConfirmedFamily(selection, confirmed); err != nil {
+		return Deletion{}, err
+	}
 	var gitDriver *git.Driver
 	if target.WorktreeRepo != "" {
 		if gitDriver, err = s.newGit(); err != nil {
@@ -96,7 +103,7 @@ func (s *Sessions) Delete(sessionID, targetID string) (Deletion, error) {
 	if err != nil {
 		return Deletion{}, err
 	}
-	result, err := lifecycle.DeleteForHuman(DeleteSelection{Sessions: selection})
+	result, err := lifecycle.DeleteForHuman(DeleteSelection{Sessions: selection, RequireNoChildren: confirmed != nil})
 	if err != nil {
 		return Deletion{}, err
 	}
@@ -143,7 +150,11 @@ func (s *Sessions) ReviveConversation(sessionID, targetID, resume string) (Sessi
 // them out of the active list. Restoring takes the restore key's steps and
 // starts a stopped session again on the conversation it held.
 func (s *Sessions) Archive(sessionID, targetID string, archived bool) (Session, error) {
-	request := ArchiveRequest{CallerID: sessionID, TargetID: targetID, Archived: archived, Words: s.words}
+	return s.ArchiveWithSessions(sessionID, targetID, archived, nil)
+}
+
+func (s *Sessions) ArchiveWithSessions(sessionID, targetID string, archived bool, confirmed []string) (Session, error) {
+	request := ArchiveRequest{CallerID: sessionID, TargetID: targetID, Archived: archived, Words: s.words, Confirmed: confirmed}
 	if s.archiveOwner != nil {
 		return s.archiveOwner.Archive(request)
 	}
@@ -156,7 +167,7 @@ func (s *Sessions) Archive(sessionID, targetID string, archived bool) (Session, 
 	if err != nil {
 		return Session{}, err
 	}
-	return lifecycle.SetArchivedForSession(request.CallerID, request.TargetID, request.Archived, request.Words)
+	return lifecycle.setArchivedForSession(request)
 }
 
 // AfterTurn is what the calling session left for the manager to do to it

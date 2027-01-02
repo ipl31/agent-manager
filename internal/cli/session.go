@@ -29,9 +29,9 @@ const (
 	usageWait          = "wait <session-id> [--until <state>] [--timeout <duration>] [--json]"
 	usageMessageStatus = "message-status <message-id> [--json]"
 	usageKill          = "kill <session-id> [--json]"
-	usageDelete        = "delete <session-id> [--json]"
+	usageDelete        = "delete <session-id> [--with-sessions=<id,...>] [--json]"
 	usageRevive        = "revive <session-id> [--resume <conversation-id>] [--json]"
-	usageArchive       = "archive <session-id> [--restore] [--json]"
+	usageArchive       = "archive <session-id> [--restore] [--with-sessions=<id,...>] [--json]"
 	usageMove          = "move <session-id> <group> [--json]"
 	usageReorder       = "reorder <session-id|group-path> (--up | --down | --to <position>) [--json]"
 	usageRenameSession = `rename-session <session-id> "<name>" [--json]`
@@ -58,9 +58,11 @@ type sessionCommands interface {
 	MessageStatus(sessionID string, messageID int64) (sessioncmd.MessageState, error)
 	Kill(sessionID, targetID string) (sessioncmd.Session, error)
 	Delete(sessionID, targetID string) (sessioncmd.Deletion, error)
+	DeleteWithSessions(sessionID, targetID string, confirmed []string) (sessioncmd.Deletion, error)
 	Revive(sessionID, targetID string) (sessioncmd.Session, error)
 	ReviveConversation(sessionID, targetID, resume string) (sessioncmd.Session, error)
 	Archive(sessionID, targetID string, archived bool) (sessioncmd.Session, error)
+	ArchiveWithSessions(sessionID, targetID string, archived bool, confirmed []string) (sessioncmd.Session, error)
 	Move(sessionID, targetID, group string) (sessioncmd.Session, error)
 	Reorder(sessionID, target string, delta, to int) (sessioncmd.Reordered, error)
 	RenameSession(sessionID, targetID, name string) (sessioncmd.Session, error)
@@ -387,14 +389,29 @@ func runKill(out io.Writer, sessions sessionCommands, args []string, sessionID s
 	return emit(out, *asJSON, killed, "killed "+sessioncmd.FormatSession(killed))
 }
 
+func confirmedFamilyFlag(set *flag.FlagSet) *[]string {
+	var confirmed []string
+	set.Func("with-sessions", "require the host to act on exactly these session IDs", func(value string) error {
+		confirmed = strings.Split(value, ",")
+		return nil
+	})
+	return &confirmed
+}
+
 func runDelete(out io.Writer, sessions sessionCommands, args []string, sessionID string) error {
 	set := newFlagSet(usageDelete)
+	confirmed := confirmedFamilyFlag(set)
 	asJSON := jsonFlag(set)
 	operands, err := parseCommand(out, set, args, 1, 1)
 	if err != nil {
 		return err
 	}
-	deleted, err := sessions.Delete(sessionID, operands[0])
+	var deleted sessioncmd.Deletion
+	if *confirmed == nil {
+		deleted, err = sessions.Delete(sessionID, operands[0])
+	} else {
+		deleted, err = sessions.DeleteWithSessions(sessionID, operands[0], *confirmed)
+	}
 	if err != nil {
 		return err
 	}
@@ -418,13 +435,19 @@ func runRevive(out io.Writer, sessions sessionCommands, args []string, sessionID
 
 func runArchive(out io.Writer, sessions sessionCommands, args []string, sessionID string) error {
 	set := newFlagSet(usageArchive)
+	confirmed := confirmedFamilyFlag(set)
 	restore := set.Bool("restore", false, "put an archived session back on the active list and start it again")
 	asJSON := jsonFlag(set)
 	operands, err := parseCommand(out, set, args, 1, 1)
 	if err != nil {
 		return err
 	}
-	updated, err := sessions.Archive(sessionID, operands[0], !*restore)
+	var updated sessioncmd.Session
+	if *confirmed == nil {
+		updated, err = sessions.Archive(sessionID, operands[0], !*restore)
+	} else {
+		updated, err = sessions.ArchiveWithSessions(sessionID, operands[0], !*restore, *confirmed)
+	}
 	if err != nil {
 		return err
 	}

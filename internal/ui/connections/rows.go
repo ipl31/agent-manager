@@ -34,6 +34,7 @@ type Row struct {
 	Name     string
 	Status   string
 	Terminal bool
+	ParentID string
 	Archived bool
 	Queued   int
 	// Terminals counts the host's terminals nested under an agent, which
@@ -102,7 +103,7 @@ func (c *Connections) Subtree(host, path string) (subgroups int, sessions []stri
 func (r Row) of(sess Session, terminal bool) Row {
 	r.Ref = remote.Ref{Host: r.Host, ID: sess.ID}
 	r.Name, r.Status, r.Group, r.Archived, r.Queued = sess.Name, sess.Status, sess.Group, sess.Archived, sess.Queued
-	r.Terminal = terminal
+	r.Terminal, r.ParentID = terminal, sess.ParentID
 	return r
 }
 

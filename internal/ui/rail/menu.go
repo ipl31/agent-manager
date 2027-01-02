@@ -164,7 +164,7 @@ func remoteMenuItems(row treeRow, create, connections, copyEntry []menuItem, arc
 	case ConnectionRow:
 		return menuSections(append(create, group),
 			append([]menuItem{{label: "Edit connection", action: RenameAction}}, connections...),
-			[]menuItem{{label: "Remove connection", action: Delete, danger: true}})
+			[]menuItem{{label: "Remove connection", action: RemoveConnection, danger: true}})
 	case GroupRow:
 		if archived {
 			return menuSections(append(create, group), rename)
@@ -331,7 +331,7 @@ func (m *Model) menuKey(msg tea.KeyMsg, ctx KeyContext) Decision {
 	}
 	if kind := actionKind(action); kind != NoAction {
 		for index, item := range m.menu.items {
-			if item.action == kind {
+			if item.action == kind || kind == Delete && item.action == RemoveConnection {
 				return m.runMenuItem(index)
 			}
 		}

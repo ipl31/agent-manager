@@ -235,3 +235,17 @@ func TestStatusClickMarksOnlyOnReleaseOnTheSameRow(t *testing.T) {
 		t.Fatal("second status click did not clear the mark")
 	}
 }
+
+func TestStatusClickMarksWhileEditingSearch(t *testing.T) {
+	model, _ := dragRail(t)
+	model.SetSearch("two", true)
+	frame := model.Render(RenderContext{Width: 40, Height: 10, Theme: theme.Palettes[0]}, Frame{})
+	y := lineOf(t, frame, "s:two")
+	x := frame.Lines[y].StatusLeft
+	ctx := MouseContext{FullWidth: true}
+	model.Mouse(mouseAt(x, y, tea.MouseActionPress, tea.MouseButtonLeft), frame, ctx)
+	model.Mouse(mouseAt(x, y, tea.MouseActionRelease, tea.MouseButtonLeft), frame, ctx)
+	if marks := model.Marked(); len(marks) != 1 || marks[0].SessionID != "two" || !model.Searching() {
+		t.Fatalf("search click produced marks %+v with search editing %t", marks, model.Searching())
+	}
+}

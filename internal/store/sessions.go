@@ -727,6 +727,16 @@ func (s *Store) SetArchived(id string, archived bool) error {
 // sense while it exists. One transaction, because a session row that
 // outlives its own inbox strands every sender waiting on a receipt.
 func (s *Store) Delete(id string) error {
+	return s.delete(id, false)
+}
+
+// DeleteWithoutChildren refuses to leave behind a terminal nested since the
+// caller confirmed its selection.
+func (s *Store) DeleteWithoutChildren(id string) error {
+	return s.delete(id, true)
+}
+
+func (s *Store) delete(id string, requireNoChildren bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -763,11 +773,15 @@ func (s *Store) Delete(id string) error {
 	if _, err := tx.Exec(`DELETE FROM conversation_owners WHERE session_id = ?`, id); err != nil {
 		return err
 	}
-	res, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, id)
+	res, err := tx.Exec(`DELETE FROM sessions WHERE id = ?
+		AND (NOT ? OR NOT EXISTS (SELECT 1 FROM sessions WHERE parent_id = ?))`, id, requireNoChildren, id)
 	if err != nil {
 		return err
 	}
 	if err := requireRow(res, id); err != nil {
+		if requireNoChildren {
+			return fmt.Errorf("could not delete session %s; review its nested terminals: %w", id, err)
+		}
 		return err
 	}
 	return tx.Commit()

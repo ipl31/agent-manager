@@ -2,12 +2,15 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	remote "github.com/YoanWai/agent-manager/internal/remote/value"
 	"github.com/YoanWai/agent-manager/internal/store"
 	uiconnections "github.com/YoanWai/agent-manager/internal/ui/connections"
 	uilink "github.com/YoanWai/agent-manager/internal/ui/connections/link"
 	uidialogs "github.com/YoanWai/agent-manager/internal/ui/dialogs"
+	"github.com/YoanWai/agent-manager/internal/ui/presentation"
 	uirail "github.com/YoanWai/agent-manager/internal/ui/rail"
 	uirailpersist "github.com/YoanWai/agent-manager/internal/ui/rail/persist"
 	uilifecycle "github.com/YoanWai/agent-manager/internal/ui/session/lifecycle"
@@ -35,20 +38,10 @@ func (m *Model) runMarkedIntent(intent uirail.Intent) tea.Cmd {
 		Action: action, Batch: true, Selection: uilifecycle.Selection{Kind: uilifecycle.SelectMarked},
 	}}
 	acknowledged := false
+	remoteCalls, remoteSkipped := m.markedRemoteActions(intent)
+	batch.remote, batch.skipped = remoteCalls, remoteSkipped
 	for _, target := range intent.Marked {
 		if target.Remote() {
-			row, exists := m.ssh.Row(target)
-			if !exists {
-				batch.skipped = append(batch.skipped, target.SessionID+" on "+target.Host+" (row unavailable)")
-				continue
-			}
-			call, refusal := m.markedRemote(row, intent.Kind)
-			switch {
-			case refusal != "":
-				batch.skipped = append(batch.skipped, skippedRemote(row, refusal))
-			case call.Op != 0:
-				batch.remote = append(batch.remote, call)
-			}
 			continue
 		}
 		sess, ok := m.sessionByID(target.SessionID)
@@ -69,7 +62,13 @@ func (m *Model) runMarkedIntent(intent uirail.Intent) tea.Cmd {
 		batch.local.Sessions = append(batch.local.Sessions, sess)
 	}
 
-	count := len(batch.local.Sessions) + len(batch.remote)
+	if action == uilifecycle.Remove {
+		m.filterMarkedDeletes(&batch)
+	}
+	count := len(batch.local.Sessions)
+	for _, request := range batch.remote {
+		count += max(1, len(request.Sessions))
+	}
 	if count == 0 && !acknowledged && len(batch.skipped) == 0 {
 		if action == uilifecycle.Kill || action == uilifecycle.Revive {
 			m.reportErr("no marked sessions to " + string(action))
@@ -102,7 +101,7 @@ func (m *Model) markedLifecycleApplies(action uilifecycle.Action, sess store.Ses
 	case uilifecycle.Kill:
 		return !sess.Archived && m.sessionWindowProjectedLive(sess.ID)
 	case uilifecycle.Revive:
-		return !sess.Archived && !m.sessionWindowProjectedLive(sess.ID)
+		return !sess.Archived && (!m.isShell(sess.Tool) || !m.sessionWindowProjectedLive(sess.ID))
 	case uilifecycle.Archive:
 		return !sess.Archived
 	case uilifecycle.Restore:
@@ -122,16 +121,11 @@ func (m *Model) markedRemote(row uiconnections.Row, kind uirail.ActionKind) (uil
 	if call.Op == uiconnections.OpNone {
 		return uilink.Call{}, ""
 	}
+	if call.Op == uiconnections.OpCloseTerminal && row.ParentID != "" {
+		return uilink.Call{}, "only its parent session can close this nested terminal"
+	}
 	if refusal, offline := m.ssh.Offline(row.Host); offline {
 		return uilink.Call{}, refusal
-	}
-	switch call.Op {
-	case uiconnections.OpDelete, uiconnections.OpArchive, uiconnections.OpRestore:
-		// These SSH calls operate on a family, and cannot take an explicit
-		// set of terminal IDs.
-		if row.Terminals > 0 {
-			return uilink.Call{}, "the SSH action also affects its nested terminals"
-		}
 	}
 	request := remoteCall(row.Host, row.Ref, row.Name)
 	request.Op, request.Dead = remoteOp[call.Op], call.Dead
@@ -144,12 +138,93 @@ func (m *Model) markedRemote(row uiconnections.Row, kind uirail.ActionKind) (uil
 	return request, ""
 }
 
+func (m *Model) markedRemoteActions(intent uirail.Intent) ([]uilink.Call, []string) {
+	marked := make(map[remote.Ref]bool)
+	var rows []uiconnections.Row
+	var skipped []string
+	for _, target := range intent.Marked {
+		if !target.Remote() {
+			continue
+		}
+		if row, ok := m.ssh.Row(target); ok {
+			rows = append(rows, row)
+			marked[row.Ref] = true
+		} else {
+			skipped = append(skipped, target.SessionID+" on "+target.Host+" (row unavailable)")
+		}
+	}
+	var calls []uilink.Call
+	covered := make(map[remote.Ref]bool)
+	for _, terminal := range []bool{false, true} {
+		for _, row := range rows {
+			if row.Terminal != terminal || covered[row.Ref] {
+				continue
+			}
+			call, refusal := m.markedRemote(row, intent.Kind)
+			if refusal == "" {
+				refusal = m.confirmMarkedRemoteFamily(row, &call, marked, covered)
+			}
+			if refusal != "" {
+				skipped = append(skipped, skippedRemote(row, refusal))
+			} else if call.Op != 0 {
+				calls = append(calls, call)
+			}
+		}
+	}
+	return calls, skipped
+}
+
+func (m *Model) confirmMarkedRemoteFamily(row uiconnections.Row, call *uilink.Call, marked, covered map[remote.Ref]bool) string {
+	if call.Op != uilink.Delete && call.Op != uilink.Archive && call.Op != uilink.Restore {
+		return ""
+	}
+	family := []string{row.Ref.ID}
+	for _, id := range m.ssh.Nested(row.Host, row.Ref.ID) {
+		child, _ := m.ssh.Row(uirail.Selection{Kind: uirail.SessionRow, Host: row.Host, SessionID: id})
+		if call.Op != uilink.Delete && child.Archived != row.Archived {
+			continue
+		}
+		if !marked[child.Ref] {
+			return "mark its affected terminals too, or use its individual action"
+		}
+		family = append(family, id)
+	}
+	call.Sessions = family
+	if m.remoteAnyInFlight(*call) {
+		return "action already in progress"
+	}
+	for _, id := range family {
+		covered[remote.Ref{Host: row.Host, ID: id}] = true
+	}
+	return ""
+}
+
+func (m *Model) filterMarkedDeletes(batch *markedActions) {
+	eligible := make(map[string]bool)
+	for _, sess := range batch.local.Sessions {
+		eligible[sess.ID] = true
+	}
+	blocked := make(map[string]bool)
+	for _, child := range m.workspace.sessions {
+		if child.ParentID != "" && !eligible[child.ID] {
+			blocked[child.ParentID] = true
+		}
+	}
+	batch.local.Sessions = slices.DeleteFunc(batch.local.Sessions, func(sess store.Session) bool {
+		if !blocked[sess.ID] {
+			return false
+		}
+		batch.skipped = append(batch.skipped, sess.Name+" (delete its unmarked terminals first, or use its individual delete action)")
+		return true
+	})
+}
+
 func skippedRemote(row uiconnections.Row, reason string) string {
 	return row.Name + " on " + row.Host + " (" + reason + ")"
 }
 
 func skippedMarks(skipped []string) string {
-	return "Skipped " + strings.Join(skipped, "; ")
+	return "Skipped " + presentation.EscapeControlsInline(strings.Join(skipped, "; "))
 }
 
 func (m *Model) queueMarked(batch markedActions) tea.Cmd {
@@ -159,15 +234,27 @@ func (m *Model) queueMarked(batch markedActions) tea.Cmd {
 		if m.ledger.lifecycle.Overlaps(batch.local) {
 			batch.skipped = append(batch.skipped, "local selection (action already in progress)")
 		} else {
-			cmds = append(cmds, m.queueLifecycle(batch.local, false, "no marked sessions to revive"))
+			cmds = append(cmds, m.queueLifecycle(batch.local, batch.local.Action == uilifecycle.Revive, "no marked sessions to revive"))
 		}
 	}
+	var admitted []uilink.Call
 	for _, request := range batch.remote {
 		if refusal, offline := m.ssh.Offline(request.Host); offline {
 			batch.skipped = append(batch.skipped, request.Name+" on "+request.Host+" ("+refusal+")")
+		} else if m.remoteAnyInFlight(request) {
+			batch.skipped = append(batch.skipped, request.Name+" on "+request.Host+" (action already in progress)")
 		} else {
-			cmds = append(cmds, m.queueRemote(request))
+			admitted = append(admitted, request)
 		}
+	}
+	// The remote lane serializes calls, including a marked agent kill and
+	// the separate close of its marked terminal.
+	for _, request := range admitted {
+		m.enqueueEffect(request, 0, false)
+	}
+	if len(admitted) > 0 {
+		m.rebuildRows()
+		cmds = append(cmds, m.startStartupTick())
 	}
 	if len(batch.skipped) > 0 {
 		m.reportErr(skippedMarks(batch.skipped))
@@ -184,14 +271,6 @@ type markedMoveRoot struct {
 
 func (m *Model) openMarkedMove(targets []uirail.Selection) tea.Cmd {
 	root := markedMoveRoot{moveRoot: moveRoot{m}}
-	host := ""
-	local := false
-	for _, target := range targets {
-		if !target.Remote() {
-			local = true
-			break
-		}
-	}
 	for _, target := range targets {
 		if !target.Remote() {
 			if sess, ok := m.sessionByID(target.SessionID); ok {
@@ -203,34 +282,45 @@ func (m *Model) openMarkedMove(targets []uirail.Selection) tea.Cmd {
 		if !ok {
 			continue
 		}
-		_, refusal := m.markedRemote(row, uirail.MoveToGroup)
-		if refusal == "" && (local || host != "" && target.Host != host) {
-			refusal = "the destination belongs to a different host"
+		if row.Terminal {
+			root.remote = append(root.remote, row)
+			continue
 		}
+		_, refusal := m.markedRemote(row, uirail.MoveToGroup)
 		if refusal != "" {
 			root.skipped = append(root.skipped, skippedRemote(row, refusal))
 		} else {
-			host = row.Host
 			root.remote = append(root.remote, row)
 		}
 	}
-	var move uidialogs.Move
-	var picker spawn.Picker
-	switch {
-	case len(root.local) > 0:
-		first := root.local[0]
-		move = uidialogs.MoveSession(first.ID)
-		picker = m.groupPickerIncluding(first.Group, m.rail.ShowArchived())
-	case len(root.remote) > 0:
-		first := root.remote[0]
-		move = uidialogs.MoveSession(first.Ref.ID)
-		picker = m.remoteMovePicker(first)
-	default:
+	var paths []string
+	var firstID, firstGroup string
+	if len(root.local) > 0 {
+		firstID, firstGroup = root.local[0].ID, root.local[0].Group
+		paths = appendMovePaths(paths, m.groupPickerIncluding(firstGroup, m.rail.ShowArchived()))
+	}
+	for _, row := range root.remote {
+		if row.Terminal {
+			continue
+		}
+		if firstID == "" {
+			firstID, firstGroup = row.Ref.ID, row.Group
+		}
+		paths = appendMovePaths(paths, m.remoteMovePicker(row))
+	}
+	if firstID == "" {
+		for _, row := range root.remote {
+			_, refusal := m.markedRemote(row, uirail.MoveToGroup)
+			root.skipped = append(root.skipped, skippedRemote(row, refusal))
+		}
 		if len(root.skipped) > 0 {
 			m.reportErr(skippedMarks(root.skipped))
 		}
 		return nil
 	}
+	options, index := spawn.Options(paths, nil, func(string) bool { return false }, firstGroup)
+	picker := spawn.Picker{Groups: options, GroupIndex: index}
+	move := uidialogs.MoveSession(firstID)
 	m.gens.dialog++
 	m.push(uidialogs.NewMoveSurface(root, move, picker, m.prefs.glyphMode))
 	if len(root.skipped) > 0 {
@@ -239,33 +329,78 @@ func (m *Model) openMarkedMove(targets []uirail.Selection) tea.Cmd {
 	return nil
 }
 
+func appendMovePaths(paths []string, picker spawn.Picker) []string {
+	for _, option := range picker.Groups {
+		if option.Path != "" && !slices.Contains(paths, option.Path) {
+			paths = append(paths, option.Path)
+		}
+	}
+	return paths
+}
+
+func hasMovePath(picker spawn.Picker, path string) bool {
+	return slices.ContainsFunc(picker.Groups, func(option spawn.GroupOption) bool { return option.Path == path })
+}
+
 func (r markedMoveRoot) PlaceMove(_ uidialogs.Move, picker *spawn.Picker) tea.Cmd {
 	r.Pop()
 	group := picker.GroupPath()
-	// A marked terminal moves before its parent, whose move also updates
-	// the group of any terminals that stay nested under it.
-	for _, nested := range []bool{true, false} {
-		for _, sess := range r.local {
-			if (sess.ParentID != "") != nested {
-				continue
-			}
-			mutation := uirail.Mutation{Kind: uirail.PlaceSession, SessionID: sess.ID, Group: group}
-			r.enqueueEffect(uirailpersist.Request{Mutation: mutation,
-				Placement: uirailpersist.Precondition{Verify: true, SourceGroup: sess.Group, SourceParentID: sess.ParentID},
-			}, 0, false)
+	batch := markedActions{skipped: r.skipped}
+	local := make(map[string]bool)
+	for _, sess := range r.local {
+		if hasMovePath(r.groupPickerIncluding(sess.Group, r.rail.ShowArchived()), group) {
+			local[sess.ID] = true
+		} else {
+			batch.skipped = append(batch.skipped, sess.Name+" (destination unavailable locally)")
 		}
 	}
-	batch := markedActions{skipped: r.skipped}
+	for _, sess := range r.local {
+		// Placing a parent updates its children's group without detaching them.
+		if !local[sess.ID] || local[sess.ParentID] {
+			continue
+		}
+		mutation := uirail.Mutation{Kind: uirail.PlaceSession, SessionID: sess.ID, Group: group}
+		r.enqueueEffect(uirailpersist.Request{Mutation: mutation,
+			Placement: uirailpersist.Precondition{Verify: true, SourceGroup: sess.Group, SourceParentID: sess.ParentID},
+		}, 0, false)
+	}
+	carried := make(map[remote.Ref]bool)
 	for _, row := range r.remote {
+		if row.Terminal {
+			continue
+		}
 		now, ok := r.ssh.Row(uirail.Selection{Kind: uirail.SessionRow, Host: row.Host, SessionID: row.Ref.ID})
 		if !ok {
 			batch.skipped = append(batch.skipped, skippedRemote(row, "row unavailable"))
 			continue
 		}
-		if now.Group != group {
-			request := remoteCall(now.Host, now.Ref, now.Name)
-			request.Op, request.Group = uilink.Move, group
-			batch.remote = append(batch.remote, request)
+		if now.Group == group {
+			continue
+		}
+		host, _ := r.ssh.Host(now.Host)
+		groups := make(map[string]bool, len(host.Groups))
+		for _, option := range host.Groups {
+			groups[option.Path] = option.Archived
+		}
+		if _, exists := groups[group]; group != "" && (!exists || store.EffectivelyArchived(groups, group)) {
+			batch.skipped = append(batch.skipped, skippedRemote(now, "destination unavailable on this host"))
+			continue
+		}
+		request, refusal := r.markedRemote(now, uirail.MoveToGroup)
+		if refusal != "" {
+			batch.skipped = append(batch.skipped, skippedRemote(now, refusal))
+			continue
+		}
+		request.Group = group
+		batch.remote = append(batch.remote, request)
+		for _, id := range r.ssh.Nested(now.Host, now.Ref.ID) {
+			carried[remote.Ref{Host: now.Host, ID: id}] = true
+		}
+	}
+	for _, row := range r.remote {
+		if row.Terminal && !carried[row.Ref] {
+			_, refusal := r.markedRemote(row, uirail.MoveToGroup)
+			batch.skipped = append(batch.skipped, skippedRemote(row, refusal))
 		}
 	}
 	return r.queueMarked(batch)

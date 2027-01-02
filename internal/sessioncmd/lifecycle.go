@@ -104,9 +104,10 @@ func (r ArchiveResult) Caveat() error {
 }
 
 type DeleteSelection struct {
-	Sessions     []store.Session
-	GroupPath    string
-	ArchivedOnly bool
+	RequireNoChildren bool
+	Sessions          []store.Session
+	GroupPath         string
+	ArchivedOnly      bool
 }
 
 type DeleteResult struct {
@@ -537,6 +538,11 @@ func (l *Lifecycle) launchExisting(sess store.Session, tool config.CLI, baseComm
 // would end the pane running this command before the turn that asked for it
 // does.
 func (l *Lifecycle) SetArchivedForSession(callerID, targetID string, archived bool, words Vocabulary) (Session, error) {
+	return l.setArchivedForSession(ArchiveRequest{CallerID: callerID, TargetID: targetID, Archived: archived, Words: words})
+}
+
+func (l *Lifecycle) setArchivedForSession(request ArchiveRequest) (Session, error) {
+	callerID, targetID, archived, words := request.CallerID, request.TargetID, request.Archived, request.Words
 	runtime := runtime{cfg: l.runtime.Config, words: words, store: l.runtime.Store, driver: l.runtime.Driver}
 	caller, err := runtime.optionalCaller(callerID)
 	if err != nil {
@@ -552,7 +558,7 @@ func (l *Lifecycle) SetArchivedForSession(callerID, targetID string, archived bo
 	if archived && caller.ParentID != "" && caller.ParentID == target.ID {
 		return Session{}, fmt.Errorf("this session is nested under %s, so archiving %s would stop it too; archive %s from the manager or from a session outside it", target.Name, target.Name, target.Name)
 	}
-	if !archived && !target.Archived {
+	if request.Confirmed == nil && !archived && !target.Archived {
 		return runtime.sessionInfo(target, l.runtime.Driver.Exists(target.ID), false), nil
 	}
 	children, err := l.runtime.Store.Children(target.ID)
@@ -560,6 +566,21 @@ func (l *Lifecycle) SetArchivedForSession(callerID, targetID string, archived bo
 		return Session{}, err
 	}
 	family := append([]store.Session{target}, children...)
+	if request.Confirmed != nil {
+		if target.Archived == archived {
+			return Session{}, fmt.Errorf("session %s changed since selection; review the marks and try again", target.Name)
+		}
+		activeFamily := family[:0]
+		for _, sess := range family {
+			if sess.Archived != archived {
+				activeFamily = append(activeFamily, sess)
+			}
+		}
+		family = activeFamily
+		if err := checkConfirmedFamily(family, request.Confirmed); err != nil {
+			return Session{}, err
+		}
+	}
 	if !archived {
 		var rows []store.Session
 		for _, sess := range family {
@@ -755,7 +776,11 @@ func (l *Lifecycle) DeleteForHuman(selection DeleteSelection) (DeleteResult, err
 				return result, err
 			}
 		}
-		if err := l.runtime.Store.Delete(sess.ID); err != nil {
+		remove := l.runtime.Store.Delete
+		if selection.RequireNoChildren {
+			remove = l.runtime.Store.DeleteWithoutChildren
+		}
+		if err := remove(sess.ID); err != nil {
 			return result, err
 		}
 		l.emitDeleted(sess)
@@ -772,6 +797,20 @@ func (l *Lifecycle) DeleteForHuman(selection DeleteSelection) (DeleteResult, err
 		result.RemovedGroups, err = l.runtime.Store.DeleteGroup(selection.GroupPath)
 	}
 	return result, err
+}
+
+func checkConfirmedFamily(selection []store.Session, confirmed []string) error {
+	if confirmed == nil {
+		return nil
+	}
+	expected := make([]store.Session, len(confirmed))
+	for i, id := range confirmed {
+		expected[i].ID = id
+	}
+	if !SameSessionIDs(selection, expected) {
+		return errors.New("session family changed since selection; review the marks and try again")
+	}
+	return nil
 }
 
 // SameSessionIDs reports whether two selections hold the same sessions, so an

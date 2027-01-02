@@ -813,3 +813,43 @@ func TestLifecycleRelaunchReportsDeletedRow(t *testing.T) {
 		}
 	}
 }
+
+func TestConfirmedFamilyRejectsNewTerminalsAndAcceptsTheFullFamily(t *testing.T) {
+	h := newSessionHarness(t)
+	parent := store.Session{ID: "marked", Name: "marked", Tool: "echoer", Cwd: t.TempDir()}
+	child := store.Session{ID: "joined", Name: "joined", Tool: "terminal", Cwd: parent.Cwd, ParentID: parent.ID}
+	testenv.Must(t, h.store.CreateSession(parent))
+	testenv.Must(t, h.store.CreateSession(child))
+	stale, full := []string{parent.ID}, []string{parent.ID, child.ID}
+	check := func(archived bool) {
+		t.Helper()
+		for _, id := range full {
+			row, err := h.store.Get(id)
+			testenv.Must(t, err)
+			if row.Archived != archived {
+				t.Fatalf("%s archived = %t", id, row.Archived)
+			}
+		}
+	}
+	if _, err := h.sessions.ArchiveWithSessions("", parent.ID, true, stale); err == nil {
+		t.Fatal("archive accepted stale confirmation")
+	}
+	if _, err := h.sessions.DeleteWithSessions("", parent.ID, stale); err == nil {
+		t.Fatal("delete accepted stale confirmation")
+	}
+	check(false)
+	_, err := h.sessions.ArchiveWithSessions("", parent.ID, true, full)
+	testenv.Must(t, err)
+	check(true)
+	if _, err := h.sessions.ArchiveWithSessions("", parent.ID, false, stale); err == nil {
+		t.Fatal("restore accepted stale confirmation")
+	}
+	check(true)
+	_, err = h.sessions.DeleteWithSessions("", parent.ID, full)
+	testenv.Must(t, err)
+	for _, id := range full {
+		if _, err := h.store.Get(id); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("%s remained after confirmed deletion: %v", id, err)
+		}
+	}
+}

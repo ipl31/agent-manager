@@ -151,3 +151,24 @@ func TestMoveArchivedGroupEnterPreservesCurrentParent(t *testing.T) {
 		t.Fatalf("group moved: %v", groups)
 	}
 }
+
+func TestMarkedMoveKeepsMarkedTerminalNested(t *testing.T) {
+	m := buildModel(t)
+	seedGroups(t, m, "from", "to")
+	createSession(t, m, "parent", t.TempDir(), "from")
+	m.selectSessionRow(t, "parent")
+	child := spawnTerminal(t, m)
+	for _, name := range []string{"parent", child.Name} {
+		m.selectSessionRow(t, name)
+		m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
+	}
+	m.handleKey(key("m"))
+	m.handleKey(tea.KeyMsg{Type: tea.KeyDown})
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m.applyCmd(t, cmd)
+	got, err := m.services.store.Get(child.ID)
+	testenv.Must(t, err)
+	if got.ParentID != child.ParentID || got.Group != "to" {
+		t.Fatalf("moved terminal = %+v", got)
+	}
+}

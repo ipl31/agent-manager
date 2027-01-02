@@ -132,7 +132,7 @@ func Run(services Services, request Request) (Result, error) {
 			}
 			result.Warning = result.Archive.Caveat()
 		case Remove, None:
-			result.Deleted, operationErr = services.Lifecycle.DeleteForHuman(sessioncmd.DeleteSelection{Sessions: target.Sessions, GroupPath: target.Path, ArchivedOnly: target.ArchivedOnly})
+			result.Deleted, operationErr = services.Lifecycle.DeleteForHuman(sessioncmd.DeleteSelection{Sessions: target.Sessions, GroupPath: target.Path, ArchivedOnly: target.ArchivedOnly, RequireNoChildren: target.Selection.Kind == SelectMarked})
 		case Kill, Restart, Revive:
 			for i, sess := range target.Sessions {
 				var err error

@@ -236,11 +236,16 @@ func (c *Client) Kill(ctx context.Context, ref Ref) (sessioncmd.Session, error) 
 // Delete removes the session and the terminals under it on its host. A
 // worktree with unsaved work stays there, and the notice says so.
 func (c *Client) Delete(ctx context.Context, ref Ref) (sessioncmd.Deletion, error) {
+	return c.DeleteWithSessions(ctx, ref, nil)
+}
+
+func (c *Client) DeleteWithSessions(ctx context.Context, ref Ref, confirmed []string) (sessioncmd.Deletion, error) {
 	var deleted sessioncmd.Deletion
 	if err := validRef(ref); err != nil {
 		return deleted, err
 	}
-	if err := c.decode(ctx, ref.Host, hookCallTimeout, &deleted, "delete", "--json", "--", ref.ID); err != nil {
+	args := append(familyArgs([]string{"delete", "--json"}, confirmed), "--", ref.ID)
+	if err := c.decode(ctx, ref.Host, hookCallTimeout, &deleted, args...); err != nil {
 		return deleted, err
 	}
 	session, err := cleanSession(deleted.Session)
@@ -264,10 +269,22 @@ func (c *Client) ReviveConversation(ctx context.Context, ref Ref, resume string)
 
 // Archive files the session out of the active list, or back with restore.
 func (c *Client) Archive(ctx context.Context, ref Ref, restore bool) (sessioncmd.Session, error) {
+	return c.ArchiveWithSessions(ctx, ref, restore, nil)
+}
+
+func (c *Client) ArchiveWithSessions(ctx context.Context, ref Ref, restore bool, confirmed []string) (sessioncmd.Session, error) {
+	args := []string{"archive", "--json"}
 	if restore {
-		return c.lifecycle(ctx, ref, []string{"archive", "--restore", "--json"})
+		args = []string{"archive", "--restore", "--json"}
 	}
-	return c.lifecycle(ctx, ref, []string{"archive", "--json"})
+	return c.lifecycle(ctx, ref, familyArgs(args, confirmed))
+}
+
+func familyArgs(args, confirmed []string) []string {
+	if confirmed != nil {
+		return append(args, "--with-sessions="+strings.Join(confirmed, ","))
+	}
+	return args
 }
 
 // Move files the session under group on its host, which checks the group.

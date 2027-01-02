@@ -775,3 +775,13 @@ func TestExitCodeTellsAPromptThatMayHaveReachedThePane(t *testing.T) {
 		t.Fatalf("ExitCode(refused) = %d", got)
 	}
 }
+
+func (f *fakeSessions) DeleteWithSessions(sessionID, targetID string, confirmed []string) (sessioncmd.Deletion, error) {
+	f.confirmed = confirmed
+	return f.Delete(sessionID, targetID)
+}
+
+func (f *fakeSessions) ArchiveWithSessions(sessionID, targetID string, archived bool, confirmed []string) (sessioncmd.Session, error) {
+	f.confirmed = confirmed
+	return f.Archive(sessionID, targetID, archived)
+}

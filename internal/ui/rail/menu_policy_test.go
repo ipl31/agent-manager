@@ -386,3 +386,21 @@ func TestRowMenuOffersTheReorderStepsTheRowCanTake(t *testing.T) {
 		t.Fatalf("move up ran %+v", decision)
 	}
 }
+
+func TestConnectionRemovalMenuIgnoresSessionMarks(t *testing.T) {
+	model := New(nil)
+	model.Reconcile(Snapshot{Sessions: []Session{{ID: "agent"}}, Hosts: []Host{{Name: "box"}}})
+	model.toggleMark(Selection{SessionID: "agent"})
+	target := Selection{Kind: ConnectionRow, Host: "box"}
+	model.openMenu(target, 0, 0, false)
+	for i, item := range model.menu.items {
+		if item.action == RemoveConnection {
+			maybe := model.runMenuItem(i)
+			if maybe.Intent.Kind != RemoveConnection || len(maybe.Intent.Marked) != 0 {
+				t.Fatalf("remove connection produced %+v", maybe.Intent)
+			}
+			return
+		}
+	}
+	t.Fatal("missing remove connection menu entry")
+}

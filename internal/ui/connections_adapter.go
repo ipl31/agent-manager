@@ -52,7 +52,7 @@ func (m *Model) connectionIntent(intent uirail.Intent) (tea.Cmd, bool) {
 			conn, _ := m.ssh.Connection(row.Host)
 			m.openConnectionDialog(conn)
 			return nil, true
-		case uirail.Delete:
+		case uirail.Delete, uirail.RemoveConnection:
 			m.confirmRemoveConnection(row.Host)
 			return nil, true
 		case uirail.MoveToGroup:
@@ -132,6 +132,9 @@ var remotePendingAction = map[uilink.Op]uilifecycle.Action{
 // delete's confirmed members, an agent's delete with its nested terminals,
 // or the one row of any other call.
 func (m *Model) remoteLifecycleTargets(call uilink.Call) []string {
+	if len(call.Sessions) > 0 {
+		return call.Sessions
+	}
 	switch call.Op {
 	case uilink.DeleteGroup:
 		return call.Sessions

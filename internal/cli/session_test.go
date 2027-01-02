@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -732,5 +733,17 @@ func TestReviveHelpNamesTheResumeFlag(t *testing.T) {
 	out.Reset()
 	if err := runRevive(&out, fake, []string{"beef1234", "--resume"}, "cafe0001"); err == nil {
 		t.Fatal("revive --resume without a value succeeded")
+	}
+}
+
+func TestConfirmedFamilyFlagsReachHostLifecycle(t *testing.T) {
+	for _, run := range []func(io.Writer, sessionCommands, []string, string) error{runDelete, runArchive} {
+		fake := &fakeSessions{}
+		if err := run(&bytes.Buffer{}, fake, []string{"--with-sessions=parent,child", "--", "parent"}, ""); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(fake.confirmed, []string{"parent", "child"}) || fake.targetID != "parent" {
+			t.Fatalf("target = %q, confirmed IDs = %v", fake.targetID, fake.confirmed)
+		}
 	}
 }
