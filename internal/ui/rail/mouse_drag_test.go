@@ -203,3 +203,35 @@ func TestLiftedAndDropRowsCarryAMarkInTheirInset(t *testing.T) {
 		t.Fatalf("an uninvolved row = %q, want a blank inset", other)
 	}
 }
+
+func TestStatusClickMarksOnlyOnReleaseOnTheSameRow(t *testing.T) {
+	model, frame := dragRail(t)
+	ctx := MouseContext{FullWidth: true}
+	one, two := lineOf(t, frame, "s:one"), lineOf(t, frame, "s:two")
+	press := func(y int) {
+		model.Mouse(mouseAt(frame.Lines[y].StatusLeft, y, tea.MouseActionPress, tea.MouseButtonLeft), frame, ctx)
+	}
+	release := func(y int) Decision {
+		return model.Mouse(mouseAt(frame.Lines[y].StatusLeft, y, tea.MouseActionRelease, tea.MouseButtonLeft), frame, ctx)
+	}
+	press(two)
+	if len(model.Marked()) != 0 {
+		t.Fatal("mark toggled before release")
+	}
+	release(one)
+	if len(model.Marked()) != 0 {
+		t.Fatal("release on another row toggled a mark")
+	}
+	press(two)
+	if got := release(two); got.Intent.Kind != NoAction || model.Reordering() {
+		t.Fatalf("status click started another gesture: %+v", got)
+	}
+	if marked := model.Marked(); len(marked) != 1 || marked[0].SessionID != "two" {
+		t.Fatalf("marked = %+v", marked)
+	}
+	press(two)
+	release(two)
+	if len(model.Marked()) != 0 {
+		t.Fatal("second status click did not clear the mark")
+	}
+}

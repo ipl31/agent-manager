@@ -352,7 +352,7 @@ func TestClickSelectsRow(t *testing.T) {
 	line := paintedRailLines(t, m, "alpha")[0]
 	y0, _ := m.bodyYRange()
 	updated, cmd := m.handleMouse(tea.MouseMsg{
-		X: 2, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft,
+		X: 8, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft,
 	})
 	m = updated.(*Model)
 	m.drainEffects(t)
@@ -383,7 +383,7 @@ func TestClickOnAnotherRowFromFocusFocusesIt(t *testing.T) {
 
 	line := paintedRailLines(t, m, "beta")[0]
 	y0, _ := m.bodyYRange()
-	at := tea.MouseMsg{X: 2, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
+	at := tea.MouseMsg{X: 8, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
 	updated, _ = m.handleMouse(at)
 	m.drainEffects(t)
 	m = updated.(*Model)
@@ -415,7 +415,7 @@ func TestClickOnFocusedSessionRowLeavesFocus(t *testing.T) {
 
 	line := paintedRailLines(t, m, "alpha")[0]
 	y0, _ := m.bodyYRange()
-	at := tea.MouseMsg{X: 2, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
+	at := tea.MouseMsg{X: 8, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
 	updated, _ = m.handleMouse(at)
 	m.drainEffects(t)
 	m = updated.(*Model)
@@ -476,7 +476,7 @@ func TestDoubleClickFocusesTheRowUnderThePointer(t *testing.T) {
 	y0, _ := m.bodyYRange()
 	ctx := m.railMouseContext()
 	ctx.Now = time.Unix(1, 0)
-	press := tea.MouseMsg{X: 2, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
+	press := tea.MouseMsg{X: 8, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
 	updated, _ := m.listPress(press, ctx)
 	m.drainEffects(t)
 	m = updated.(*Model)
@@ -632,7 +632,7 @@ func TestDoubleClickFocusesTheRowJustSelected(t *testing.T) {
 	y0, _ := m.bodyYRange()
 	ctx := m.railMouseContext()
 	ctx.Now = time.Unix(1, 0)
-	press := tea.MouseMsg{X: 2, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
+	press := tea.MouseMsg{X: 8, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
 	updated, _ := m.listPress(press, ctx)
 	m.drainEffects(t)
 	m = updated.(*Model)
@@ -663,7 +663,7 @@ func TestDoubleClickFocusesWhenEnterAttaches(t *testing.T) {
 	y0, _ := m.bodyYRange()
 	ctx := m.railMouseContext()
 	ctx.Now = time.Unix(1, 0)
-	press := tea.MouseMsg{X: 2, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
+	press := tea.MouseMsg{X: 8, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
 	updated, _ := m.listPress(press, ctx)
 	m.drainEffects(t)
 	m = updated.(*Model)
@@ -688,7 +688,7 @@ func TestSlowSecondClickDoesNotFocus(t *testing.T) {
 
 	line := paintedRailLines(t, m, "alpha")[0]
 	y0, _ := m.bodyYRange()
-	press := tea.MouseMsg{X: 2, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
+	press := tea.MouseMsg{X: 8, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
 	ctx := m.railMouseContext()
 	ctx.Now = time.Unix(1, 0)
 	m.applyRailDecision(m.rail.Mouse(press, m.layout.displayedRail, ctx))
@@ -954,12 +954,12 @@ func TestRowClickAfterALostReleaseLeavesTheDividerAlone(t *testing.T) {
 	// ordinary click on a row, well left of the divider.
 	line := paintedRailLines(t, m, "beta")[0]
 	updated, _ = m.handleMouse(tea.MouseMsg{
-		X: 2, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft,
+		X: 8, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft,
 	})
 	m = updated.(*Model)
 	m.drainEffects(t)
 	updated, _ = m.handleMouse(tea.MouseMsg{
-		X: 2, Y: y0 + line, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft,
+		X: 8, Y: y0 + line, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft,
 	})
 	m = updated.(*Model)
 	m.drainEffects(t)
@@ -1344,7 +1344,7 @@ func TestClickSelectsRowWhileSearching(t *testing.T) {
 
 	line := paintedRailLines(t, m, "alpha")[0]
 	y0, _ := m.bodyYRange()
-	at := tea.MouseMsg{X: 2, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
+	at := tea.MouseMsg{X: 8, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
 	updated, _ := m.handleMouse(at)
 	m.drainEffects(t)
 	m = updated.(*Model)
@@ -1369,7 +1369,7 @@ func TestClickLeavingFocusDoesNotRefocus(t *testing.T) {
 
 	line := paintedRailLines(t, m, "alpha")[0]
 	y0, _ := m.bodyYRange()
-	press := tea.MouseMsg{X: 2, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
+	press := tea.MouseMsg{X: 8, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
 
 	updated, _ := m.handleMouse(press)
 	m.drainEffects(t)
@@ -1409,7 +1409,7 @@ func TestClickWhileSearchingOpensNoClickRun(t *testing.T) {
 
 	line := paintedRailLines(t, m, "alpha")[0]
 	y0, _ := m.bodyYRange()
-	press := tea.MouseMsg{X: 2, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
+	press := tea.MouseMsg{X: 8, Y: y0 + line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
 	updated, _ := m.handleMouse(press)
 	m.drainEffects(t)
 	m = updated.(*Model)
@@ -1439,7 +1439,7 @@ func TestClicksDoNotFocusWhileSearching(t *testing.T) {
 
 			line := paintedRailLines(t, m, "alpha")[0]
 			y0, _ := m.bodyYRange()
-			at := tea.MouseMsg{X: 2, Y: y0 + line, Button: tea.MouseButtonLeft}
+			at := tea.MouseMsg{X: 8, Y: y0 + line, Button: tea.MouseButtonLeft}
 			for i := 0; i < 2; i++ {
 				for _, action := range []tea.MouseAction{tea.MouseActionPress, tea.MouseActionRelease} {
 					at.Action = action
@@ -1830,7 +1830,7 @@ func TestSingleClickFocusesOnRelease(t *testing.T) {
 
 	line := paintedRailLines(t, m, "alpha")[0]
 	y0, _ := m.bodyYRange()
-	at := tea.MouseMsg{X: 2, Y: y0 + line, Button: tea.MouseButtonLeft}
+	at := tea.MouseMsg{X: 8, Y: y0 + line, Button: tea.MouseButtonLeft}
 	at.Action = tea.MouseActionPress
 	updated, _ := m.handleMouse(at)
 	m.drainEffects(t)
@@ -1860,7 +1860,7 @@ func TestSingleClickFocusesWhenEnterAttaches(t *testing.T) {
 
 	line := paintedRailLines(t, m, "alpha")[0]
 	y0, _ := m.bodyYRange()
-	at := tea.MouseMsg{X: 2, Y: y0 + line, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}
+	at := tea.MouseMsg{X: 8, Y: y0 + line, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}
 	updated, _ := m.handleMouse(at)
 	m.drainEffects(t)
 	m = updated.(*Model)
@@ -1884,15 +1884,15 @@ func TestSingleClickReleasedOnAnotherRowDoesNotFocus(t *testing.T) {
 	y0, _ := m.bodyYRange()
 	alpha := paintedRailLines(t, m, "alpha")[0]
 	beta := paintedRailLines(t, m, "beta")[0]
-	updated, _ := m.handleMouse(tea.MouseMsg{X: 2, Y: y0 + alpha, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	updated, _ := m.handleMouse(tea.MouseMsg{X: 8, Y: y0 + alpha, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
 	m.drainEffects(t)
 	m = updated.(*Model)
 	m.drainEffects(t)
-	updated, _ = m.handleMouse(tea.MouseMsg{X: 2, Y: y0 + beta, Action: tea.MouseActionMotion, Button: tea.MouseButtonLeft})
+	updated, _ = m.handleMouse(tea.MouseMsg{X: 8, Y: y0 + beta, Action: tea.MouseActionMotion, Button: tea.MouseButtonLeft})
 	m.drainEffects(t)
 	m = updated.(*Model)
 	m.drainEffects(t)
-	updated, _ = m.handleMouse(tea.MouseMsg{X: 2, Y: y0 + alpha, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft})
+	updated, _ = m.handleMouse(tea.MouseMsg{X: 8, Y: y0 + alpha, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft})
 	m.drainEffects(t)
 	m = updated.(*Model)
 	m.drainEffects(t)
@@ -1909,7 +1909,7 @@ func TestSingleClickInFullLayoutOnlySelects(t *testing.T) {
 
 	line := paintedRailLines(t, m, "alpha")[0]
 	y0, _ := m.bodyYRange()
-	at := tea.MouseMsg{X: 2, Y: y0 + line, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}
+	at := tea.MouseMsg{X: 8, Y: y0 + line, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}
 	updated, _ := m.handleMouse(at)
 	m.drainEffects(t)
 	m = updated.(*Model)

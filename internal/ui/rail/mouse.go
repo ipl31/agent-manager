@@ -49,7 +49,7 @@ func (m *Model) Mouse(msg tea.MouseMsg, frame Frame, ctx MouseContext) Decision 
 }
 
 func (m *Model) mousePress(msg tea.MouseMsg, frame Frame, ctx MouseContext) Decision {
-	m.clickFocusKey, m.pressKey, m.doubleKey = "", "", ""
+	m.clickFocusKey, m.pressKey, m.doubleKey, m.markPressKey = "", "", "", ""
 	if msg.Button == tea.MouseButtonRight {
 		selection, ok := m.Hit(frame, msg, ctx)
 		if !ok || m.searching {
@@ -82,6 +82,11 @@ func (m *Model) mousePress(msg tea.MouseMsg, frame Frame, ctx MouseContext) Deci
 	double := !m.listClickAt.IsZero() && m.listClickKey == key && now.Sub(m.listClickAt) < MultiClickWindow
 	m.listClickAt, m.listClickKey = now, key
 	localY := msg.Y - ctx.BodyOriginY
+	if onStatusMark(msg.X, localY, frame) {
+		m.markPressKey = key
+		m.ResetClickHistory()
+		return Decision{Consumed: true}
+	}
 	if m.onHandle(msg.X, localY, selection, frame) {
 		m.cursor = index
 		m.listClickAt = time.Time{}
@@ -137,6 +142,14 @@ func (m *Model) doubleClick(row treeRow, selection Selection, decision Decision)
 }
 
 func (m *Model) mouseRelease(msg tea.MouseMsg, frame Frame, ctx MouseContext) Decision {
+	if key := m.markPressKey; key != "" {
+		m.markPressKey = ""
+		y := msg.Y - ctx.BodyOriginY
+		if selection, ok := m.Hit(frame, msg, ctx); ok && selection.key() == key && onStatusMark(msg.X, y, frame) && m.rowIndex(key) >= 0 {
+			m.toggleMark(selection)
+		}
+		return Decision{Consumed: true}
+	}
 	key, double := m.clickFocusKey, m.doubleKey
 	m.clickFocusKey, m.pressKey, m.doubleKey = "", "", ""
 	if double != "" {
@@ -166,6 +179,7 @@ func (m *Model) mouseRelease(msg tea.MouseMsg, frame Frame, ctx MouseContext) De
 // ForgetPress drops a press whose release went to another surface, so a
 // later press the rail never sees cannot drag or click the old row.
 func (m *Model) ForgetPress() {
+	m.markPressKey = ""
 	m.pressKey, m.clickFocusKey, m.doubleKey = "", "", ""
 }
 
@@ -211,6 +225,11 @@ func (m Model) onRowHead(localY int, selection Selection, frame Frame) bool {
 	}
 	previous := frame.Lines[localY-1]
 	return !previous.HitOK || previous.Hit != selection
+}
+
+func onStatusMark(x, y int, frame Frame) bool {
+	line := frame.Lines[y]
+	return x >= line.StatusLeft && x < line.StatusRight
 }
 
 func (m Model) onHandle(x, localY int, selection Selection, frame Frame) bool {

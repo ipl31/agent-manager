@@ -217,3 +217,24 @@ func TestSessionStatusMarks(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkedGlyphKeepsTheStatusHitRange(t *testing.T) {
+	for _, mode := range []presentation.GlyphMode{presentation.GlyphModeBasic, presentation.GlyphModeAdvanced, presentation.GlyphModeNerd} {
+		model := New(nil)
+		row := Selection{SessionID: "one", Group: "nested/deep"}
+		model.Reconcile(Snapshot{Sessions: []Session{{ID: row.SessionID, Name: "one", Group: row.Group, Status: "idle"}}})
+		ctx := RenderContext{GlyphMode: mode, Width: 48, Height: 16, ComfortableRows: true, Theme: theme.Palettes[0]}
+		var cache RenderCache
+		before := cache.Render(model, ctx, Frame{})
+		model.toggleMark(row)
+		after := cache.Render(model, ctx, before)
+		i := lineOf(t, after, row.key())
+		old, marked := before.Lines[i], after.Lines[i]
+		if !strings.HasPrefix(ansi.Strip(marked.Text), presentation.GlyphsFor(mode).MarkedGlyph) {
+			t.Errorf("%s row has no marked glyph: %q", mode, marked.Text)
+		}
+		if marked.StatusLeft != old.StatusLeft || marked.StatusRight != old.StatusRight || marked.StatusRight <= marked.StatusLeft {
+			t.Errorf("%s mark changed status range: %+v -> %+v", mode, old, marked)
+		}
+	}
+}

@@ -303,6 +303,9 @@ func (m *Model) railLegendContext() uirail.LegendContext {
 // last snapshot, so the tier never lags an edit awaiting reconciliation.
 func (m *Model) rowLegend() legendSection {
 	ctx := m.railLegendContext()
+	if count := len(m.rail.Marked()); count > 0 {
+		return legendOf(uirail.MarkedLegend(ctx, count, m.rail.ShowArchived()))
+	}
 	if row, ok := m.selectedRow(); ok {
 		ctx.RowOK = true
 		ctx.Row = uirail.Selection{Kind: uirail.GroupRow, Group: row.group}
@@ -349,6 +352,7 @@ func (m *Model) legendReference() [][]legendSection {
 		}
 	}
 	rows := []legendSection{legendOf(m.rail.RowLegendInView(session, false)), groupTier, legendOf(m.rail.RowLegendInView(session, true)), {}}
+	rows = append(rows, legendOf(uirail.MarkedLegend(ctx, 99, false)))
 	var widestHost string
 	hostWidth := 0
 	for _, conn := range m.ssh.List() {
@@ -507,6 +511,9 @@ func (m *Model) swapGroupInventory(path, targetPath string) {
 }
 
 func (m *Model) runRailIntent(intent uirail.Intent) (tea.Model, tea.Cmd) {
+	if len(intent.Marked) > 0 {
+		return m, m.runMarkedIntent(intent)
+	}
 	if cmd, taken := m.connectionIntent(intent); taken {
 		return m, cmd
 	}

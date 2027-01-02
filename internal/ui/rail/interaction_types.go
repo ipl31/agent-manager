@@ -113,6 +113,7 @@ const (
 type Intent struct {
 	Kind   ActionKind
 	Target Selection
+	Marked []Selection
 	Copy   Copy
 }
 

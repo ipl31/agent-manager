@@ -53,6 +53,11 @@ func (c *RenderCache) renderAt(m Model, ctx RenderContext, previous Frame, now t
 	} else {
 		c.model.rows = saved.rows
 	}
+	if !c.valid || !maps.Equal(saved.marks, m.marks) {
+		c.model.marks = maps.Clone(m.marks)
+	} else {
+		c.model.marks = saved.marks
+	}
 	if !c.valid || !maps.Equal(saved.collapsed, m.collapsed) {
 		c.model.collapsed = maps.Clone(m.collapsed)
 	} else {
@@ -122,7 +127,8 @@ func renderContextEqual(a, b RenderContext) bool {
 func renderModelEqual(a, b Model) bool {
 	if a.cursor != b.cursor || a.showArchived != b.showArchived || a.hideEmptyGroups != b.hideEmptyGroups ||
 		a.filter != b.filter || a.search != b.search || a.searching != b.searching ||
-		!slices.Equal(a.rows, b.rows) || !maps.Equal(a.collapsed, b.collapsed) || !maps.Equal(a.hostFolds, b.hostFolds) {
+		!slices.Equal(a.rows, b.rows) || !maps.Equal(a.collapsed, b.collapsed) || !maps.Equal(a.hostFolds, b.hostFolds) ||
+		!maps.Equal(a.marks, b.marks) {
 		return false
 	}
 	ar, br := a.reorder, b.reorder

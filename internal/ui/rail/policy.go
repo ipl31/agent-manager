@@ -160,6 +160,7 @@ func (m *Model) Key(msg tea.KeyMsg, _ Frame, ctx KeyContext) Decision {
 	}
 	key := keybind.Normalize(msg.String())
 	if key == "esc" {
+		clear(m.marks)
 		return m.clearSearch()
 	}
 	action, _ := ctx.ListKeys.ActionFor(key)
@@ -226,6 +227,11 @@ func (m *Model) action(action string, ctx KeyContext) Decision {
 		return m.intent(Fork)
 	case keybind.Revive:
 		return m.intent(Revive)
+	case keybind.MarkRow:
+		if row, ok := m.row(); ok && row.kind == SessionRow {
+			m.toggleMark(row.selection())
+		}
+		return Decision{Consumed: true}
 	case keybind.MarkIdle:
 		return m.intent(MarkIdle)
 	case keybind.ReviveAll:
@@ -284,7 +290,7 @@ func (m *Model) action(action string, ctx KeyContext) Decision {
 
 func (m *Model) intent(kind ActionKind) Decision {
 	selected, _ := m.Selected()
-	return Decision{Consumed: true, Selection: selected, Intent: Intent{Kind: kind, Target: selected}}
+	return Decision{Consumed: true, Selection: selected, Intent: m.rowIntent(kind, selected)}
 }
 
 func selectedOf(m *Model) Selection {
@@ -298,6 +304,7 @@ func (m *Model) searchKey(msg tea.KeyMsg) Decision {
 	case "enter":
 		m.searching = false
 	case "esc":
+		clear(m.marks)
 		m.searching = false
 		return m.clearSearch()
 	case "backspace":
@@ -439,6 +446,7 @@ func (m *Model) SetArchived(show bool) {
 	if m.showArchived == show {
 		return
 	}
+	clear(m.marks)
 	m.showArchived = show
 	m.rebuildRows()
 }
@@ -549,7 +557,7 @@ func (m *Model) OpenGroup(path string) Decision {
 // copied inventory.
 func (m *Model) RevealGroup(path string) Decision {
 	previous, previousOK := m.Selected()
-	m.showArchived = false
+	m.SetArchived(false)
 	m.filter = statusFilterAll
 	m.search = ""
 	m.searching = false

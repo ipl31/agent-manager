@@ -42,6 +42,7 @@ func TestCatalogFollowsCustomListBindings(t *testing.T) {
 	ctx := testContext(84)
 	ctx.ListKeys = ctx.ListKeys.
 		With(keybind.NewSession, keybindtest.Binding(t, "N")).
+		With(keybind.MarkRow, keybindtest.Binding(t, "shift+tab")).
 		With(keybind.Kill, keybindtest.Binding(t)).
 		With(keybind.Quit, keybindtest.Binding(t))
 	rows := map[string]string{}
@@ -49,6 +50,9 @@ func TestCatalogFollowsCustomListBindings(t *testing.T) {
 		for _, row := range section.rows {
 			rows[section.title+"/"+row[0]] = row[1]
 		}
+	}
+	if got := rows["list/shift+tab"]; !strings.Contains(got, "session mark") {
+		t.Errorf("rebound mark key = %q", got)
 	}
 	if rows["list/N"] != "new session" {
 		t.Errorf("new_session on N = %q", rows["list/N"])

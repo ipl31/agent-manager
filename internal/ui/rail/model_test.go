@@ -87,7 +87,7 @@ func TestMouseConsumesDisplayedFrameWithoutRederivingRows(t *testing.T) {
 		t.Fatal("test setup: session two was not painted")
 	}
 	model.Reconcile(rail.Snapshot{Sessions: []rail.Session{{ID: "two", Name: "two", Status: "idle", CreatedAt: time.Now()}}})
-	decision := model.Mouse(tea.MouseMsg{X: 2, Y: line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}, frame, rail.MouseContext{FullWidth: true, FullLayout: true, Now: time.Now()})
+	decision := model.Mouse(tea.MouseMsg{X: 8, Y: line, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}, frame, rail.MouseContext{FullWidth: true, FullLayout: true, Now: time.Now()})
 	if decision.Selection.SessionID != "two" {
 		t.Fatalf("selection = %+v; want the row the displayed frame named", decision.Selection)
 	}

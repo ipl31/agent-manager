@@ -892,3 +892,56 @@ func TestHandleColumnBelowTheFirstLineIsTheLabel(t *testing.T) {
 		t.Fatal("a press below the first line should not lift the row")
 	}
 }
+
+func TestMarkedArchiveTargetsOnlyMarkedSessionsAcrossGroups(t *testing.T) {
+	m := buildModel(t)
+	dir := t.TempDir()
+	for _, group := range []string{"alpha", "beta"} {
+		testenv.Must(t, m.services.store.CreateGroup(group, ""))
+	}
+	m.applyCmd(t, m.refreshCmd())
+	for _, each := range []struct{ name, group string }{
+		{"alpha-one", "alpha"}, {"alpha-two", "alpha"}, {"beta-one", "beta"}, {"keep", "beta"},
+	} {
+		createSession(t, m, each.name, dir, each.group)
+	}
+	for _, name := range []string{"alpha-one", "alpha-two", "beta-one"} {
+		m.selectSessionRow(t, name)
+		m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
+	}
+	m.selectGroupRow(t, "beta")
+	if legend := m.rowLegend(); legend.Title != "3 marked" || !slices.Contains(legend.Pairs, [2]string{"a", "archive"}) {
+		t.Fatalf("marked footer = %+v", legend)
+	}
+	m.handleKey(key("a"))
+	m.drainEffects(t)
+	sessions, err := m.services.store.ListSessions(true)
+	testenv.Must(t, err)
+	if len(sessions) != 4 {
+		t.Fatalf("got %d sessions, want 4", len(sessions))
+	}
+	for _, sess := range sessions {
+		if sess.Archived != (sess.Name != "keep") {
+			t.Errorf("%s archived = %t", sess.Name, sess.Archived)
+		}
+	}
+}
+
+func TestMarkedDeleteConfirmsCountAndEscapeClearsMarks(t *testing.T) {
+	m := buildModel(t)
+	createSession(t, m, "one", t.TempDir(), "")
+	createSession(t, m, "two", t.TempDir(), "")
+	for _, name := range []string{"one", "two"} {
+		m.selectSessionRow(t, name)
+		m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
+	}
+	m.handleKey(key("d"))
+	if target := pendingConfirm(m); target.prompt.Label != "delete 2 marked sessions?" {
+		t.Fatalf("confirmation = %+v", target)
+	}
+	m.handleKey(key("esc"))
+	m.handleKey(key("esc"))
+	if marked := m.rail.Marked(); len(marked) != 0 {
+		t.Fatalf("Escape left marks: %+v", marked)
+	}
+}

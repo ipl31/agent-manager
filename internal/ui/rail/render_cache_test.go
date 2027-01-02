@@ -255,7 +255,7 @@ func TestRenderCacheNamesEveryInputField(t *testing.T) {
 		value  any
 		fields string
 	}{
-		{Model{}, "snapshot rows cursor reorder menu lifts listClickAt listClickKey clickFocusKey pressKey doubleKey showArchived hideEmptyGroups filter collapsed hostFolds search searching"},
+		{Model{}, "snapshot rows cursor reorder menu lifts listClickAt listClickKey clickFocusKey pressKey markPressKey marks doubleKey showArchived hideEmptyGroups filter collapsed hostFolds search searching"},
 		{RenderContext{}, "GlyphMode AgentIcons Width Height TerminalWidth TerminalHeight BodyOriginY Theme ListKeys ComfortableRows MouseDisabled Focused EnterFocuses StartupPhase CursorMarker Rename Foot"},
 		{Snapshot{}, "Sessions Groups ArchivedGroups Hosts"},
 		{Host{}, "Name State Err Trouble Groups ArchivedGroups Sessions"},

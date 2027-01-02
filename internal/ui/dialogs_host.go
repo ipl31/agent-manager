@@ -30,6 +30,7 @@ type confirmTarget struct {
 	connection string
 	// remote is a call on an SSH row, run on the host once confirmed.
 	remote *uilink.Call
+	marked *markedActions
 }
 
 // confirmRoot is the root as the confirm card reaches it, holding the
@@ -135,6 +136,8 @@ var (
 // or the lifecycle request the card held.
 func (m *Model) runConfirmed(target confirmTarget) tea.Cmd {
 	switch {
+	case target.marked != nil:
+		return m.queueMarked(*target.marked)
 	case target.remote != nil:
 		return m.queueRemote(*target.remote)
 	case target.connection != "":

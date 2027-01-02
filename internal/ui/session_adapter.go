@@ -426,17 +426,23 @@ func (m *Model) attachSelected() (tea.Model, tea.Cmd) {
 // acked without entering it, and flags an idle one to come back to.
 func (m *Model) acknowledgeSelected() (tea.Model, tea.Cmd) {
 	sess, ok := m.selected()
-	id, apply := uilifecycle.Acknowledge(sess, ok)
+	if ok && m.queueAcknowledge(sess) {
+		m.clearErr()
+	}
+	return m, m.nextEffectCmd()
+}
+
+func (m *Model) queueAcknowledge(sess store.Session) bool {
+	id, apply := uilifecycle.Acknowledge(sess, true)
 	flag := false
 	if !apply {
-		id, flag = uilifecycle.Flag(sess, m.isShell(sess.Tool), ok)
+		id, flag = uilifecycle.Flag(sess, m.isShell(sess.Tool), true)
 	}
 	if !apply && !flag {
-		return m, nil
+		return false
 	}
-	m.clearErr()
 	m.enqueueEffect(focusruntime.AckRequest{SessionID: id, Flag: flag}, 0, false)
-	return m, m.nextEffectCmd()
+	return true
 }
 
 // fence is the screen a request was made from, in the shape a queued request

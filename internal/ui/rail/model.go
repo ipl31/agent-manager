@@ -190,6 +190,8 @@ type Model struct {
 	listClickKey    string
 	clickFocusKey   string
 	pressKey        string
+	markPressKey    string
+	marks           map[string]bool
 	doubleKey       string
 	showArchived    bool
 	hideEmptyGroups bool
@@ -398,6 +400,13 @@ func (m *Model) rebuildRows() {
 	}
 
 	m.rows = rows
+	if len(m.marks) > 0 {
+		kept := make(map[string]bool, len(m.marks))
+		for _, row := range m.Marked() {
+			kept[row.key()] = true
+		}
+		m.marks = kept
+	}
 	if previous != "" {
 		for i, row := range rows {
 			if row.key() == previous {

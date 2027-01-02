@@ -344,7 +344,7 @@ func TestConnectionMenusOfferOnlyRemoteActions(t *testing.T) {
 	if menu := ansi.Strip(strings.Join(renderer{model: model, ctx: ctx, palette: newPalette(ctx.Theme)}.renderMenu(0, len(model.menu.items)), "\n")); !regexp.MustCompile(`Move to group +M `).MatchString(menu) {
 		t.Errorf("remote session menu with move on M:\n%s", menu)
 	}
-	if decision := model.menuKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("M")}, KeyContext{ListKeys: keys}); decision.Intent != (Intent{Kind: MoveToGroup, Target: far}) {
+	if decision := model.menuKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("M")}, KeyContext{ListKeys: keys}); !reflect.DeepEqual(decision.Intent, Intent{Kind: MoveToGroup, Target: far}) {
 		t.Errorf("M in the remote session menu = %+v", decision.Intent)
 	}
 	// The host archives, revives and moves agents only.

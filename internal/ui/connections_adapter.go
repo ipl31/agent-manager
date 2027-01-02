@@ -283,6 +283,12 @@ func (m *Model) openRemoteMove(row uiconnections.Row) {
 		m.reportErr(refusal)
 		return
 	}
+	m.gens.dialog++
+	m.push(uidialogs.NewMoveSurface(remoteMoveRoot{moveRoot{m}, row}, uidialogs.MoveSession(row.Ref.ID), m.remoteMovePicker(row), m.prefs.glyphMode))
+	m.clearErr()
+}
+
+func (m *Model) remoteMovePicker(row uiconnections.Row) spawn.Picker {
 	host, _ := m.ssh.Host(row.Host)
 	var groups []string
 	archived := map[string]bool{}
@@ -294,9 +300,7 @@ func (m *Model) openRemoteMove(row uiconnections.Row) {
 		return store.EffectivelyArchived(archived, path) && !uirail.InGroupSubtree(row.Group, path)
 	}
 	options, index := spawn.Options(groups, nil, hidden, row.Group)
-	m.gens.dialog++
-	m.push(uidialogs.NewMoveSurface(remoteMoveRoot{moveRoot{m}, row}, uidialogs.MoveSession(row.Ref.ID), spawn.Picker{Groups: options, GroupIndex: index}, m.prefs.glyphMode))
-	m.clearErr()
+	return spawn.Picker{Groups: options, GroupIndex: index}
 }
 
 // remoteMoveRoot is the root as the move card on a remote agent reaches it:

@@ -1,6 +1,7 @@
 package rail
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/YoanWai/agent-manager/internal/keybind"
@@ -135,6 +136,21 @@ func (m Model) RowLegend(ctx LegendContext) Legend {
 	return Legend{Title: title, Leads: leads, Hint: hint, Pairs: boundPairs(pairs)}
 }
 
+func MarkedLegend(ctx LegendContext, count int, archived bool) Legend {
+	k := ctx.glyph
+	pairs := [][2]string{{"esc", "clear marks"}}
+	if archived {
+		pairs = append(pairs, [2]string{k(keybind.Restore), "restore"})
+	} else {
+		pairs = append(pairs, [][2]string{
+			{k(keybind.Archive), "archive"}, {k(keybind.Kill), "kill"},
+			{k(keybind.Revive), "revive"}, {k(keybind.MarkIdle), "mark idle"},
+		}...)
+	}
+	pairs = append(pairs, [2]string{k(keybind.Delete), "delete"}, [2]string{k(keybind.Move), "move"})
+	return Legend{Title: fmt.Sprintf("%d marked", count), Pairs: boundPairs(pairs)}
+}
+
 func (m Model) RowLegendInView(ctx LegendContext, archived bool) Legend {
 	m.showArchived = archived
 	return m.RowLegend(ctx)
@@ -188,6 +204,7 @@ func (m Model) ViewLegend(ctx LegendContext) Legend {
 	}
 	add(true, ctx.Messages)
 	add(false, [2]string{strings.TrimSpace(k(keybind.Up) + " " + k(keybind.Down)), "navigate"})
+	add(true, [2]string{k(keybind.MarkRow), "mark"})
 	add(true, [][2]string{
 		{k(keybind.NewSession), "new"}, {terminalKey, "terminal"}, {k(keybind.NewGroup), "group"}, {k(keybind.Search), "search"},
 		{k(keybind.Archived), archivedAction}, {k(keybind.Filter), statusFilterAction}, {emptyGroupsKey, emptyGroupsAction},

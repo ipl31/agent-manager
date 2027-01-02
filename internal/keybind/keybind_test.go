@@ -456,3 +456,17 @@ func TestBindingTextPreservesLiteralDirections(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestMarkRowCanBeRebound(t *testing.T) {
+	defaults := DefaultList()
+	if action, _ := defaults.ActionFor("tab"); action != MarkRow {
+		t.Fatalf("tab maps to %q", action)
+	}
+	rebound := defaults.With(MarkRow, keys("shift+tab"))
+	if action, _ := rebound.ActionFor("shift+tab"); action != MarkRow {
+		t.Fatalf("shift+tab maps to %q", action)
+	}
+	if _, bound := rebound.ActionFor("tab"); bound {
+		t.Fatal("old mark key still bound")
+	}
+}

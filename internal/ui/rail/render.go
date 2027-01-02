@@ -323,7 +323,12 @@ func (r *renderer) entryRowLines(row treeRow, index int, tone string) []Line {
 		} else if button {
 			text += paint("", menuButtonWidth, tone)
 		}
-		lines = append(lines, Line{Text: text, Tone: tone, Hit: row.selection(), HitOK: true})
+		line := Line{Text: text, Tone: tone, Hit: row.selection(), HitOK: true}
+		if button && lineIndex == 0 && row.kind == SessionRow {
+			line.StatusLeft = 1 + ansi.StringWidth(r.dragMark(row)+r.treeGuidesAt(index))
+			line.StatusRight = min(line.StatusLeft+rendered.statusWidth, width-railGutter+1)
+		}
+		lines = append(lines, line)
 	}
 	return lines
 }
@@ -422,6 +427,8 @@ func (r renderer) dragMark(row treeRow) string {
 		return lipgloss.NewStyle().Foreground(lipgloss.Color(r.ctx.Theme.Accent)).Bold(true).Render(r.glyphs().SelectionGlyph)
 	case r.model.reorder.drop != nil && row.key() == r.model.reorder.drop.key:
 		return lipgloss.NewStyle().Foreground(lipgloss.Color(r.ctx.Theme.Accent2)).Bold(true).Render("+")
+	case row.kind == SessionRow && r.model.marks[row.key()]:
+		return r.palette.key.Render(r.glyphs().MarkedGlyph)
 	default:
 		return strings.Repeat(" ", railInset)
 	}
@@ -471,7 +478,8 @@ func (r renderer) renderSession(row treeRow, selected bool, width int, pad, guid
 	if selected {
 		nameStyle = lipgloss.NewStyle().Foreground(colorOf(r.ctx.Theme.Bright)).Bold(true)
 	}
-	lead := pad + guides + r.sessionGlyph(session) + " "
+	glyph := r.sessionGlyph(session)
+	lead := pad + guides + glyph + " "
 	handle := r.rowHandle(row, selected)
 	// Archived rows are all drawn as dead, so dimming them would grey the whole view.
 	if session.Status == "dead" && session.Pending == "" && !session.Archived && !selected {
@@ -530,11 +538,16 @@ func (r renderer) renderSession(row treeRow, selected bool, width int, pad, guid
 	if !activity.IsZero() {
 		meta += metaStyle.Render(" · " + relSinceAt(activity, r.now) + elsewhere)
 	}
+	var body string
 	if r.ctx.ComfortableRows {
 		indent := pad + trail + "  " + strings.Repeat(" ", ansi.StringWidth(handle+icon))
-		return withRowHandle(r.tallRow(session, head, meta, indent, selected, width, background), lead, handle)
+		body = r.tallRow(session, head, meta, indent, selected, width, background)
+	} else {
+		body = r.compactRow(session, head, meta, selected, width, background)
 	}
-	return withRowHandle(r.compactRow(session, head, meta, selected, width, background), lead, handle)
+	rendered := withRowHandle(body, lead, handle)
+	rendered.statusWidth = ansi.StringWidth(glyph)
+	return rendered
 }
 
 func (r renderer) compactRow(session Session, head, meta string, selected bool, width int, background string) string {
@@ -667,8 +680,9 @@ func (r renderer) groupGlyph(row treeRow) string {
 }
 
 type renderedTreeRow struct {
-	text    string
-	handleX int
+	statusWidth int
+	text        string
+	handleX     int
 }
 
 func withRowHandle(text, lead, handle string) renderedTreeRow {

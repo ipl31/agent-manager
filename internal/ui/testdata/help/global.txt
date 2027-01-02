@@ -20,9 +20,9 @@
               │   /                search the list by name                                               │
               │   w                filter to what needs attention (waiting, finished, errored)           │
               │   T                archived view                                                         │
-              │   e                hide / show empty groups                                              │
-              │   F                fold / unfold every group (active view)                               │
-              │   ctrl+]           resize the split (←→ or hl, drag; ↵ commits, esc cancels)             │
+              │   tab              toggle a session mark (or click its status symbol)                    │
+              │   esc              clear session marks                                                   │
+              │                    archive, restore, kill, revive, delete, move and idle act on marks    │
               │   ↓ more below…                                                                          │
               │                                                                                          │
               ├──────────────────────────────────────────────────────────────────────────────────────────┤

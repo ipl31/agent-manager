@@ -55,6 +55,7 @@ func (g GlyphSet) StatusGlyph(s string) string {
 }
 
 type GlyphSet struct {
+	MarkedGlyph                                                                                              string
 	PromptGlyph, ReplyGlyph, SearchGlyph, SelectionGlyph                                                     string
 	SettingsGlyph, NewSessionGlyph, NewGlyph, ArchiveGlyph, RestoreGlyph                                     string
 	RestartGlyph, DeleteGlyph, MoveGlyph, ResetGlyph, ReviewGlyph, SetupGlyph                                string
@@ -75,7 +76,7 @@ func GlyphsFor(mode GlyphMode) GlyphSet {
 			WorkingGlyph: "◐", StartingGlyph: "◌", WaitingGlyph: "◆", FinishedGlyph: "●", ErroredGlyph: erroredGlyph, DeadGlyph: "✕", CrossGlyph: "✕", IdleGlyph: "○",
 			ReorderGrip: "⠿", InboxGlyph: "✉", BranchGlyph: "⑂", GroupOpenGlyph: "▾", GroupClosedGlyph: "▸",
 			ShellGlyph: "❯", LoaderHead: "●", LoaderTail: "•", LoaderRest: "·",
-			PromptGlyph: "❯", ReplyGlyph: "↳", SearchGlyph: "⌕", SelectionGlyph: "❯",
+			PromptGlyph: "❯", ReplyGlyph: "↳", SearchGlyph: "⌕", SelectionGlyph: "❯", MarkedGlyph: "✓",
 			SettingsGlyph: "⚙", NewSessionGlyph: "◆", NewGlyph: "✦", ArchiveGlyph: "◇", RestoreGlyph: "◆",
 			RestartGlyph: "↻", DeleteGlyph: "⚠", MoveGlyph: "⇄", ResetGlyph: "↺", ReviewGlyph: "⌥", SetupGlyph: "◈",
 			FeedGlyph: "◆", UpdateGlyph: "↑", DownloadGlyph: "↓", RefreshGlyph: "↻",
@@ -95,7 +96,7 @@ func GlyphsFor(mode GlyphMode) GlyphSet {
 		FinishedGlyph: finishedGlyph, ErroredGlyph: erroredGlyph, DeadGlyph: "x", CrossGlyph: "x", IdleGlyph: idleGlyph,
 		ReorderGrip: reorderGrip, InboxGlyph: inboxGlyph, BranchGlyph: branchGlyph,
 		GroupOpenGlyph: groupOpenGlyph, GroupClosedGlyph: groupClosedGlyph,
-		PromptGlyph: ">", ReplyGlyph: "<", SearchGlyph: "/", SelectionGlyph: ">",
+		PromptGlyph: ">", ReplyGlyph: "<", SearchGlyph: "/", SelectionGlyph: ">", MarkedGlyph: "*",
 		SettingsGlyph: "#", NewSessionGlyph: "+", NewGlyph: "+", ArchiveGlyph: "A", RestoreGlyph: "R",
 		RestartGlyph: "R", DeleteGlyph: "!", MoveGlyph: "M", ResetGlyph: "R", ReviewGlyph: "D", SetupGlyph: "!",
 		FeedGlyph: "i", UpdateGlyph: "^", DownloadGlyph: "v", RefreshGlyph: "R",
@@ -145,7 +146,7 @@ func (g *GlyphSet) useNerdIcons() {
 	g.UpdateGlyph = "\U000F005D"                                                                   // arrow-up
 	g.DownloadGlyph = "\U000F0045"                                                                 // arrow-down
 	g.WarningGlyph, g.HeadsUpGlyph = "\U000F0026", "\U000F0026"                                    // alert
-	g.DiffCleanGlyph = "\U000F012C"                                                                // check
+	g.DiffCleanGlyph, g.MarkedGlyph = "\U000F012C", "\U000F012C"                                   // check
 	g.AfterTurnKillGlyph = "\U000F04DB"                                                            // stop
 	g.TipGlyph = "\U000F0335"                                                                      // lightbulb
 	g.FeatureGlyph, g.StartedGlyph = "\U000F04CE", "\U000F04CE"                                    // star

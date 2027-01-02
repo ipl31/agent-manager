@@ -37,6 +37,7 @@ const (
 	SelectNone SelectionKind = iota
 	SelectSession
 	SelectGroup
+	SelectMarked
 )
 
 // Selection is the row or group a confirmation was opened on.
@@ -230,6 +231,34 @@ func validateSelection(st *store.Store, target Target) (Target, error) {
 			return target, childrenErr
 		}
 		current = append([]store.Session{root}, children...)
+	case SelectMarked:
+		ids := make(map[string]bool, len(target.Sessions))
+		for _, sess := range target.Sessions {
+			ids[sess.ID] = true
+		}
+		for _, sess := range target.Sessions {
+			fresh, getErr := st.Get(sess.ID)
+			if getErr != nil {
+				return target, getErr
+			}
+			if fresh.Archived != sess.Archived {
+				return target, errors.New("sessions changed since selection; review the marks and try again")
+			}
+			if target.Action == Remove {
+				children, childErr := st.Children(sess.ID)
+				if childErr != nil {
+					return target, childErr
+				}
+				for _, child := range children {
+					if !ids[child.ID] {
+						return target, fmt.Errorf("mark all terminals under %s before deleting it", fresh.Name)
+					}
+				}
+			}
+			current = append(current, fresh)
+		}
+		target.Sessions = current
+		return target, nil
 	case SelectGroup:
 		current, err = st.SessionsInSubtree(target.Path)
 		if err != nil {

@@ -1,6 +1,7 @@
 package rail
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -43,7 +44,7 @@ func TestCopyMenuKeysCopyEachValue(t *testing.T) {
 			t.Fatalf("y opened %v (open=%v)", copyKeys(model), model.MenuOpen())
 		}
 		decision := model.Key(runes(key), Frame{}, ctx)
-		if decision.Intent != want || model.MenuOpen() {
+		if !reflect.DeepEqual(decision.Intent, want) || model.MenuOpen() {
 			t.Errorf("y%s = %+v (open=%v), want %+v", key, decision.Intent, model.MenuOpen(), want)
 		}
 	}
@@ -108,7 +109,7 @@ func TestRowMenuCopyEntryOpensTheCopyMenuForClicks(t *testing.T) {
 	x, y := frame.MenuRect.Left+2, frame.MenuRect.Top+1+directory
 	model.Mouse(tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}, frame, MouseContext{})
 	decision := model.Mouse(tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionRelease}, frame, MouseContext{})
-	if want := (Intent{Kind: CopyValue, Target: target, Copy: Copy{What: "directory", Value: "/src/api", Session: "api"}}); decision.Intent != want {
+	if want := (Intent{Kind: CopyValue, Target: target, Copy: Copy{What: "directory", Value: "/src/api", Session: "api"}}); !reflect.DeepEqual(decision.Intent, want) {
 		t.Errorf("click on Directory = %+v, want %+v", decision.Intent, want)
 	}
 }

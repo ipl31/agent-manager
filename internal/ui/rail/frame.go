@@ -38,6 +38,8 @@ type Line struct {
 	Raw   bool
 	Hit   Selection
 	HitOK bool
+	// StatusLeft and StatusRight are the click range of the painted status glyph.
+	StatusLeft, StatusRight int
 }
 
 type Range struct {

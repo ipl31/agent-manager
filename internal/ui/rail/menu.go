@@ -301,7 +301,8 @@ func (m *Model) runMenuItem(index int) Decision {
 		reorder.SelectionChanged, reorder.SelectionEffect, reorder.Selection = decision.SelectionChanged, decision.SelectionEffect, selected
 		return reorder
 	}
-	decision.Intent = Intent{Kind: item.action, Target: selected, Copy: item.copy}
+	decision.Intent = m.rowIntent(item.action, selected)
+	decision.Intent.Copy = item.copy
 	return decision
 }
 
